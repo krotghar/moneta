@@ -132,7 +132,7 @@ internal fun reservePage(koin: Koin, navigator: IosAnalyticsNavigator) = ReportP
 
 /** Not of a month: the last twelve of them. */
 internal fun agePage(koin: Koin, navigator: IosAnalyticsNavigator) = ReportPage(
-    koin, Unit, navigator, { book, _, _ -> book.ageOfMoney(WINDOW) }, months = false,
+    koin, Unit, navigator, { book, _, _ -> book.ageOfMoney(WINDOW) }, periods = false,
 ) { data, _, _ ->
     val report = data.report
     val missing = data.book.warnings.size + report.warnings.size

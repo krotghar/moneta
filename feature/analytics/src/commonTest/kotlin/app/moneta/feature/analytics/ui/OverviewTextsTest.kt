@@ -88,6 +88,30 @@ class OverviewTextsTest {
     }
 
     @Test
+    fun `WHEN pace is against a year ago EXPECT the day with its year`() {
+        // Prepare
+        val expected = "на 26${T}500${NB}֏ больше, чем к 18 ноября 2025 (+8\u00A0%)"
+
+        // Do
+        val actual = paceHeadNote(paceNovember.copy(base = PaceBase.YEAR_AGO, baseDate = LocalDate(2025, 11, 18)))
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN there was no history a year ago EXPECT since when there is`() {
+        // Prepare
+        val expected = "Год назад записей нет — история начинается с марта 2026"
+
+        // Do
+        val actual = paceNoBaseNote(paceNovember.copy(base = PaceBase.YEAR_AGO, baseMonthsUsed = 0), LocalDate(2026, 3, 9))
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN the average base used three months EXPECT their short range`() {
         // Prepare
         val expected = "среднее за авг – окт"

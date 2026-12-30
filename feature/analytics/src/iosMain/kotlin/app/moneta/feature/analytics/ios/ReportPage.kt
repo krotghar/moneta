@@ -11,6 +11,7 @@ import app.moneta.core.designsystem.ios.Haptics
 import app.moneta.core.designsystem.ios.LinkedList
 import app.moneta.core.designsystem.ios.MenuChoice
 import app.moneta.core.designsystem.ios.RowPlace
+import app.moneta.core.designsystem.ios.quickPeriods
 import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.recurring.RecurringPatternKey
 import app.moneta.feature.analytics.state.ReportData
@@ -19,12 +20,14 @@ import app.moneta.feature.analytics.state.ReportViewModel
 import app.moneta.feature.analytics.state.RuMonths
 import app.moneta.feature.analytics.state.canGoNext
 import app.moneta.feature.analytics.state.canGoPrevious
-import app.moneta.feature.analytics.state.yearsWithData
-import app.moneta.feature.analytics.ui.shiftedBy
+import app.moneta.feature.analytics.state.label
+import app.moneta.feature.analytics.state.toPeriod
+import app.moneta.feature.analytics.ui.noun
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.YearMonth
 import kotlinx.datetime.yearMonth
 import org.koin.core.Koin
@@ -46,18 +49,16 @@ internal class ReportLines {
 }
 
 /**
- * One report: the shared model of the Android screen and the lines made of its data. [months] — the report is of the month of the
- * tab, its bar stands first; [onPeriod] — what another month does to the params; [title] — for a report named by its data;
- * [years] — the bar goes by years.
+ * One report: the shared model of the Android screen and the lines made of its data. [periods] — the report is of the period of the
+ * tab, its bar stands first; [onPeriod] — what another period does to the params; [title] — for a report named by its data.
  */
 internal class ReportPage<P, T>(
     koin: Koin,
     initial: P,
     private val navigator: IosAnalyticsNavigator,
     compute: (book: AnalyticsBook, period: AnalyticsPeriod, params: P) -> T,
-    private val months: Boolean = true,
+    private val periods: Boolean = true,
     title: ((ReportData<T>) -> String)? = null,
-    private val years: (P) -> Boolean = { false },
     private val onPeriod: ((P, AnalyticsPeriod) -> P)? = null,
     private val build: ReportLines.(data: ReportData<T>, params: P, page: ReportPage<P, T>) -> Unit,
 ) : IosReportScreen() {
@@ -84,9 +85,10 @@ internal class ReportPage<P, T>(
         update(change)
     }
 
-    private fun setMonth(month: YearMonth) {
+    /** Of the whole tab: the other reports show it too. */
+    fun setPeriod(period: AnalyticsPeriod) {
         Haptics.selection()
-        model.setPeriod(AnalyticsPeriod.Month(month))
+        model.setPeriod(period)
     }
 
     private fun lines(state: ReportState<T>, params: P): List<ReportItem> = when (state) {
@@ -95,7 +97,7 @@ internal class ReportPage<P, T>(
         is ReportState.Ready -> ReportLines().apply {
             val data = state.data
             if (data.book.isEmpty) return@apply +nothing()
-            if (months) +if (years(params)) yearBar(data) else periodBar(data)
+            if (periods) +periodBar(data)
             build(data, params, this@ReportPage)
         }.items
     }
@@ -103,32 +105,22 @@ internal class ReportPage<P, T>(
     private fun nothing() = ReportItem.Empty("empty", "chart.bar.fill", "Пока нечего считать", "Добавить операцию", navigator::newOperation)
 
     private fun periodBar(data: ReportData<T>): ReportItem.Period {
-        val shown = data.period.lastMonth
-        val current = data.today.yearMonth
-        val first = minOf(data.book.historyStart?.yearMonth ?: current, shown)
-        val period = AnalyticsPeriod.Month(shown)
+        val period = data.period
         return ReportItem.Period(
-            label = monthLabel(shown, current),
-            previous = { setMonth(shown.shiftedBy(-1)) }.takeIf { period.canGoPrevious(data.book.historyStart) },
-            next = { setMonth(shown.shiftedBy(1)) }.takeIf { period.canGoNext(data.today) },
-            choices = generateSequence(current) { it.shiftedBy(-1) }.takeWhile { it >= first }
-                .map { month -> MenuChoice("${RuMonths.nominative(month)} ${month.year}", month == shown) { setMonth(month) } }.toList(),
+            label = periodText(period, data.today),
+            previous = { setPeriod(period.shift(-1)) }.takeIf { period.canGoPrevious(data.book.historyStart) },
+            next = { setPeriod(period.shift(1)) }.takeIf { period.canGoNext(data.today) },
+            choices = periodChoices(period, data.book.historyStart, data.today, ::setPeriod) { choosePeriod(period, data.today) },
+            unit = period.noun().nominative,
         )
     }
 
-    /** The year of the month of the tab: another one keeps the month, inside the history. */
-    private fun yearBar(data: ReportData<T>): ReportItem.Period {
-        val shown = data.period.lastMonth
-        val current = data.today.yearMonth
-        val years = data.book.yearsWithData()
-        val first = data.book.historyStart?.yearMonth ?: current
-        fun go(year: Int) = { setMonth(YearMonth(year, shown.month).coerceIn(first, current)) }
-        return ReportItem.Period(
-            label = "${shown.year}",
-            previous = go(shown.year - 1).takeIf { shown.year - 1 in years },
-            next = go(shown.year + 1).takeIf { shown.year + 1 in years },
-            choices = years.reversed().map { year -> MenuChoice("$year", year == shown.year, run = go(year)) },
-            unit = "год",
+    private fun choosePeriod(period: AnalyticsPeriod, today: LocalDate) {
+        val to = minOf(period.to, today)
+        navigator.choosePeriod(
+            IosPeriodRequest(minOf(period.from, to).toString(), to.toString(), today.toString()) { from, till ->
+                setPeriod(AnalyticsPeriod.Custom(LocalDate.parse(from), LocalDate.parse(till)))
+            },
         )
     }
 
@@ -147,3 +139,23 @@ internal class ReportPage<P, T>(
 /** «Декабрь», «Декабрь 2025» when it is not the year of [current]. */
 internal fun monthLabel(month: YearMonth, current: YearMonth): String =
     RuMonths.nominative(month) + if (month.year == current.year) "" else " ${month.year}"
+
+/** Quarters, years, a period of one's own, then the months: all that have begun and are in the history. */
+internal fun periodChoices(
+    shown: AnalyticsPeriod,
+    historyStart: LocalDate?,
+    today: LocalDate,
+    onChoose: (AnalyticsPeriod) -> Unit,
+    onCustom: () -> Unit,
+): List<MenuChoice> {
+    val start = minOf(historyStart ?: today, today)
+    fun back(from: AnalyticsPeriod): List<AnalyticsPeriod> = generateSequence(from) { it.shift(-1) }.takeWhile { it.to >= start }.toList()
+    fun choices(periods: List<AnalyticsPeriod>) = periods.map { period -> MenuChoice(period.label(), period == shown) { onChoose(period) } }
+    val quarter = AnalyticsPeriod.Quarter(today.year, today.month.ordinal / 3 + 1)
+    val ranges = quickPeriods(today).map { (name, range) -> range.toPeriod().let { period -> MenuChoice(name, period == shown) { onChoose(period) } } }
+    return listOf(
+        MenuChoice("Квартал", shown is AnalyticsPeriod.Quarter, children = choices(back(quarter))),
+        MenuChoice("Год", shown is AnalyticsPeriod.Year, children = choices(back(AnalyticsPeriod.Year(today.year)))),
+        MenuChoice("Свой период", shown is AnalyticsPeriod.Custom, children = listOf(MenuChoice("Выбрать даты", selected = false, run = onCustom)) + ranges),
+    ) + choices(back(AnalyticsPeriod.Month(today.yearMonth)))
+}

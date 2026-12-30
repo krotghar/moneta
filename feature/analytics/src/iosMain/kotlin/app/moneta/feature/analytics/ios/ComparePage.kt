@@ -13,7 +13,7 @@ internal fun comparePage(koin: Koin, navigator: IosAnalyticsNavigator) = ReportP
 ) { data, base, page ->
     val report = data.report
     val average = base == ComparisonBase.AVERAGE_3
-    +ReportItem.Segments("base", comparisonTitles, base.ordinal) { index -> page.update { ComparisonBase.entries[index] } }
+    +ReportItem.Segments("base", comparisonTitles(data.period), base.ordinal) { index -> page.update { ComparisonBase.entries[index] } }
     val delta = report.delta
     if (delta == null) {
         +ReportItem.Empty("no-base", "calendar", "За этот период данных нет")

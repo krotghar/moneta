@@ -27,7 +27,7 @@ private fun IosAnalyticsNavigator.makeRegular(pattern: RecurringPattern) =
 private fun payment(pattern: RecurringPattern) = recurrenceAmountText(pattern).replace("≈ ", "≈\u00A0")
 
 internal fun recurringPage(koin: Koin, navigator: IosAnalyticsNavigator) = ReportPage(
-    koin, Unit, navigator, { book, _, _ -> book.recurring() }, months = false,
+    koin, Unit, navigator, { book, _, _ -> book.recurring() }, periods = false,
 ) { data, _, page ->
     val report = data.report
     if (report.patterns.isEmpty()) {
@@ -88,7 +88,7 @@ private fun patternRow(pattern: RecurringPattern, refs: AnalyticsRefs, navigator
 
 /** What is known of a repeating payment, with its payments; hiding it goes back to the list. */
 internal fun patternPage(koin: Koin, id: String, navigator: IosAnalyticsNavigator) = ReportPage(
-    koin, Unit, navigator, { book, _, _ -> book.recurring().patterns.firstOrNull { it.id == id } }, months = false,
+    koin, Unit, navigator, { book, _, _ -> book.recurring().patterns.firstOrNull { it.id == id } }, periods = false,
     title = { data -> data.report?.let { patternTitle(it, data.refs).substringAfterLast(" / ").replaceFirstChar(Char::uppercase) } ?: "\u00A0" },
 ) { data, _, page ->
     val pattern = data.report

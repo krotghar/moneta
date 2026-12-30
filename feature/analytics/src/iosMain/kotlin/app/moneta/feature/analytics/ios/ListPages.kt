@@ -12,13 +12,14 @@ import app.moneta.core.designsystem.theme.CategoryColor
 import app.moneta.core.model.payee.PayeeId
 import app.moneta.feature.analytics.state.RuMonths
 import app.moneta.feature.analytics.ui.TopParams
+import app.moneta.feature.analytics.ui.noun
 import app.moneta.feature.analytics.ui.operationsCount
 import app.moneta.feature.analytics.ui.payeeName
 import app.moneta.feature.analytics.ui.payeeRowSubtitle
 import app.moneta.feature.analytics.ui.signedFlowsText
 import app.moneta.feature.analytics.ui.text
-import org.koin.core.Koin
 import kotlin.uuid.Uuid
+import org.koin.core.Koin
 
 private const val TOP_LIMIT = 10
 private val kinds = listOf("Расходы", "Доходы")
@@ -57,7 +58,7 @@ internal fun payeesPage(koin: Koin, navigator: IosAnalyticsNavigator) = ReportPa
                 amount = row.amount.text(),
                 subtitle = payeeRowSubtitle(row),
                 second = row.delta?.diff?.text(AmountSign.Explicit),
-                secondName = "к прошлому месяцу",
+                secondName = "к прошлому ${data.period.noun().dative}",
                 sign = if (row.payeeId == null) noPayeeSign else payeeSign,
                 fraction = row.amount.amountMinor / most,
                 chevron = true,

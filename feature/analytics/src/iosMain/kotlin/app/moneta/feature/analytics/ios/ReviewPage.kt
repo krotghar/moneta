@@ -42,7 +42,6 @@ import app.moneta.core.designsystem.ios.IosTheme
 import app.moneta.core.designsystem.ios.WordsText
 import app.moneta.core.designsystem.ios.spokenAmount
 import app.moneta.core.designsystem.ios.tabular
-import app.moneta.feature.analytics.state.AnalyticsRefs
 import app.moneta.feature.analytics.state.ReportData
 import app.moneta.feature.analytics.ui.ReviewSlide
 import app.moneta.feature.analytics.ui.dayText
@@ -51,8 +50,8 @@ import app.moneta.feature.analytics.ui.percentText
 import app.moneta.feature.analytics.ui.reviewPeriod
 import app.moneta.feature.analytics.ui.reviewSlides
 import app.moneta.feature.analytics.ui.text
-import app.moneta.feature.analytics.ui.toDeltaValue
 import kotlinx.coroutines.launch
+import kotlinx.datetime.yearMonth
 import org.koin.core.Koin
 
 /** One figure of a slide; [onClick] — the report it comes from. */
@@ -60,17 +59,18 @@ private class FigureUi(val label: String, val value: String, val notes: List<Str
 
 private val slideColors = listOf(0xFF1E6A5A, 0xFF3F5194, 0xFF135A63, 0xFF8A4A12, 0xFF6D3F86).map(::Color)
 
-/** [params] — a year instead of a month: only here, the other reports stay with the month of the tab. */
 internal fun reviewPage(koin: Koin, navigator: IosAnalyticsNavigator) = ReportPage(
-    koin, false, navigator,
-    { book, period, year ->
-        val shown = if (year) AnalyticsPeriod.Year(period.lastMonth.year) else reviewPeriod(period, book.today)
+    koin, Unit, navigator,
+    { book, period, _ ->
+        val shown = reviewPeriod(period, book.today)
         shown to reviewSlides(book.periodReview(shown), book.today)
     },
-    years = { it },
-) { data, year, page ->
+) { data, _, page ->
     val (period, slides) = data.report
-    +ReportItem.Segments("kind", listOf("Месяц", "Год"), if (year) 1 else 0) { index -> page.update { index == 1 } }
+    +ReportItem.Segments("kind", listOf("Месяц", "Год"), if (data.period is AnalyticsPeriod.Year) 1 else 0) { index ->
+        val last = minOf(data.period.lastMonth, data.today.yearMonth)
+        page.setPeriod(if (index == 1) AnalyticsPeriod.Year(last.year) else AnalyticsPeriod.Month(last))
+    }
     val figures = slides.map { figures(it, data, navigator) }
     // Another period starts from its first slide.
     +ReportItem.Slides("slides-$period", figures.map { slide -> { SlideFigures(slide) } })
