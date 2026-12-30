@@ -29,7 +29,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.key
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.Key
@@ -59,6 +61,7 @@ import app.moneta.feature.budget.state.EnvelopeMover
 import app.moneta.feature.budget.state.EnvelopeUi
 import app.moneta.feature.budget.state.MoveEnd
 import app.moneta.feature.budget.state.MoveEndUi
+import kotlinx.coroutines.launch
 
 private val MENU_WIDTH = 296.dp
 
@@ -167,6 +170,7 @@ private fun MonthAmount(state: BudgetUiState.Ready, envelope: EnvelopeUi, action
     val month = state.month
     var typing by remember { mutableStateOf<AmountTyping?>(null) }
     val focus = remember { FocusRequester() }
+    val scope = rememberCoroutineScope()
 
     fun write(typed: AmountTyping): Boolean {
         if (typed.text == typed.initial) return true
@@ -205,16 +209,21 @@ private fun MonthAmount(state: BudgetUiState.Ready, envelope: EnvelopeUi, action
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             AmountField(
                 value = typed.text,
-                onValueChange = { typing = typed.copy(text = it, invalid = false) },
+                // A browser hands a character over a frame late: after Esc it must not bring the field back.
+                onValueChange = { text -> typing = typing?.copy(text = text, invalid = false) },
                 description = "Распределено",
                 invalid = typed.invalid,
-                onDone = ::save,
-                modifier = Modifier.weight(1f).focusRequester(focus).onPreviewKeyEvent { event ->
-                    if (event.key != Key.Escape) return@onPreviewKeyEvent false
-                    if (event.type == KeyEventType.KeyUp) {
-                        typing = null
-                        actions.focusTable()
+                onDone = {
+                    scope.launch {
+                        withFrameNanos {}
+                        save()
                     }
+                },
+                modifier = Modifier.weight(1f).focusRequester(focus).onPreviewKeyEvent { event ->
+                    if (event.key != Key.Escape || event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    // By the press: the release does not come here in a browser.
+                    typing = null
+                    actions.escaped()
                     true
                 },
             )

@@ -19,6 +19,8 @@ internal class CardActions(
     /** A text gone with its field that is no amount. */
     val notWritten: (EnvelopeUi, String) -> Unit,
     val focusTable: () -> Unit,
+    /** The press of Esc dropped a text of the card: its release must not close the card. */
+    val escaped: () -> Unit,
     val move: (from: MoveEndUi, to: MoveEndUi, amount: Money) -> Unit,
     val release: (EnvelopeUi) -> Unit,
     val coverAll: () -> Unit,

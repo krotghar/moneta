@@ -356,6 +356,10 @@ internal fun WideBudget(
         writeTyped = { envelope, month, input -> tableViewModel.write(envelope.categoryId, overspentName(envelope), month, input) },
         notWritten = { envelope, text -> tableViewModel.notWritten(notWrittenText(listOf(overspentName(envelope) to text))) },
         focusTable = { table.focus() },
+        escaped = {
+            escapeTaken = true
+            table.focus()
+        },
         move = { from, to, amount ->
             changing {
                 tableViewModel.move(
