@@ -131,7 +131,7 @@ private val previous = BudgetSnapshot.Ready(activeOctober)
 
 private val foodVisual = CategoryVisual("category", categoryColorOf(null, food))
 private val homeVisual = CategoryVisual("category", categoryColorOf(null, home))
-private val foodRow = AllocateRow(food, "Food", foodVisual, Money(1_000_000, AMD), Money(-630_000, AMD), Money(1_420_000, AMD))
+private val foodRow = AllocateRow(food, "Food", foodVisual, Money(1_000_000, AMD), Money(-630_000, AMD), Money(1_400_000, AMD))
 private val rentRow = AllocateRow(
     rent, "Rent", homeVisual, Money(3_000_000, AMD), Money(3_000_000, AMD), null, role = EnvelopeRole.Child, treeLine = TreeLine.Last,
 )
@@ -186,9 +186,9 @@ class AllocateUiMapperTest {
     }
 
     @Test
-    fun `WHEN previous month has spending and a refund EXPECT spent is the sum of spending rounded to whole units`() {
+    fun `WHEN previous month has spending and a refund EXPECT spent is less the refund rounded to whole units`() {
         // Prepare
-        val expected = Money(1_420_000, AMD)
+        val expected = Money(1_400_000, AMD)
 
         // Do
         val actual = (AllocateUiMapper.allocate(current, previous, categoryList, emptyMap()) as AllocateUiState.Ready)
@@ -248,7 +248,7 @@ class AllocateUiMapperTest {
     fun `WHEN previous month is before the start EXPECT spent taken from reference envelope`() {
         // Prepare
         val currentOctober = BudgetSnapshot.Ready(activeNovember.copy(month = october))
-        val expected = Money(1_420_000, AMD)
+        val expected = Money(1_400_000, AMD)
 
         // Do
         val actual = (

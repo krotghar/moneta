@@ -101,6 +101,7 @@ import app.moneta.feature.budget.state.EnvelopeUi
 import app.moneta.feature.budget.state.envelopeSections
 import app.moneta.feature.budget.state.ExpectedIncomeUi
 import app.moneta.feature.budget.state.MoveEnd
+import app.moneta.feature.budget.state.monthSpent
 import app.moneta.feature.budget.wide.WideBudget
 import kotlinx.datetime.YearMonth
 import kotlinx.datetime.minusMonth
@@ -808,7 +809,7 @@ internal fun MonthChip(label: String) {
 @Composable
 private fun Totals(envelopes: List<EnvelopeUi>, main: app.moneta.core.model.money.CurrencyCode, beforeStart: Boolean) {
     val allocated = envelopes.map { it.allocated.total }.sum(main)
-    val spent = -envelopes.flatMap { it.activity.lines }.map { it.amount }.filter { it.amountMinor < 0 }.sum(main)
+    val spent = monthSpent(envelopes, main)
     val available = envelopes.mapNotNull { it.available?.total }.sum(main)
     Column(Modifier.fillMaxWidth().padding(start = Spacing.space4, end = Spacing.space4, top = Spacing.space3, bottom = Spacing.space1)) {
         TotalRow("Распределено", allocated)
