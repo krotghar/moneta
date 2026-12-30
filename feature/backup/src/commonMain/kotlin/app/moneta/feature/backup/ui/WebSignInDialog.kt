@@ -5,6 +5,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import app.moneta.core.designsystem.mapping.SignInCheck
+import app.moneta.core.designsystem.mapping.linkCodeText
 import app.moneta.core.designsystem.mapping.webCheck
 import app.moneta.core.designsystem.mapping.webConfirmText
 import app.moneta.core.designsystem.mapping.webSignInTexts
@@ -55,6 +56,3 @@ internal suspend fun WebSignIn.checkForDialog(code: String): SignInCheck {
         is WebSignInCheck.Failed -> SignInCheck.Failed(check.reason)
     }
 }
-
-/** A link may come from a stranger, whose code is on no screen in front of the user. */
-internal fun linkCodeText(code: String): String = "Сверьте код с экраном компьютера: ${code.take(3)} ${code.drop(3)}"

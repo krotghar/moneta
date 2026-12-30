@@ -17,6 +17,8 @@
 			<string>Монета</string>
 		</dict>
 	</array>
+	<key>NSCameraUsageDescription</key>
+	<string>Чтобы прочитать QR-код веб-версии при входе. Снимки не делаются.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>fetch</string>

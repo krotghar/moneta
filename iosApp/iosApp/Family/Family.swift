@@ -13,6 +13,8 @@ final class Family {
 
     @ObservationIgnored let moneta: MonetaIos
     @ObservationIgnored let screens: SyncIosFamily
+    /// The open sheet of «Войти в веб-версию».
+    @ObservationIgnored weak var webSignIn: SignInWishes?
     @ObservationIgnored private var joining: BackgroundTime?
 
     init(moneta: MonetaIos) {

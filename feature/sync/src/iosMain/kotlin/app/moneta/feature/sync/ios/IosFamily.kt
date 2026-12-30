@@ -9,6 +9,7 @@ import app.moneta.core.designsystem.ios.ScrollLink
 import app.moneta.core.designsystem.undo.UndoHistory
 import app.moneta.core.model.common.JoinLinkInbox
 import app.moneta.core.model.common.parseJoinLink
+import app.moneta.core.model.common.parseWebLoginLink
 import app.moneta.core.model.repository.AccountRepository
 import app.moneta.feature.sync.CreateFamilyInput
 import app.moneta.feature.sync.InviteUi
@@ -242,7 +243,10 @@ class IosFamily(private val koin: Koin) {
     }
 
     /** The sheet of «Войти в веб-версию» and of «Подключить Claude или Gemini». */
-    fun signIn(kind: IosSignInKind, onClose: () -> Unit): IosScreen = SignInScreen(kind, koin.get(), koin.get(), onClose)
+    fun signIn(kind: IosSignInKind, onScan: (() -> Unit)?, onClose: () -> Unit): IosSignIn = IosSignIn(kind, koin.get(), koin.get(), onScan, onClose)
+
+    /** The code of a sign-in to the web version from its QR or link; `null` — [text] is something else. */
+    fun webLoginCode(text: String): String? = parseWebLoginLink(text)
 
     private fun leaveQuestion(): IosQuestion {
         val connected = model.state.value.screen as? SyncScreenState.Connected

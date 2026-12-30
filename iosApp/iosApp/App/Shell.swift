@@ -52,11 +52,16 @@ final class Shell {
 
     /// A place asked for outside of the app. A sheet with something typed stays: the user goes on with it.
     func follow(_ link: AppLink) {
+        clear { if $0 { self.open(link) } }
+    }
+
+    /// Closes what lies over the tabs; `false` — a sheet with something typed or a question stays.
+    func clear(then: @escaping (Bool) -> Void) {
         guard let root = UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.keyWindow?.rootViewController }).first,
-              let sheet = root.presentedViewController else { return open(link) }
+              let sheet = root.presentedViewController else { return then(true) }
         let sheets = sequence(first: sheet, next: \.presentedViewController)
-        if sheets.contains(where: { $0.isModalInPresentation || $0 is UIAlertController }) { return }
-        root.dismiss(animated: false) { self.open(link) }
+        if sheets.contains(where: { $0.isModalInPresentation || $0 is UIAlertController }) { return then(false) }
+        root.dismiss(animated: false) { then(true) }
     }
 
     private func open(_ link: AppLink) {
