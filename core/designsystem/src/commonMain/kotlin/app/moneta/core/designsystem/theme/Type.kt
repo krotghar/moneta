@@ -53,7 +53,7 @@ internal fun rememberFontFamilies(): FontFamilies {
     }
 }
 
-private fun style(
+internal fun style(
     family: FontFamily,
     size: Int,
     lineHeight: Int,
@@ -78,7 +78,7 @@ internal fun typography(family: FontFamily): Typography {
         headlineLarge = base.headlineLarge.copy(fontFamily = family),
         headlineMedium = base.headlineMedium.copy(fontFamily = family),
         headlineSmall = style(family, 24, 32, FontWeight.SemiBold),
-        titleLarge = style(family, 22, 28, FontWeight.Medium),
+        titleLarge = style(family, 22, 28, FontWeight.SemiBold),
         titleMedium = style(family, 16, 24, FontWeight.SemiBold),
         titleSmall = style(family, 14, 20, FontWeight.SemiBold),
         bodyLarge = style(family, 16, 24, FontWeight.Normal),

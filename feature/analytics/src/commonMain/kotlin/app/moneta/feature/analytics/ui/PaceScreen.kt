@@ -32,7 +32,9 @@ import app.moneta.core.designsystem.chart.ScrubTooltip
 import app.moneta.core.designsystem.component.MtSegmentedButton
 import app.moneta.core.designsystem.component.PaceProgress
 import app.moneta.core.designsystem.format.AmountSign
+import app.moneta.core.designsystem.format.RuDates
 import app.moneta.core.designsystem.format.ruPlural
+import app.moneta.core.designsystem.text.ReportName
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.theme.MtShapes
 import app.moneta.core.designsystem.theme.withCurrencyGlyphs
@@ -43,7 +45,6 @@ import app.moneta.core.navigation.AnalyticsPaceRoute
 import app.moneta.feature.analytics.navigation.ReportNav
 import app.moneta.feature.analytics.navigation.reportViewModel
 import app.moneta.feature.analytics.state.ReportData
-import app.moneta.feature.analytics.state.RuMonths
 import kotlin.uuid.Uuid
 
 internal data class PaceParams(val base: PaceBase, val envelope: CategoryId?)
@@ -66,7 +67,7 @@ internal fun PaceScreen(route: AnalyticsPaceRoute, nav: ReportNav) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val params by viewModel.params.collectAsStateWithLifecycle()
     ReportScaffold(
-        title = "Темп месяца",
+        title = ReportName.Pace.title,
         state = state,
         onBack = nav.back,
         onPeriodChange = viewModel::setPeriod,
@@ -104,7 +105,7 @@ internal fun PaceScreen(route: AnalyticsPaceRoute, nav: ReportNav) {
         item("legend") {
             val colors = MonetaTheme.colors
             val partial = report.through < report.month.lastDay
-            val current = RuMonths.lowerNominative(report.month) + if (partial) ", по ${report.through.day}-е" else ""
+            val current = RuDates.nominative(report.month) + if (partial) ", по ${report.through.day}-е" else ""
             OverviewLegend(
                 buildList {
                     add(LegendMark.Line(MonetaTheme.extendedColors.chartExpense) to current)
@@ -162,7 +163,7 @@ internal fun PaceScreen(route: AnalyticsPaceRoute, nav: ReportNav) {
 @Composable
 private fun PaceHead(report: PaceReport, envelopeId: CategoryId?, detail: EnvelopePaceDetail?, data: ReportData<PaceData>) {
     val colors = MonetaTheme.colors
-    val days = "с 1 по ${RuMonths.day(report.through)}"
+    val days = "с 1 по ${RuDates.dayMonth(report.through)}"
     val label = if (envelopeId == null) "Потрачено $days" else "${data.refs.categoryName(envelopeId)} · потрачено $days"
     val spent = detail?.spent ?: report.spent
     val note = if (envelopeId == null) {
@@ -209,20 +210,20 @@ private fun PaceChart(report: PaceReport, detail: EnvelopePaceDetail?) {
     }
     val baseName = if (report.base == PaceBase.AVERAGE_3) "обычно" else paceBaseName(report.month, report.base, report.baseMonthsUsed)
     fun lines(index: Int) = buildList {
-        cumulative.getOrNull(index)?.let { add("${RuMonths.lowerNominative(report.month)} · ${it.text()}") }
+        cumulative.getOrNull(index)?.let { add("${RuDates.nominative(report.month)} · ${it.text()}") }
         base.getOrNull(index)?.let { add("$baseName · ${it.text()}") }
     }
     LineChart(
         series = series,
-        contentDescription = "Накопленные траты по дням: ${RuMonths.lowerNominative(report.month)}" +
+        contentDescription = "Накопленные траты по дням: ${RuDates.nominative(report.month)}" +
             if (base.isEmpty()) "" else " против ${paceBaseName(report.month, report.base, report.baseMonthsUsed)}",
         modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
         xLabels = monthDayTicks(length).map { AxisLabel(it, "${it + 1}") },
         height = 200.dp,
         guides = detail?.let { listOf(ChartGuide(it.budget.whole(), colors.primary, "было в конверте ${it.budget.number()}")) }.orEmpty(),
         todayIndex = if (partial) cumulative.lastIndex.takeIf { it >= 0 } else null,
-        tooltip = { index -> ScrubTooltip(RuMonths.day(dayOfMonth(report.month, index)), lines(index)) },
-        pointDescription = { index -> (listOf(RuMonths.day(dayOfMonth(report.month, index))) + lines(index)).joinToString(", ") },
+        tooltip = { index -> ScrubTooltip(RuDates.dayMonth(dayOfMonth(report.month, index)), lines(index)) },
+        pointDescription = { index -> (listOf(RuDates.dayMonth(dayOfMonth(report.month, index))) + lines(index)).joinToString(", ") },
     )
 }
 
@@ -235,7 +236,7 @@ private fun EnvelopeCard(report: PaceReport, detail: EnvelopePaceDetail) {
     val baseDate = report.baseDate
     val baseLabel = when {
         report.base == PaceBase.AVERAGE_3 -> if (partial) "Обычно к $day-му" else "Обычно за месяц"
-        partial && baseDate != null -> "К ${RuMonths.day(baseDate)}" + if (report.base == PaceBase.YEAR_AGO) " ${baseDate.year}" else ""
+        partial && baseDate != null -> "К ${RuDates.dayMonth(baseDate)}" + if (report.base == PaceBase.YEAR_AGO) " ${baseDate.year}" else ""
         else -> "За ${paceBaseName(report.month, report.base, report.baseMonthsUsed)}"
     }
     val over = detail.remaining.amountMinor < 0
@@ -255,7 +256,7 @@ private fun EnvelopeCard(report: PaceReport, detail: EnvelopePaceDetail) {
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        EnvelopeLine("Было в конверте в ${RuMonths.prepositional(report.month)}", detail.budget.text())
+        EnvelopeLine("Было в конверте в ${RuDates.prepositional(report.month)}", detail.budget.text())
         EnvelopeLine(if (partial) "Потрачено к $day-му" else "Потрачено", detail.spent.text(AmountSign.Auto))
         detail.baseThroughDay?.let { EnvelopeLine(baseLabel, it.text(AmountSign.Auto)) }
         Box(Modifier.fillMaxWidth().height(1.dp).background(colors.outlineVariant))

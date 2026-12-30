@@ -27,7 +27,7 @@ private val sign = OperationAvatar.Category("undo", CategoryColor.Graphite)
 private fun operation(number: Int) = OperationId(Uuid.parse("00000000-0000-0000-0000-00000000006$number"))
 private val aram = DebtPersonUi(
     payeeId = id, name = "Арам", initial = "А", color = CategoryColor.Blue, settled = false,
-    balances = listOf(DebtBalanceUi("Вам должны", Money(10_000, USD), null), DebtBalanceUi("Вы должны", Money(500_000, AMD), null)),
+    balances = listOf(DebtBalanceUi("Мне должны", Money(10_000, USD), null, owedToMe = true), DebtBalanceUi("Я должен", Money(500_000, AMD), null)),
     settledTitle = "Никто никому не должен", settledNote = null, returnLabel = "Вернули", returnKind = "RETURN", defaultKind = "RETURN", history = emptyList(),
 )
 

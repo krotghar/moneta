@@ -27,7 +27,9 @@ import app.moneta.core.analytics.report.compare
 import app.moneta.core.designsystem.component.CategoryAvatar
 import app.moneta.core.designsystem.component.MtSegmentedButton
 import app.moneta.core.designsystem.format.AmountSign
+import app.moneta.core.designsystem.format.RuDates
 import app.moneta.core.designsystem.icon.MtIcon
+import app.moneta.core.designsystem.text.ReportName
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.theme.withCurrencyGlyphs
 import app.moneta.core.navigation.AnalyticsCategoryRoute
@@ -35,7 +37,6 @@ import app.moneta.core.navigation.AnalyticsWhyRoute
 import app.moneta.feature.analytics.navigation.ReportNav
 import app.moneta.feature.analytics.navigation.reportViewModel
 import app.moneta.feature.analytics.state.ReportData
-import app.moneta.feature.analytics.state.RuMonths
 import kotlinx.datetime.yearMonth
 
 @Composable
@@ -44,7 +45,7 @@ internal fun CompareScreen(nav: ReportNav) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val base by viewModel.params.collectAsStateWithLifecycle()
     ReportScaffold(
-        title = "Сравнение с обычным",
+        title = ReportName.Compare.title,
         state = state,
         onBack = nav.back,
         onPeriodChange = viewModel::setPeriod,
@@ -162,6 +163,6 @@ private fun CompareRow(row: CategoryDelta, data: ReportData<CompareReport>, onCl
 /** «21 600 → 28 900», «новая в этом месяце», «подорожала с ноября». */
 private fun compareRowHint(row: CategoryDelta, period: AnalyticsPeriod): String = when (val hint = row.hint) {
     DeltaHint.NewCategory -> if (period is AnalyticsPeriod.Month) "новая в этом месяце" else "новая в этом периоде"
-    is DeltaHint.PriceIncrease -> "подорожала с ${RuMonths.genitive(hint.since.yearMonth)}"
+    is DeltaHint.PriceIncrease -> "подорожала с ${RuDates.genitive(hint.since.yearMonth)}"
     null -> "${row.delta.base.number(AmountSign.Auto)} → ${row.delta.current.number(AmountSign.Auto)}"
 }

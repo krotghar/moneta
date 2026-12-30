@@ -52,7 +52,7 @@ class DebtPersonMapperTest {
     fun `WHEN the person owes the user EXPECT card with given and returned amounts`() {
         // Prepare
         val expected = listOf(
-            DebtBalanceUi("Вам должны", Money(50_000, AMD), "выдано 800$DRAM · возвращено 300$DRAM"),
+            DebtBalanceUi("Мне должны", Money(50_000, AMD), "выдано 800$DRAM · возвращено 300$DRAM", owedToMe = true),
         )
 
         // Do
@@ -66,7 +66,7 @@ class DebtPersonMapperTest {
     fun `WHEN the user owes EXPECT card with taken amount and the return button named in first person`() {
         // Prepare
         val expected = Triple(
-            listOf(DebtBalanceUi("Вы должны", Money(20_000, AMD), "взято 200$DRAM")),
+            listOf(DebtBalanceUi("Я должен", Money(20_000, AMD), "взято 200$DRAM")),
             "Вернул",
             DebtPersonMapper.KIND_RETURN,
         )

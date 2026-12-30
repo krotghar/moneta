@@ -28,7 +28,7 @@ private struct FeedView: View {
                     Button("Регулярные платежи", icon: "event_repeat") { shell.push(Place.recurring) }.tint(.primary)
                 }
             }
-            .plus { nil }
+            .tabTitle()
             .navigationDestination(for: Place.self) { place in
                 switch place {
                 case .uncategorized: UncategorizedView(shell: shell)
@@ -52,8 +52,8 @@ private struct UncategorizedView: View {
 
     var body: some View {
         ComposeScreen("Без категории", host.screen)
+            .stepTitle()
             .toolbar { UndoItem(shell: shell) }
-            .plus { nil }
             .sheet(item: $choice.operation) { CategorySheet(shell: shell, operation: $0.id) }
     }
 

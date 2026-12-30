@@ -1,8 +1,13 @@
 package app.moneta.feature.budget.ios
 
 import app.moneta.core.designsystem.format.AmountSign
+import app.moneta.core.designsystem.format.RuDates
 import app.moneta.core.designsystem.icon.MtIcons
 import app.moneta.core.designsystem.ios.RowAction
+import app.moneta.core.designsystem.text.Words
+import app.moneta.core.designsystem.text.countLabel
+import app.moneta.core.designsystem.text.overspentCount
+import app.moneta.core.designsystem.text.uncategorizedCount
 import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.money.Money
 import app.moneta.core.model.money.sum
@@ -12,7 +17,6 @@ import app.moneta.feature.budget.state.EnvelopeSection
 import app.moneta.feature.budget.state.EnvelopeUi
 import app.moneta.feature.budget.state.envelopeSections
 import app.moneta.feature.budget.state.monthSpent
-import app.moneta.feature.budget.ui.RuDates
 import app.moneta.feature.budget.ui.expectedSubline
 import app.moneta.feature.budget.ui.minusOf
 import kotlinx.datetime.YearMonth
@@ -49,7 +53,7 @@ internal fun monthItems(state: BudgetUiState.Ready, current: YearMonth, quietOpe
     val sections = envelopeSections(state.groups)
     addAll(sectionItems(sections.main, state, current, actions))
     if (sections.quietCount > 0) {
-        add(BudgetItem.Toggle("quiet", "Без движения: ${sections.quietCount}", quietOpen, actions.toggleQuiet))
+        add(BudgetItem.Toggle("quiet", countLabel(Words.QUIET, sections.quietCount), quietOpen, actions.toggleQuiet))
         if (quietOpen) addAll(sectionItems(sections.quiet, state, current, actions, quiet = true))
     }
     add(BudgetItem.Gap("gap-new", 22f))
@@ -67,7 +71,7 @@ private fun attention(state: BudgetUiState.Ready, current: YearMonth, actions: M
         // They are the same on every month: they are sorted out from the current one.
         val loose = state.uncategorized?.takeIf { state.month == current }
         if (loose != null) {
-            val title = "Без категории:\u00A0${loose.count}"
+            val title = uncategorizedCount(loose.count)
             val amount = (-loose.total).shown()
             add(
                 "loose" to LineUi(
@@ -96,8 +100,8 @@ private fun overspentRow(state: BudgetUiState.Ready, actions: MonthActions): Lin
     val sign = RowSign(MtIcons.WARNING, tone = Tone.Over)
     if (single == null) {
         val open = { actions.open(IosBudgetStep.Overspent) }
-        val title = "Перерасход:\u00A0${state.overspent.size}"
-        return LineUi(title, spoken = phrase(title, total), subtitle = total, sign = sign, subtitleTone = Tone.Over, button = RowAction("Покрыть", "add", run = open), onClick = open)
+        val title = overspentCount(state.overspent.size)
+        return LineUi(title, spoken = phrase(title, total), subtitle = total, sign = sign, subtitleTone = Tone.Over, button = RowAction("Покрыть", MtIcons.COVER, run = open), onClick = open)
     }
     val name = single.name
     val note = "${overspending(single)} $total"
@@ -107,7 +111,7 @@ private fun overspentRow(state: BudgetUiState.Ready, actions: MonthActions): Lin
         subtitle = note,
         sign = sign,
         subtitleTone = Tone.Over,
-        button = RowAction("Покрыть", "add") { actions.open(IosBudgetStep.move(single.categoryId)) },
+        button = RowAction("Покрыть", MtIcons.COVER) { actions.open(IosBudgetStep.move(single.categoryId)) },
         onClick = { actions.open(IosBudgetStep.envelope(single.categoryId)) },
     )
 }
@@ -118,7 +122,7 @@ private fun totals(state: BudgetUiState.Ready): BudgetItem {
         "totals",
         listOfNotNull(
             "Распределено" to state.envelopes.map { it.allocated.total }.sum(main).shown(),
-            "Расход" to monthSpent(state.envelopes, main).shown(),
+            Words.SPENT to monthSpent(state.envelopes, main).shown(),
             ("Доступно" to state.envelopes.mapNotNull { it.available?.total }.sum(main).shown()).takeIf { !state.isBeforeStart },
         ),
     )

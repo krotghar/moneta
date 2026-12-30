@@ -95,7 +95,7 @@ fun OperationRow(
         when (avatar) {
             is OperationAvatar.Category -> CategoryAvatar(avatar.icon, avatar.color)
             OperationAvatar.Transfer -> Box(
-                Modifier.size(40.dp).clip(MtShapes.full).background(MonetaTheme.colors.surfaceContainerHighest),
+                Modifier.size(40.dp).clip(MtShapes.full).background(MonetaTheme.colors.surfaceContainerHigh),
                 contentAlignment = Alignment.Center,
             ) { MtIcon(MtIcons.TRANSFER, tint = MonetaTheme.colors.onSurfaceVariant) }
         }

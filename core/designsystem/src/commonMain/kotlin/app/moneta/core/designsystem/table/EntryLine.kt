@@ -117,6 +117,7 @@ import app.moneta.core.designsystem.component.menuPlace
 import app.moneta.core.designsystem.component.menuStep
 import app.moneta.core.designsystem.component.shortcutOf
 import app.moneta.core.designsystem.icon.MtIcon
+import app.moneta.core.designsystem.theme.CATEGORY_CIRCLE_ALPHA
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.theme.MtShapes
 import app.moneta.core.designsystem.theme.withCurrencyGlyphs
@@ -830,8 +831,8 @@ private fun Option(item: MtMenuEntry.Item, atCursor: Boolean, onClick: () -> Uni
         val icon = item.icon
         val avatar = item.avatar
         if (icon != null && avatar != null) {
-            Box(Modifier.size(22.dp).clip(CircleShape).background(avatar), contentAlignment = Alignment.Center) {
-                MtIcon(icon, size = 14.dp, tint = colors.onSurface)
+            Box(Modifier.size(22.dp).clip(CircleShape).background(avatar.copy(alpha = CATEGORY_CIRCLE_ALPHA)), contentAlignment = Alignment.Center) {
+                MtIcon(icon, size = 14.dp, tint = avatar)
             }
         } else if (icon != null) {
             MtIcon(icon, size = 20.dp, tint = content)

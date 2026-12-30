@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
@@ -22,27 +21,25 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.moneta.core.analytics.AnalyticsPeriod
+import app.moneta.core.designsystem.component.MtSkeleton
 import app.moneta.core.designsystem.component.PeriodBar
 import app.moneta.core.designsystem.component.PeriodSheet
+import app.moneta.core.designsystem.component.SkeletonKind
 import app.moneta.core.designsystem.component.isWideLayout
 import app.moneta.core.designsystem.icon.MtIcon
 import app.moneta.core.designsystem.theme.MonetaTheme
-import app.moneta.core.designsystem.theme.MtShapes
 import app.moneta.feature.analytics.state.ReportData
 import app.moneta.feature.analytics.state.ReportState
 import app.moneta.feature.analytics.state.canGoNext
@@ -51,7 +48,6 @@ import app.moneta.feature.analytics.state.label
 import app.moneta.feature.analytics.state.toPeriod
 import app.moneta.feature.analytics.state.toPick
 import app.moneta.feature.analytics.state.yearsWithData
-import kotlinx.coroutines.delay
 
 /**
  * Common frame of the analytics screens: header (title-large with «назад», or headline-small for the tab root when
@@ -82,7 +78,10 @@ internal fun <T> ReportScaffold(
         Column(Modifier.fillMaxSize()) {
             ReportHeader(title, onBack, titleLeading, rootStyle = onBack == null, bounded)
             when (state) {
-                ReportState.Loading -> ReportSkeleton(withPeriodBar = onPeriodChange != null, contentPadding, bounded)
+                ReportState.Loading -> MtSkeleton(
+                    SkeletonKind.Charts,
+                    bounded.padding(top = if (onPeriodChange != null) PeriodBarSlot else 0.dp),
+                )
                 ReportState.NotConfigured -> CenteredNote(
                     icon = "currency_exchange",
                     title = "Нет основной валюты",
@@ -113,34 +112,8 @@ internal fun <T> ReportScaffold(
 /** The widest a report gets on a wide window: rows of «name … amount» stay readable. */
 internal val ReportMaxWidth = 720.dp
 
-/**
- * Grey cards in place of the report while the book is being built, after [SKELETON_DELAY_MILLIS]: a report that is
- * ready within a frame or two does not flash them.
- */
-@Composable
-private fun ReportSkeleton(withPeriodBar: Boolean, contentPadding: PaddingValues, modifier: Modifier) {
-    var visible by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        delay(SKELETON_DELAY_MILLIS)
-        visible = true
-    }
-    if (!visible) return
-    Column(modifier.fillMaxSize()) {
-        if (withPeriodBar) Spacer(Modifier.height(PeriodBarSlot))
-        Column(Modifier.padding(contentPadding), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            SkeletonCardHeights.forEach { height ->
-                Box(Modifier.fillMaxWidth().height(height).clip(MtShapes.lg).background(MonetaTheme.colors.surfaceContainerLow))
-            }
-        }
-    }
-}
-
-private const val SKELETON_DELAY_MILLIS = 300L
-
 /** The tab [PeriodBar]: 40 dp and the 4 dp under it. */
 private val PeriodBarSlot = 44.dp
-
-private val SkeletonCardHeights = listOf(240.dp, 160.dp, 200.dp)
 
 @Composable
 private fun ReportHeader(

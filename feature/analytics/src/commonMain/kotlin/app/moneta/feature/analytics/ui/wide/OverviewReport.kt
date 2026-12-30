@@ -55,6 +55,7 @@ import app.moneta.core.designsystem.component.LocalWindowLayout
 import app.moneta.core.designsystem.component.WideSize
 import app.moneta.core.designsystem.component.denseHeight
 import app.moneta.core.designsystem.format.AmountSign
+import app.moneta.core.designsystem.format.RuDates
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.theme.MtShapes
 import app.moneta.core.model.money.CurrencyCode
@@ -63,7 +64,6 @@ import app.moneta.core.navigation.CurrenciesRoute
 import app.moneta.feature.analytics.navigation.reportViewModel
 import app.moneta.feature.analytics.state.AnalyticsRefs
 import app.moneta.feature.analytics.state.ReportData
-import app.moneta.feature.analytics.state.RuMonths
 import app.moneta.feature.analytics.ui.LegendMark
 import app.moneta.feature.analytics.ui.NumberText
 import app.moneta.feature.analytics.ui.OverviewLegend
@@ -167,7 +167,7 @@ private fun Facts(report: OverviewData, period: AnalyticsPeriod, host: WideHost)
     fun money(minor: Long) = Money(minor, currency).number(AmountSign.Auto)
     val facts = listOf<@Composable RowScope.() -> Unit>({
         Fact(
-            if (period is AnalyticsPeriod.Month) "Потрачено из конвертов" else "Из конвертов за ${RuMonths.lowerNominative(report.pace.month)}",
+            if (period is AnalyticsPeriod.Month) "Потрачено из конвертов" else "Из конвертов за ${RuDates.nominative(report.pace.month)}",
             share?.let(::percentText) ?: "—",
             when {
                 report.pace.envelopes.isEmpty() -> "бюджет ещё не начат"
@@ -224,10 +224,10 @@ private fun PaceChartCard(report: PaceReport, historyStart: LocalDate?, height: 
     val hasBase = report.baseMonthsUsed > 0
     val baseName = paceBaseName(report.month, report.base, report.baseMonthsUsed)
     fun lines(index: Int): List<String> = listOfNotNull(
-        report.cumulative.getOrNull(index)?.let { "${RuMonths.lowerNominative(report.month)} ${it.text()}" },
+        report.cumulative.getOrNull(index)?.let { "${RuDates.nominative(report.month)} ${it.text()}" },
         report.baseCumulative.getOrNull(index)?.takeIf { hasBase }?.let { "$baseName ${it.text()}" },
     )
-    WideCard("Темп месяца", modifier, note = RuMonths.lowerNominative(report.month)) {
+    WideCard("Темп месяца", modifier, note = RuDates.nominative(report.month)) {
         WideFigure(report.spent.text())
         WideNote(paceHeadNote(report) ?: paceNoBaseNote(report, historyStart).orEmpty())
         WideTabs(
@@ -241,7 +241,7 @@ private fun PaceChartCard(report: PaceReport, historyStart: LocalDate?, height: 
                 LineSeries(List(days) { report.cumulative.getOrNull(it)?.whole() }, expense),
                 LineSeries(List(days) { report.baseCumulative.getOrNull(it)?.whole() }, colors.outline, dashed = true, width = 1.5.dp).takeIf { hasBase },
             ),
-            contentDescription = "Расходы нарастающим итогом: ${RuMonths.lowerNominative(report.month)}",
+            contentDescription = "Расходы нарастающим итогом: ${RuDates.nominative(report.month)}",
             xLabels = monthDayTicks(days).map { AxisLabel(it, "${it + 1}") },
             height = height,
             todayIndex = report.cumulative.lastIndex.takeIf { it >= 0 },
@@ -250,7 +250,7 @@ private fun PaceChartCard(report: PaceReport, historyStart: LocalDate?, height: 
         )
         OverviewLegend(
             listOfNotNull(
-                LegendMark.Line(expense) to RuMonths.lowerNominative(report.month),
+                LegendMark.Line(expense) to RuDates.nominative(report.month),
                 (LegendMark.DashedLine(colors.outline) to baseName).takeIf { hasBase },
             ),
             Modifier.padding(top = 6.dp),
@@ -265,15 +265,15 @@ internal fun incomeExpenseLines(month: IncomeExpenseMonth): List<String> = listO
 
 /** «Ноябрь 2026, по 18-е». */
 internal fun chartMonthTitle(month: IncomeExpenseMonth): String =
-    "${RuMonths.nominative(month.month)} ${month.month.year}" + if (month.isPartial) ", по ${month.through.day}-е" else ""
+    "${RuDates.title(month.month)}" + if (month.isPartial) ", по ${month.through.day}-е" else ""
 
 @Composable
 internal fun IncomeExpenseBars(months: List<IncomeExpenseMonth>, period: AnalyticsPeriod, height: Dp, host: WideHost) {
     val extended = MonetaTheme.extendedColors
     BarChart(
-        groups = months.map { BarGroup(RuMonths.short(it.month), listOf(it.values.income.whole(), it.values.expense.whole()), it.isPartial) },
+        groups = months.map { BarGroup(RuDates.monthShort(it.month), listOf(it.values.income.whole(), it.values.expense.whole()), it.isPartial) },
         colors = listOf(extended.chartIncome, extended.chartExpense),
-        contentDescription = "Доходы и расходы по месяцам, ${RuMonths.range(months.first().month, months.last().month)}",
+        contentDescription = "Доходы и расходы по месяцам, ${RuDates.range(months.first().month, months.last().month)}",
         selectedIndex = months.indexOfFirst { period == AnalyticsPeriod.Month(it.month) }.takeIf { it >= 0 },
         onSelect = { host.setPeriod(AnalyticsPeriod.Month(months[it].month)) },
         height = height,

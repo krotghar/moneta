@@ -1,7 +1,7 @@
 import MonetaCompose
 import SwiftUI
 
-/// «Категории и группы», for `Place.categories`.
+/// «Категории и метки», for `Place.categories`.
 struct CategoriesView: View {
     let shell: Shell
     @StateObject private var kept: Kept<CategoriesModel>
@@ -13,9 +13,19 @@ struct CategoriesView: View {
 
     var body: some View {
         @Bindable var model = kept.value
-        ComposeScreen("Категории", model.host.screen)
-            .toolbar { UndoItem(shell: shell) }
-            .plus(id: model.showsTags) { PlusAction(model.showsTags ? "Новая метка" : "Новая категория", run: model.host.screen.add) }
+        ComposeScreen("Категории и метки", model.host.screen)
+            .stepTitle()
+            .toolbar {
+                UndoItem(shell: shell)
+                ToolbarItem {
+                    Menu("Добавить", icon: "add") {
+                        Button("Категория", icon: "category", action: model.host.screen.addCategory)
+                        Button("Метка", icon: "sell", action: model.host.screen.addTag)
+                    }
+                    .menuOrder(.fixed)
+                    .tint(.primary)
+                }
+            }
             .asks($model.question)
             .sheet(item: $model.sheet) { sheet in
                 switch sheet {
@@ -41,7 +51,6 @@ private enum CategorySheet: Identifiable, Hashable {
 private final class CategoriesModel {
     var question: PageQuestion?
     var sheet: CategorySheet?
-    var showsTags = false
     @ObservationIgnored private(set) var host: ScreenHost<CategoriesIosCategoriesScreen>!
 
     init(shell: Shell) {
@@ -62,7 +71,6 @@ private final class CategoriesModel {
         func openTag(id: String?) { model?.sheet = .tag(id) }
         func showMessage(text: String) { shell?.message = text }
         func ask(question: PageQuestion) { model?.question = question }
-        func showTags(shown: Bool) { model?.showsTags = shown }
     }
 }
 
@@ -82,8 +90,8 @@ struct PayeesView: View {
         ComposeScreen("Получатели", model.host.screen)
             .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Найти")
             .onChange(of: search) { model.host.screen.search(text: search) }
+            .stepTitle()
             .toolbar { UndoItem(shell: shell) }
-            .plus { nil }
             .sheet(item: $model.sheet) { sheet in
                 switch sheet {
                 case .payee(let id): PayeeSheet(shell: shell, id: id)

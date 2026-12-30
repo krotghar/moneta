@@ -25,12 +25,9 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.moneta.core.designsystem.format.RuDates
 import app.moneta.core.designsystem.icon.MtIcon
 import app.moneta.core.designsystem.theme.CategoryColor
-import kotlinx.datetime.DatePeriod
-import kotlinx.datetime.LocalDate
-import kotlinx.datetime.minus
+import app.moneta.core.designsystem.theme.MonetaTheme
 
 /**
  * The row of a list: the sign, the name with a line under it, the amount on the right with a line of its own, and a bar
@@ -64,6 +61,7 @@ fun IosListRow(
 ) {
     val type = IosTheme.type
     val colors = IosTheme.colors
+    val roles = MonetaTheme.roles
     val spoken = listOfNotNull(title, spokenAmount ?: amount?.let(::spokenAmount), "перерасход".takeIf { alarm }, second?.let { listOfNotNull(secondName, spokenAmount(it)).joinToString(" ") }, subtitle?.let(::spokenAmount)?.replace("\n", ", ")).joinToString(", ")
     val row = @Composable {
         PressableRow(onClick, Modifier.spokenRow(spoken, actions, onClick)) {
@@ -72,16 +70,16 @@ fun IosListRow(
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         WordsText(title, type.body, titleColor)
-                        if (subtitle != null) WordsText(subtitle, type.subheadline.tabular(), subtitleColor)
+                        if (subtitle != null) WordsText(subtitle, roles.sub.tabular(), subtitleColor)
                         if (type.large) {
-                            if (amount != null) AlarmRow(alarm) { FittedText(amount, type.body.tabular(), if (alarm) colors.red else amountColor) }
-                            if (second != null) WordsText(listOfNotNull(secondName, second).joinToString(" "), type.subheadline.tabular(), colors.secondary)
+                            if (amount != null) AlarmRow(alarm) { FittedText(amount, roles.amount, if (alarm) colors.red else amountColor) }
+                            if (second != null) WordsText(listOfNotNull(secondName, second).joinToString(" "), roles.amountSecond, colors.secondary)
                         }
                     }
                     if (!type.large && amount != null) {
                         Column(horizontalAlignment = Alignment.End) {
-                            AlarmRow(alarm) { IosText(amount, type.body.tabular(), if (alarm) colors.red else amountColor, maxLines = 1) }
-                            if (second != null) IosText(second, type.subheadline.tabular(), colors.secondary, maxLines = 1)
+                            AlarmRow(alarm) { IosText(amount, roles.amount, if (alarm) colors.red else amountColor, maxLines = 1) }
+                            if (second != null) IosText(second, roles.amountSecond, colors.secondary, maxLines = 1)
                         }
                     }
                 }
@@ -146,7 +144,7 @@ fun IosHero(caption: String, amount: String, modifier: Modifier = Modifier, alar
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         WordsText(caption, type.subheadline, colors.secondary)
-        FittedText(amount, IosHeroStyle.Large, if (alarm) colors.red else colors.label)
+        FittedText(amount, MonetaTheme.roles.hero, if (alarm) colors.red else colors.label)
         if (fraction != null) IosBar(fraction, Modifier.padding(top = 6.dp, bottom = 4.dp))
         notes.forEach { WordsText(it, type.subheadline.tabular(), colors.secondary) }
     }
@@ -168,9 +166,9 @@ object IosHeroStyle {
 @Composable
 fun LetterAvatar(letter: String, color: CategoryColor) {
     if (IosTheme.type.huge) return
-    val ink = IosTheme.colors.category(color)
-    Box(Modifier.size(IosMetrics.Avatar).background(ink.copy(alpha = IosColors.CIRCLE_ALPHA), CircleShape), contentAlignment = Alignment.Center) {
-        IosText(letter, TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold), ink)
+    val extended = MonetaTheme.extendedColors
+    Box(Modifier.size(IosMetrics.Avatar).background(extended.categoryCircle(color), CircleShape), contentAlignment = Alignment.Center) {
+        IosText(letter, TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold), extended.categoryLetter(color, IosTheme.colors.label))
     }
 }
 
@@ -182,11 +180,3 @@ fun GroupNote(text: String, modifier: Modifier = Modifier, color: Color = IosThe
     color,
     modifier.padding(start = 32.dp, end = 32.dp, top = 8.dp, bottom = 4.dp).clearAndSetSemantics { contentDescription = spokenAmount(text) },
 )
-
-/** «Сегодня», «Вчера», «22 декабря, вт», with a year unless it is this one. */
-fun iosDayTitle(date: LocalDate, today: LocalDate): String = when {
-    date == today -> "Сегодня"
-    date == today.minus(DatePeriod(days = 1)) -> "Вчера"
-    date.year == today.year -> RuDates.dayWithWeekday(date)
-    else -> "${RuDates.dayMonth(date)} ${date.year}, ${RuDates.weekdayShort(date.dayOfWeek)}"
-}

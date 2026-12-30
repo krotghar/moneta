@@ -35,7 +35,6 @@ import app.moneta.core.designsystem.theme.Spacing
 import app.moneta.core.model.account.LoanPaymentKind
 import app.moneta.feature.accounts.logic.AccountForm
 import app.moneta.feature.accounts.logic.PayoffChoice
-import app.moneta.feature.accounts.logic.fullDate
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.YearMonth
 
@@ -74,7 +73,7 @@ internal fun DepositSection(form: AccountForm, shell: MtFormState?, onChange: (A
     Labeled("До") {
         LinkField(
             "event",
-            form.depositEnd?.let(::fullDate).orEmpty(),
+            form.depositEnd?.let(RuDates::dayMonthYear).orEmpty(),
             { endPicker = true },
             modifier = Modifier.field(shell, AccountField.DEPOSIT_END),
             placeholder = "Без срока",
@@ -123,7 +122,7 @@ private fun PayoffSheet(form: AccountForm, onChange: (AccountForm) -> Unit, onDi
                 }
             }
             Labeled("Дата открытия") {
-                LinkField("calendar_today", fullDate(form.depositOpen), { openPicker = true })
+                LinkField("calendar_today", RuDates.dayMonthYear(form.depositOpen), { openPicker = true })
             }
             MtButton("Готово", onDismiss, variant = ButtonVariant.Tonal)
         }

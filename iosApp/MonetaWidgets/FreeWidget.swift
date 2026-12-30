@@ -5,7 +5,14 @@ import WidgetKit
 struct FreeWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "free", provider: MoneyProvider(turn: .month)) { entry in
-            FreeView(entry: entry).widgetBackground().widgetURL(AppLink.budget.url)
+            Group {
+                if let fill = entry.month?.fill {
+                    FreeView(entry: entry).widgetBackground(fill.back)
+                } else {
+                    FreeView(entry: entry).widgetBackground()
+                }
+            }
+            .widgetURL(AppLink.budget.url)
         }
         .configurationDisplayName("Свободно")
         .description("Свободные деньги и перерасход")
@@ -13,10 +20,19 @@ struct FreeWidget: Widget {
     }
 }
 
+private extension Snapshot.Month {
+    /// `nil` — the usual white one: nothing is free, or there is no budget.
+    var fill: (back: Color, ink: Color)? {
+        guard free != nil, zero != true else { return nil }
+        return lacking ? (.overContainer, .onOverContainer) : (.freeContainer, .onFreeContainer)
+    }
+}
+
 private struct FreeView: View {
     let entry: MoneyEntry
     @Environment(\.widgetFamily) private var family
     @Environment(\.redactionReasons) private var redaction
+    @Environment(\.widgetRenderingMode) private var mode
 
     var body: some View {
         if family == .accessoryRectangular { lock } else { home }
@@ -47,11 +63,14 @@ private struct FreeView: View {
     @ViewBuilder private var home: some View {
         if let month = entry.month {
             if let free = month.free {
+                // In one tint the system takes the background away.
+                let full = mode == .fullColor
+                let ink = month.fill.map { full ? $0.ink : .primary }
                 VStack(alignment: .leading, spacing: 4) {
-                    Caption(text: month.lacking ? "Не хватает" : "Свободно", alarm: month.lacking)
+                    Caption(text: month.lacking ? "Не хватает" : "Свободно", alarm: month.lacking, ink: month.fill.map { full ? $0.ink : .secondary })
                     Spacer(minLength: 0)
-                    Amount(text: free, alarm: month.lacking)
-                    if let overspent = month.overspent, !month.lacking { Amount(text: overspent, alarm: true, size: 15) }
+                    Amount(text: free, alarm: month.lacking, ink: ink)
+                    if let overspent = month.overspent, !month.lacking { Amount(text: overspent, alarm: true, size: 15, ink: ink) }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                 .accessibilityElement(children: .ignore)

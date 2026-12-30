@@ -158,7 +158,7 @@ class DebtEntryMapperTest {
     @Test
     fun `WHEN debt is edited EXPECT current saldo with the edited operation as the meta`() {
         // Prepare
-        val expected = "Вам должны 770\u00A0֏"
+        val expected = "Мне должны 770\u00A0֏"
 
         // Do
         val actual = readyEdit(editDraft).amount.labelEnd
@@ -170,7 +170,7 @@ class DebtEntryMapperTest {
     @Test
     fun `WHEN debt is edited with the same amount EXPECT hint with the same saldo`() {
         // Prepare
-        val expected = "Станет: вам должны 770\u00A0֏"
+        val expected = "Станет: мне должны 770\u00A0֏"
 
         // Do
         val actual = readyEdit(editDraft).hint
@@ -182,7 +182,7 @@ class DebtEntryMapperTest {
     @Test
     fun `WHEN edited debt amount is lowered EXPECT hint with the saldo it leads to`() {
         // Prepare
-        val expected = "Станет: вам должны 270\u00A0֏"
+        val expected = "Станет: мне должны 270\u00A0֏"
 
         // Do
         val actual = readyEdit(editDraft.copy(amount = AmountExpression.ofMinor(30_000, 2))).hint

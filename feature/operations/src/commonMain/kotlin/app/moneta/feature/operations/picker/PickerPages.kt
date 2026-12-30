@@ -49,6 +49,7 @@ import app.moneta.core.designsystem.format.ruPlural
 import app.moneta.core.designsystem.icon.MtIcon
 import app.moneta.core.designsystem.mapping.CategoryVisual
 import app.moneta.core.designsystem.mapping.tagColorOf
+import app.moneta.core.designsystem.text.Words
 import app.moneta.core.designsystem.theme.CategoryColor
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.theme.Spacing
@@ -75,7 +76,7 @@ internal data class PayeePick(val id: PayeeId, val name: String)
 /** Arguments of the payee picker: the operation [kind] and the category chosen on the form, if any. */
 internal data class PayeePickerArgs(val kind: OperationKind, val categoryId: CategoryId?)
 
-internal const val NO_CATEGORY_TITLE = "Без категории"
+internal const val NO_CATEGORY_TITLE = Words.NO_CATEGORY
 
 /** The empty choice of a transfer out of the budget to [to]: what the budget does with a transfer without an envelope. */
 internal fun emptyTransferTitle(to: Account?): String =

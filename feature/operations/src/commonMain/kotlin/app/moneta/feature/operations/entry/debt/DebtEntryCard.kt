@@ -45,6 +45,7 @@ import app.moneta.core.designsystem.component.rememberMtFormState
 import app.moneta.core.designsystem.format.AmountSign
 import app.moneta.core.designsystem.format.currencySymbol
 import app.moneta.core.designsystem.format.formatAmount
+import app.moneta.core.designsystem.text.Words
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.category.CategoryId
@@ -76,7 +77,7 @@ import kotlin.uuid.Uuid
 
 private const val NEW_PERSON = "new"
 private const val NEW_PERSON_TEXT = "Новый человек"
-private const val NO_CATEGORY = "Без категории"
+private const val NO_CATEGORY = Words.NO_CATEGORY
 private const val PERSON_FIELD = "person"
 private const val AMOUNT_FIELD = "amount"
 private const val DATE_FIELD = "date"

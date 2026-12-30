@@ -1,7 +1,9 @@
 package app.moneta.feature.accounts.logic
 
 import app.moneta.core.budget.takesTransferFromFreeMoney
+import app.moneta.core.designsystem.format.RuDates
 import app.moneta.core.designsystem.mapping.categoryPath
+import app.moneta.core.designsystem.text.Words
 import app.moneta.core.model.account.Account
 import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.account.AccountType
@@ -17,13 +19,9 @@ import app.moneta.core.model.operation.OperationDetails
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.plus
+import kotlinx.datetime.yearMonth
 
-internal val monthsGenitive = listOf(
-    "января", "февраля", "марта", "апреля", "мая", "июня",
-    "июля", "августа", "сентября", "октября", "ноября", "декабря",
-)
-
-internal const val NO_CATEGORY = "Без категории"
+internal const val NO_CATEGORY = Words.NO_CATEGORY
 
 internal fun typeLabel(type: AccountType): String = when (type) {
     AccountType.CASH -> "Наличные"
@@ -31,12 +29,6 @@ internal fun typeLabel(type: AccountType): String = when (type) {
     AccountType.BANK_ACCOUNT -> "Счёт"
     AccountType.DEPOSIT -> "Вклад"
     AccountType.LOAN -> "Кредит"
-}
-
-/** `30 ноября`, with the year when it is not the year of [today]: `30 ноября 2025`. */
-internal fun longDate(date: LocalDate, today: LocalDate): String {
-    val day = "${date.day} ${monthsGenitive[date.month.ordinal]}"
-    return if (date.year == today.year) day else "$day ${date.year}"
 }
 
 private fun percentText(account: Account): String? =
@@ -71,7 +63,7 @@ internal fun cardSubtitle(account: Account, today: LocalDate): String {
             PeriodUnit.YEAR -> DateTimeUnit.YEAR
         }
         val end = terms.startDate.plus(terms.periodCount!!, unit)
-        parts += "до ${monthsGenitive[end.month.ordinal]} ${end.year}"
+        parts += "до ${RuDates.genitive(end.yearMonth)} ${end.year}"
     }
     return parts.joinToString(" · ")
 }
@@ -113,9 +105,6 @@ internal fun t13Note(account: Account, main: CurrencyCode): String? {
         "Остаток по текущему курсу не переоценивается, поэтому сумма в «Свободных» и конвертах " +
         "со временем может отличаться от баланса счёта в $symbol."
 }
-
-/** `30 ноября 2025`: a date with the year, for a form field. */
-internal fun fullDate(date: LocalDate): String = "${date.day} ${monthsGenitive[date.month.ordinal]} ${date.year}"
 
 /** Under the «Учитывать в бюджете» switch of the form: what the flag means in either position. */
 internal fun budgetFormHint(inBudget: Boolean): String = if (inBudget) {

@@ -53,6 +53,9 @@ import app.moneta.core.designsystem.component.MtSegmentedButton
 import app.moneta.core.designsystem.component.MtTagChip
 import app.moneta.core.designsystem.icon.MtIcon
 import app.moneta.core.designsystem.mapping.tagColorOf
+import app.moneta.core.designsystem.text.SectionName
+import app.moneta.core.designsystem.text.Words
+import app.moneta.core.designsystem.text.countLabel
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.theme.Spacing
 import app.moneta.core.model.category.Category
@@ -101,7 +104,7 @@ internal fun CategoriesScreen(
     Box(Modifier.fillMaxSize().background(colors.surface)) {
         Column(Modifier.fillMaxSize()) {
             ScreenHeader(
-                title = "Категории и метки",
+                title = SectionName.Categories.title,
                 onBack = onBack,
             )
             MtSegmentedButton(
@@ -192,7 +195,7 @@ private fun CategoryList(
             Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onToggleArchive).padding(horizontal = Spacing.space4),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("Архив · ${state.archived.size}", style = MonetaTheme.typography.titleSmall, color = colors.onSurfaceVariant, modifier = Modifier.weight(1f))
+            Text(countLabel(Words.ARCHIVE, state.archived.size), style = MonetaTheme.typography.titleSmall, color = colors.onSurfaceVariant, modifier = Modifier.weight(1f))
             MtIcon(if (state.archiveOpen) "expand_less" else "expand_more", tint = colors.onSurfaceVariant)
         }
         if (state.archiveOpen) state.archived.forEach { ChildRow(it, indent = 16.dp) { onOpen(it.category.id) } }

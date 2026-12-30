@@ -1,6 +1,7 @@
 package app.moneta.feature.backup.settings
 
 import app.moneta.core.designsystem.format.RuDates
+import app.moneta.core.designsystem.format.ruCount
 import app.moneta.core.designsystem.mapping.recurringTitle
 import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.category.Category
@@ -11,7 +12,6 @@ import app.moneta.core.model.recurring.RecurringOperation
 import app.moneta.core.model.recurring.RecurringPlan
 import app.moneta.core.model.recurring.isOneTime
 import app.moneta.feature.backup.ui.format.formatBackupDate
-import app.moneta.feature.backup.ui.format.pluralRu
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 
@@ -34,7 +34,7 @@ internal object MoreLines {
     fun recurring(rules: List<RecurringOperation>, handled: Set<OccurrenceKey>, today: LocalDate, names: MoreNames): String {
         val active = active(rules, handled, today)
         if (active.isEmpty()) return NO_RECURRING
-        val count = "${active.size} ${pluralRu(active.size, "активный", "активных", "активных")}"
+        val count = ruCount(active.size, "активный", "активных", "активных")
         val nearest = active
             .mapNotNull { rule -> RecurringPlan.nextDue(rule, handled, today)?.let { rule to it } }
             .minWithOrNull(compareBy<Pair<RecurringOperation, LocalDate>> { it.second }.thenBy { title(it.first, names).lowercase() })
@@ -49,7 +49,7 @@ internal object MoreLines {
         rules.filter { it.meta.deletedAt == null && !it.isOneTime && !RecurringPlan.isFinished(it, handled, today) }
 
     fun payees(count: Int): String =
-        if (count == 0) NO_PAYEES else "$count ${pluralRu(count, "получатель", "получателя", "получателей")} · по частоте"
+        if (count == 0) NO_PAYEES else "${ruCount(count, "получатель", "получателя", "получателей")} · по частоте"
 
     fun backup(lastExport: LastExport, timeZone: TimeZone, today: LocalDate): String? = when (lastExport) {
         LastExport.Loading -> null

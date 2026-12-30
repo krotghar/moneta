@@ -4,11 +4,11 @@ import app.moneta.core.analytics.report.PriceChange
 import app.moneta.core.analytics.report.RecurrencePeriod
 import app.moneta.core.analytics.report.RecurringPattern
 import app.moneta.core.designsystem.format.AmountSign
+import app.moneta.core.designsystem.format.RuDates
 import app.moneta.core.designsystem.format.formatAmount
 import app.moneta.core.designsystem.format.ruPlural
 import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.money.Money
-import app.moneta.feature.analytics.state.RuMonths
 import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.YearMonth
@@ -74,21 +74,17 @@ internal fun overspendingTitle(overspentMonths: List<Int>, shownMonths: Int): St
 
 /** «июня» this year, «июня 2025» before. */
 internal fun monthSinceText(date: LocalDate, today: LocalDate): String {
-    val month = RuMonths.genitive(date.yearMonth)
+    val month = RuDates.genitive(date.yearMonth)
     return if (date.year == today.year) month else "$month ${date.year}"
 }
 
 /** «5 ноября», «5 ноября 2025» before this year. */
 internal fun dayText(date: LocalDate, today: LocalDate): String =
-    if (date.year == today.year) RuMonths.day(date) else "${RuMonths.day(date)} ${date.year}"
-
-private val monthsDative = listOf(
-    "январю", "февралю", "марту", "апрелю", "маю", "июню", "июлю", "августу", "сентябрю", "октябрю", "ноябрю", "декабрю",
-)
+    if (date.year == today.year) RuDates.dayMonth(date) else "${RuDates.dayMonth(date)} ${date.year}"
 
 /** «к марту», «к марту 2027». */
 internal fun byMonthText(month: YearMonth, today: LocalDate): String {
-    val word = monthsDative[month.month.ordinal]
+    val word = RuDates.dative(month)
     return if (month.year == today.year) "к $word" else "к $word ${month.year}"
 }
 
@@ -130,7 +126,7 @@ internal fun recurrenceDetailText(pattern: RecurringPattern): String = when (pat
         "каждую неделю, ${weekdayDative(day)}"
     }
     RecurrencePeriod.MONTH -> "каждый месяц, около ${pattern.typicalDay}-го"
-    RecurrencePeriod.YEAR -> "каждый год, около ${RuMonths.day(pattern.lastDate)}"
+    RecurrencePeriod.YEAR -> "каждый год, около ${RuDates.dayMonth(pattern.lastDate)}"
 }
 
 /** «каждый месяц · 3,99 $» (after a price increase — the new price), «каждый месяц · ≈ 12 000 ֏» when the amount varies. */

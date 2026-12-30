@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.sp
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
+import app.moneta.core.designsystem.text.Words
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.theme.MtShapes
 
@@ -284,12 +285,12 @@ private fun Question(focus: FocusRequester, guard: MtLeaveGuard) {
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text(UNSAVED_QUESTION, style = MonetaTheme.typography.labelLarge.copy(fontSize = 13.sp), color = colors.onSurface)
+        Text(Words.UNSAVED, style = MonetaTheme.typography.labelLarge.copy(fontSize = 13.sp), color = colors.onSurface)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             // Narrower than elsewhere: three of them in a row of a 324 card.
             WideButton("Сохранить", guard::save, padding = 11.dp)
-            WideButton("Не сохранять", guard::discard, style = WideButtonStyle.Outlined, padding = 11.dp)
-            WideButton("Остаться", guard::stay, style = WideButtonStyle.Text, padding = 11.dp)
+            WideButton(Words.DISCARD, guard::discard, style = WideButtonStyle.Outlined, padding = 11.dp)
+            WideButton(Words.STAY, guard::stay, style = WideButtonStyle.Text, padding = 11.dp)
         }
     }
 }

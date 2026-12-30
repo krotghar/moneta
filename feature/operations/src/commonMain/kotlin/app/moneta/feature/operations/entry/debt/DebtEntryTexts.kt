@@ -2,6 +2,7 @@ package app.moneta.feature.operations.entry.debt
 
 import app.moneta.core.designsystem.format.AmountSign
 import app.moneta.core.designsystem.format.formatAmount
+import app.moneta.core.designsystem.text.Words
 import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.money.Money
 import app.moneta.core.model.operation.DebtDirection
@@ -21,10 +22,10 @@ internal object DebtEntryTexts {
         DebtEntryKind.RETURN -> if (iOwe) "Вы возвращаете" else "Вам возвращают"
     }
 
-    /** What stands now: «Вам должны 50 000 ֏»; `null` while the saldo is zero. */
+    /** What stands now: «Мне должны 50 000 ֏»; `null` while the saldo is zero. */
     fun meta(saldoMinor: Long, currency: CurrencyCode): String? = when {
-        saldoMinor > 0 -> "Вам должны ${money(saldoMinor, currency)}"
-        saldoMinor < 0 -> "Вы должны ${money(saldoMinor, currency)}"
+        saldoMinor > 0 -> "${Words.OWED_TO_ME} ${money(saldoMinor, currency)}"
+        saldoMinor < 0 -> "${Words.I_OWE} ${money(saldoMinor, currency)}"
         else -> null
     }
 
@@ -43,8 +44,8 @@ internal object DebtEntryTexts {
         return when {
             next == 0L -> "Рассчитаетесь"
             kind == DebtEntryKind.RETURN && sameSide && abs(next) < abs(saldoMinor) -> "Останется ${money(next, currency)}"
-            kind != DebtEntryKind.RETURN && saldoMinor != 0L && !sameSide -> "Взаимозачёт: станет ${standing(next, currency)}"
-            kind != DebtEntryKind.RETURN && saldoMinor != 0L && abs(next) < abs(saldoMinor) -> "Взаимозачёт: станет ${standing(next, currency)}"
+            kind != DebtEntryKind.RETURN && saldoMinor != 0L && !sameSide -> "Взаимозачёт: ${standing(next, currency)}"
+            kind != DebtEntryKind.RETURN && saldoMinor != 0L && abs(next) < abs(saldoMinor) -> "Взаимозачёт: ${standing(next, currency)}"
             else -> "Станет: ${standing(next, currency)}"
         }
     }
@@ -60,7 +61,7 @@ internal object DebtEntryTexts {
         if (nextSaldoMinor == 0L) "Рассчитаетесь" else "Станет: ${standing(nextSaldoMinor, currency)}"
 
     private fun standing(saldoMinor: Long, currency: CurrencyCode): String =
-        (if (saldoMinor > 0) "вам должны " else "вы должны ") + money(saldoMinor, currency)
+        (if (saldoMinor > 0) "мне должны " else "я должен ") + money(saldoMinor, currency)
 
     private fun money(minor: Long, currency: CurrencyCode): String =
         formatAmount(Money(abs(minor), currency), AmountSign.None)

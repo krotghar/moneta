@@ -22,6 +22,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.moneta.core.designsystem.component.AmountKind
 import app.moneta.core.designsystem.component.OperationAvatar
@@ -29,6 +30,7 @@ import app.moneta.core.designsystem.component.iconName
 import app.moneta.core.designsystem.format.AmountSign
 import app.moneta.core.designsystem.format.formatAmount
 import app.moneta.core.designsystem.icon.MtIcon
+import app.moneta.core.designsystem.icon.MtIcons
 import app.moneta.core.designsystem.ios.EmptyNote
 import app.moneta.core.designsystem.ios.FittedText
 import app.moneta.core.designsystem.ios.GroupCell
@@ -45,11 +47,15 @@ import app.moneta.core.designsystem.ios.ScrollLink
 import app.moneta.core.designsystem.ios.SearchField
 import app.moneta.core.designsystem.ios.SwipeRow
 import app.moneta.core.designsystem.ios.SwipeState
+import app.moneta.core.designsystem.ios.WordsText
 import app.moneta.core.designsystem.ios.spokenAmount
 import app.moneta.core.designsystem.ios.spokenRow
 import app.moneta.core.designsystem.ios.tabular
 import app.moneta.core.designsystem.mapping.PlannedRowUi
+import app.moneta.core.designsystem.text.Words
+import app.moneta.core.designsystem.text.uncategorizedCount
 import app.moneta.core.designsystem.theme.CategoryColor
+import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.model.operation.OperationId
 import app.moneta.core.model.recurring.OccurrenceKey
 import app.moneta.feature.operations.feed.FeedRow
@@ -118,7 +124,7 @@ private fun FeedItemView(item: IosFeedItem, link: ScrollLink, swipes: SwipeState
         is IosFeedItem.Search -> SearchField(
             item.text,
             actions.search,
-            "Название или сумма",
+            Words.SEARCH_HINT,
             actions.closeSearch,
             Modifier.padding(horizontal = IosMetrics.Margin).padding(bottom = 7.dp),
             takesFocus = actions.searchTakesFocus,
@@ -142,11 +148,20 @@ private fun FeedItemView(item: IosFeedItem, link: ScrollLink, swipes: SwipeState
 
 @Composable
 private fun UncategorizedRow(item: IosFeedItem.Uncategorized, onClick: () -> Unit) {
-    val title = "Без категории:\u00A0${item.count}"
+    val title = uncategorizedCount(item.count)
     GroupCell(RowPlace.Single, Modifier.padding(bottom = 7.dp)) {
         PressableRow(onClick, Modifier.spokenRow("$title, ${spokenAmount(item.total)}", onClick = onClick)) {
-            if (!IosTheme.type.huge) Row(Modifier.padding(horizontal = 5.dp)) { MtIcon("help", size = 24.dp, tint = IosTheme.colors.orange) }
-            Amounts(Modifier.weight(1f), title, null, item.total, amountColor = IosTheme.colors.secondary)
+            if (!IosTheme.type.huge) Row(Modifier.padding(horizontal = 5.dp)) { MtIcon(MtIcons.UNCATEGORIZED, size = 24.dp, tint = IosTheme.colors.orange) }
+            val style = MonetaTheme.roles.body.copy(fontWeight = FontWeight.Medium)
+            if (IosTheme.type.large) {
+                Column(Modifier.weight(1f)) {
+                    WordsText(title, style, IosTheme.colors.label)
+                    FittedText(item.total, style.tabular(), IosTheme.colors.secondary)
+                }
+            } else {
+                WordsText(title, style, IosTheme.colors.label, Modifier.weight(1f))
+                IosText(item.total, style.tabular(), IosTheme.colors.secondary, maxLines = 1)
+            }
             MtIcon("chevron_right", size = 20.dp, tint = IosTheme.colors.tertiary)
         }
     }
@@ -232,17 +247,12 @@ private fun androidx.compose.foundation.layout.RowScope.OperationContent(row: Fe
         shortTitle(row.title),
         row.details(),
         amountText(row.amount, row.amountKind),
-        titleColor = if (row.isUncategorized()) colors.orange else colors.label,
+        titleColor = if (row.isUncategorized) colors.orange else colors.label,
         amountColor = if (row.amountKind.isIncome) colors.income else colors.label,
         second = row.alert ?: row.secondary?.let { "${row.secondaryPrefix}\u00A0${formatAmount(it, AmountSign.None, wholeUnits = row.secondaryPrefix == "≈")}" },
         secondColor = if (row.alert != null) colors.red else colors.secondary,
     )
 }
-
-/** A debt is entered on a screen of its own, which the probe has not. */
-private val FeedRow.isDebt: Boolean get() = avatar.iconName == "handshake"
-
-private fun FeedRow.isUncategorized(): Boolean = title == "Без категории" && amountKind == AmountKind.Expense
 
 private fun FeedRow.details(): String? =
     (listOf(subtitle).filter { it.isNotEmpty() } + tags.map { "#${it.name}" }).joinToString(" · ").takeIf { it.isNotEmpty() }
@@ -252,7 +262,7 @@ private fun FeedRow.spoken(): String =
 
 @Composable
 internal fun Sign(avatar: OperationAvatar) {
-    val color = if (avatar is OperationAvatar.Category) avatar.color else CategoryColor.Blue
+    val color = if (avatar is OperationAvatar.Category) avatar.color else CategoryColor.Graphite
     RowAvatar(avatar.iconName, IosTheme.colors.category(color))
 }
 

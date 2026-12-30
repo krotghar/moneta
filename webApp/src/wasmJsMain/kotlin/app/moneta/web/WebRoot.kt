@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -42,7 +41,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.moneta.core.designsystem.component.LocalWindowLayout
 import app.moneta.core.designsystem.component.MtButton
+import app.moneta.core.designsystem.component.MtSkeleton
 import app.moneta.core.designsystem.component.MtWindowLayout
+import app.moneta.core.designsystem.component.SkeletonKind
 import app.moneta.core.designsystem.component.WideSize
 import app.moneta.core.designsystem.component.isWideLayout
 import app.moneta.core.designsystem.format.groupThousands
@@ -55,8 +56,6 @@ import app.moneta.sync.client.web.WebSignInNote
 import app.moneta.sync.client.web.WebSignInProblem
 import app.moneta.sync.client.web.WebTabState
 import app.moneta.sync.client.web.formatWebCode
-
-private const val SKELETON_ROWS = 18
 
 // A phone is smaller one way or the other: a QR on its own screen has nothing to be read with.
 private val QR_MIN_WINDOW = 480.dp
@@ -287,9 +286,7 @@ private fun WideLoading(state: WebTabState.Loading, onRetry: () -> Unit) {
                     color = colors.primary,
                     trackColor = colors.surfaceContainerHighest,
                 )
-                LazyColumn(Modifier.weight(1f), userScrollEnabled = false) {
-                    items(SKELETON_ROWS) { SkeletonRow(it) }
-                }
+                MtSkeleton(SkeletonKind.Table, Modifier.weight(1f))
             }
         }
     }
@@ -311,7 +308,11 @@ private fun LoadingSidePanel() {
             if (!compact) {
                 Box(Modifier.padding(start = 10.dp, bottom = 12.dp)) { Logo(19.sp) }
             }
-            Skeleton(Modifier.padding(bottom = 10.dp).fillMaxWidth().height(38.dp))
+            // Where «Новая операция» will stand.
+            Box(
+                Modifier.padding(bottom = 10.dp).fillMaxWidth().height(38.dp).clip(RoundedCornerShape(6.dp))
+                    .background(colors.surfaceContainerHigh),
+            )
             loadingSections.forEach { (icon, name) ->
                 Row(
                     Modifier.fillMaxWidth().height(34.dp).padding(horizontal = if (compact) 0.dp else 10.dp),
@@ -325,30 +326,6 @@ private fun LoadingSidePanel() {
         }
         Box(Modifier.width(1.dp).fillMaxHeight().background(colors.surfaceContainerHighest))
     }
-}
-
-/** Five columns of an operation; the widths of the two texts differ from row to row. */
-@Composable
-private fun SkeletonRow(index: Int) {
-    Column {
-        Row(
-            Modifier.fillMaxWidth().height(35.dp).padding(horizontal = 18.dp),
-            horizontalArrangement = Arrangement.spacedBy(24.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Skeleton(Modifier.width(50.dp).height(12.dp))
-            Box(Modifier.weight(1f)) { Skeleton(Modifier.fillMaxWidth((50 + index * 37 % 45) / 100f).height(12.dp)) }
-            Box(Modifier.weight(1.2f)) { Skeleton(Modifier.fillMaxWidth((40 + index * 53 % 50) / 100f).height(12.dp)) }
-            Box(Modifier.width(110.dp)) { Skeleton(Modifier.fillMaxWidth(0.8f).height(12.dp)) }
-            Skeleton(Modifier.width(100.dp).height(12.dp))
-        }
-        Box(Modifier.fillMaxWidth().height(1.dp).background(MonetaTheme.colors.surfaceContainerHighest))
-    }
-}
-
-@Composable
-private fun Skeleton(modifier: Modifier) {
-    Box(modifier.clip(RoundedCornerShape(6.dp)).background(MonetaTheme.colors.surfaceContainerHigh))
 }
 
 @Composable

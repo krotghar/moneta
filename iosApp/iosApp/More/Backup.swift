@@ -15,7 +15,7 @@ struct BackupView: View {
     var body: some View {
         @Bindable var model = kept.value
         ComposeScreen(textSize.isAccessibilitySize ? "Копия" : "Резервная копия", model.host.screen)
-            .plus { nil }
+            .stepTitle()
             .navigationBarBackButtonHidden(model.busy)
             .asks($model.question)
             .fileImporter(isPresented: $model.choosing, allowedContentTypes: model.saves ? [.folder] : [.item]) { model.chosen($0) }

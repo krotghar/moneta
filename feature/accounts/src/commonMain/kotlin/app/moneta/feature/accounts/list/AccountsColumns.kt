@@ -25,8 +25,8 @@ private object Column {
 }
 
 private const val NOTHING = "—"
-private const val OWES_ME = "вам должны"
-private const val I_OWE = "вы должны"
+private const val OWES_ME = "мне должны"
+private const val I_OWE = "я должен"
 private const val SETTLED = "рассчитались"
 
 internal class AccountsColors(val avatar: Color, val income: Color)
@@ -95,7 +95,7 @@ internal fun accountsColumns(
                         val label = OFF_BUDGET_LABEL.takeIf { row.hidden && item.offBudgetLabel }
                         var keep = if (flag) 25.dp else 0.dp
                         if (label != null) keep += tagWidth(label)
-                        avatar(item.icon, colors.avatar)
+                        avatar(item.icon, content, circle = colors.avatar)
                         text(item.name, keep = keep)
                         if (flag) icon("flag", size = 16.dp)
                         if (label != null) tag(label)
@@ -103,7 +103,7 @@ internal fun accountsColumns(
                     is AccountsTableRow.Person -> {
                         val saldo = row.debt.saldo.amountMinor
                         val label = if (saldo > 0) OWES_ME else if (saldo < 0) I_OWE else SETTLED
-                        avatar("person", colors.avatar)
+                        avatar("person", content, circle = colors.avatar)
                         text(row.debt.name, keep = tagWidth(label) + 8.dp)
                         text(label, muted)
                     }

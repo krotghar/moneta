@@ -28,6 +28,7 @@ final class Snapshot: Decodable {
         let overspent: String?
         let spoken: String
         let left: [String: Left]
+        let zero: Bool?
     }
 
     struct Left: Decodable {

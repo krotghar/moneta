@@ -94,6 +94,9 @@ internal fun glyphTopLeft(boxWidthPx: Float, boxHeightPx: Float, layoutWidthPx: 
 /** Icons with a fixed meaning in the product; never use them for anything else. */
 object MtIcons {
     const val PLANNED = "event_repeat"
+    const val DEBT = "handshake"
+    const val UNCATEGORIZED = "help"
+    const val COVER = "swap_horiz"
     const val TRANSFER = "currency_exchange"
     const val POSTED = "check_circle"
     const val MANUAL = "edit"

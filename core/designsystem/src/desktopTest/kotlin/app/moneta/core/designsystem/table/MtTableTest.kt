@@ -2008,6 +2008,29 @@ class MtTableTest {
     }
 
     @Test
+    fun `WHEN a sign has a circle of its own EXPECT its icon in the colour of the text`() {
+        // Prepare
+        var text = Color.Unspecified
+        parts = {
+            text = content
+            avatar("person", content, circle = Color.Red)
+        }
+        val scene = show()
+        val slot = table.view.slots.last()
+        val right = (slot.x + slot.width).toInt()
+        val top = (table.view.origin.y + 36).toInt()
+        val expected = true to true
+
+        // Do
+        val image = scene.render(time).toComposeImageBitmap().toPixelMap()
+        val pixels = (slot.x.toInt() until right).flatMap { x -> (top until top + 36).map { image[x, it].toArgb() } }
+        val actual = (Color.Red.toArgb() in pixels) to (text.toArgb() in pixels)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN there is no room for a part EXPECT it not drawn`() {
         // Prepare
         var drawn = false

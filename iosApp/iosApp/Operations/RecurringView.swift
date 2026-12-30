@@ -4,7 +4,6 @@ import SwiftUI
 /// «Регулярные платежи»: the rules in force and the finished ones.
 struct RecurringView: View {
     let shell: Shell
-    @Environment(\.dynamicTypeSize) private var textSize
     @StateObject private var host: ScreenHost<OperationsIosRecurringScreen>
 
     init(shell: Shell) {
@@ -13,9 +12,11 @@ struct RecurringView: View {
     }
 
     var body: some View {
-        // The system cuts a large title that is too long.
-        ComposeScreen(textSize.isAccessibilitySize ? "Регулярные" : "Регулярные платежи", host.screen)
-            .toolbar { UndoItem(shell: shell) }
-            .plus { PlusAction("Новое правило") { shell.newRule() } }
+        ComposeScreen("Регулярные", host.screen)
+            .stepTitle()
+            .toolbar {
+                UndoItem(shell: shell)
+                ToolbarItem { Button("Новое правило", icon: "add") { shell.newRule() }.tint(.primary) }
+            }
     }
 }

@@ -68,6 +68,8 @@ import app.moneta.core.designsystem.component.LocalTouchInput
 import app.moneta.core.designsystem.component.LocalWindowLayout
 import app.moneta.core.designsystem.component.MtAnchoredMenu
 import app.moneta.core.designsystem.component.MtMenuEntry
+import app.moneta.core.designsystem.component.MtSkeleton
+import app.moneta.core.designsystem.component.SkeletonKind
 import app.moneta.core.designsystem.component.WideButton
 import app.moneta.core.designsystem.component.WideButtonStyle
 import app.moneta.core.designsystem.component.WideIconButton
@@ -80,6 +82,7 @@ import app.moneta.core.designsystem.icon.MtIcon
 import app.moneta.core.designsystem.table.MtEntryLine
 import app.moneta.core.designsystem.table.MtSort
 import app.moneta.core.designsystem.table.MtTable
+import app.moneta.core.designsystem.text.SectionName
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.theme.MtShapes
 import app.moneta.core.designsystem.theme.withCurrencyGlyphs
@@ -108,7 +111,10 @@ internal fun OperationsTable(host: TableHost, lines: LineHost, state: TableUiSta
     val content = state as? TableUiState.Content
     Column(modifier.fillMaxSize()) {
         TableTitle(host, content, onRecurring)
-        if (content == null) return@Column
+        if (content == null) {
+            MtSkeleton(SkeletonKind.Table)
+            return@Column
+        }
         FollowFilter(host, content.filter)
         KeepMarks(host, content)
         TableFilters(host, content)
@@ -216,7 +222,7 @@ private fun TableTitle(host: TableHost, content: TableUiState.Content?, onRecurr
         )
         if (content != null) MonthStepper(host, content)
         Totals(content?.totals, showCount = !tight, Modifier.weight(1f))
-        WideIconButton("event_repeat", "Регулярные операции", onRecurring)
+        WideIconButton("event_repeat", SectionName.Recurring.title, onRecurring)
         SearchBox(
             host,
             Modifier.width(

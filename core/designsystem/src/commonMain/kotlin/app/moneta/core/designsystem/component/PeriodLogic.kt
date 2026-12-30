@@ -40,10 +40,3 @@ internal fun rangeWithTo(range: PeriodPick.Range, to: LocalDate, today: LocalDat
     val end = minOf(to, today)
     return PeriodPick.Range(minOf(range.from, end), end)
 }
-
-private val monthsGenitive = listOf(
-    "января", "февраля", "марта", "апреля", "мая", "июня",
-    "июля", "августа", "сентября", "октября", "ноября", "декабря",
-)
-
-internal fun fullDate(date: LocalDate): String = "${date.day} ${monthsGenitive[date.month.ordinal]} ${date.year}"

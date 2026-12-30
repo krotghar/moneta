@@ -10,6 +10,7 @@ import app.moneta.core.designsystem.mapping.tagColorOf
 import app.moneta.core.designsystem.theme.CategoryColor
 import app.moneta.core.model.money.Money
 import app.moneta.core.model.operation.ConversionSource
+import app.moneta.core.model.operation.DebtDirection
 import app.moneta.core.model.operation.Operation
 import app.moneta.core.model.operation.OperationDetails
 import app.moneta.core.rates.Conversion
@@ -133,6 +134,7 @@ class FeedMapperTest {
             secondary = null,
             secondaryPrefix = "≈",
             tags = emptyList(),
+            isUncategorized = true,
         )
 
         // Do
@@ -401,6 +403,32 @@ class FeedMapperTest {
             listOf(cafeExpense, uncategorizedExpense.copy(id = secondOperationId), salaryIncome.copy(id = thirdOperationId)),
             accounts, categories, payees, tags, AMD, noRates, today, emptySet(),
         ).single().total
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN income without category EXPECT no uncategorized flag`() {
+        // Prepare
+        val income = uncategorizedExpense.copy(details = OperationDetails.Income(cardId, 1_000, null, null))
+        val expected = false
+
+        // Do
+        val actual = FeedMapper.map(listOf(income), accounts, categories, payees, tags, AMD, noRates, today, emptySet()).single().rows.single().isUncategorized
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a debt is mapped EXPECT the debt flag`() {
+        // Prepare
+        val debt = uncategorizedExpense.copy(details = OperationDetails.Debt(cardId, 1_000, DebtDirection.GIVEN, pizzeriaId))
+        val expected = true
+
+        // Do
+        val actual = FeedMapper.map(listOf(debt), accounts, categories, payees, tags, AMD, noRates, today, emptySet()).single().rows.single().isDebt
 
         // Check
         assertEquals(expected, actual)

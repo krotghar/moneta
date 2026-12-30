@@ -22,11 +22,7 @@ import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.plus
 import kotlin.math.abs
-
-private val monthsDative = listOf(
-    "январю", "февралю", "марту", "апрелю", "маю", "июню",
-    "июлю", "августу", "сентябрю", "октябрю", "ноябрю", "декабрю",
-)
+import kotlinx.datetime.yearMonth
 
 private val ROUGH_CURRENCIES = setOf("AMD", "RUB")
 
@@ -76,7 +72,7 @@ private fun periodWord(step: Int, unit: PeriodUnit): String = when {
     else -> "каждые $step ${ruPlural(step, "год", "года", "лет")}"
 }
 
-private fun monthYear(date: LocalDate): String = "${monthsGenitive[date.month.ordinal]} ${date.year}"
+private fun monthYear(date: LocalDate): String = "${RuDates.genitive(date.yearMonth)} ${date.year}"
 
 /** `9 % годовых · капитализация ежемесячно · до 15 июня 2027`; without capitalization `выплата ежемесячно`. */
 internal fun depositTermsText(terms: LoanTerms): String {
@@ -87,7 +83,7 @@ internal fun depositTermsText(terms: LoanTerms): String {
         terms.capitalization -> "капитализация ${periodWord(terms.payoffStep ?: 1, unit)}"
         else -> "выплата ${periodWord(terms.payoffStep ?: 1, unit)}"
     }
-    terms.endDate()?.let { parts += "до ${RuDates.dayMonth(it)} ${it.year}" }
+    terms.endDate()?.let { parts += "до ${RuDates.dayMonthYear(it)}" }
     return parts.joinToString(" · ")
 }
 
@@ -113,7 +109,7 @@ private fun farAway(date: LocalDate, today: LocalDate): Boolean = date > today.p
 internal fun goalTitle(goal: AccountGoal, currency: CurrencyCode, today: LocalDate): String {
     val amount = formatAmount(Money(goal.amountMinor, currency), AmountSign.None)
     val date = goal.date ?: return "Цель: $amount"
-    val month = monthsDative[date.month.ordinal]
+    val month = RuDates.dative(date.yearMonth)
     return if (farAway(date, today)) "Цель: $amount к $month ${date.year}" else "Цель: $amount к $month"
 }
 

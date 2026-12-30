@@ -1,5 +1,6 @@
 package app.moneta.core.designsystem.mapping
 
+import app.moneta.core.designsystem.text.Words
 import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.category.Category
 import app.moneta.core.model.category.CategoryId
@@ -32,5 +33,5 @@ private fun categoryOrFallback(
 ): String {
     val category = categoryId?.let(categories::get)
     if (category != null) return categoryPath(category, categories)
-    return comment?.takeIf { it.isNotBlank() } ?: payeeId?.let(payeeName) ?: "Без категории"
+    return comment?.takeIf { it.isNotBlank() } ?: payeeId?.let(payeeName) ?: Words.NO_CATEGORY
 }

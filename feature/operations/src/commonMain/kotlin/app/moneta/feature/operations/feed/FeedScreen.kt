@@ -2,6 +2,8 @@ package app.moneta.feature.operations.feed
 
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
+import app.moneta.core.designsystem.text.SectionName
+import app.moneta.core.designsystem.text.Words
 import kotlinx.coroutines.flow.filter
 import kotlin.math.abs
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -70,6 +72,7 @@ import androidx.compose.ui.unit.dp
 import app.moneta.core.designsystem.component.ListHeader
 import app.moneta.core.designsystem.component.MtFilterChip
 import app.moneta.core.designsystem.component.MtShortcuts
+import app.moneta.core.designsystem.component.MtSkeleton
 import app.moneta.core.designsystem.component.OperationRow
 import app.moneta.core.designsystem.component.PlannedOperationRow
 import app.moneta.core.designsystem.component.PlannedSheetContent
@@ -88,7 +91,7 @@ import app.moneta.core.navigation.Navigator
 import app.moneta.core.navigation.UncategorizedRoute
 import app.moneta.core.designsystem.component.BudgetAlertRow
 import app.moneta.core.designsystem.component.BudgetAlertTone
-import app.moneta.core.designsystem.format.uncategorizedTitle
+import app.moneta.core.designsystem.text.uncategorizedTitle
 import app.moneta.feature.operations.uncategorized.TODO_BADGE
 import app.moneta.feature.operations.uncategorized.UncategorizedUiState
 import app.moneta.feature.operations.uncategorized.UncategorizedViewModel
@@ -102,6 +105,7 @@ import app.moneta.core.designsystem.component.MtAdaptiveSheet
 import app.moneta.core.designsystem.component.LocalLeaveGuard
 import app.moneta.core.designsystem.component.MtCardLayout
 import app.moneta.core.designsystem.component.MtCardState
+import app.moneta.core.designsystem.component.SkeletonKind
 import app.moneta.core.designsystem.component.rememberMtCardState
 import app.moneta.core.designsystem.component.SheetWideStyle
 import app.moneta.core.designsystem.component.isWideLayout
@@ -396,14 +400,14 @@ private fun FeedScreen(
                 IconButton(onClick = { searching = true }, modifier = Modifier.semantics { contentDescription = "Поиск операций" }) {
                     MtIcon("search", tint = MonetaTheme.colors.onSurfaceVariant)
                 }
-                IconButton(onClick = onRecurringList, modifier = Modifier.semantics { contentDescription = "Регулярные операции" }) {
+                IconButton(onClick = onRecurringList, modifier = Modifier.semantics { contentDescription = SectionName.Recurring.title }) {
                     MtIcon("event_repeat", tint = MonetaTheme.colors.onSurfaceVariant)
                 }
                 if (sync != null) SyncButton(sync, onSync)
             }
         }
         when (state) {
-            FeedUiState.Loading -> Unit
+            FeedUiState.Loading -> MtSkeleton(SkeletonKind.Rows)
             is FeedUiState.Content -> {
                 uncategorized.total?.let { total ->
                     BudgetAlertRow(
@@ -560,7 +564,7 @@ private fun SearchBar(text: String, onText: (String) -> Unit, onClose: () -> Uni
         IconButton(onClick = onClose, modifier = Modifier.semantics { contentDescription = "Закрыть поиск" }) {
             MtIcon("arrow_back", tint = MonetaTheme.colors.onSurfaceVariant)
         }
-        SearchField(text, onText, "Получатель, комментарий, сумма", Modifier.weight(1f).focusRequester(focus))
+        SearchField(text, onText, Words.SEARCH_HINT, Modifier.weight(1f).focusRequester(focus))
     }
 }
 

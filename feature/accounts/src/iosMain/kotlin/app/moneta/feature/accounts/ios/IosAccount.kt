@@ -8,7 +8,6 @@ import app.moneta.core.designsystem.format.RuDates
 import app.moneta.core.designsystem.format.formatAmount
 import app.moneta.core.designsystem.ios.LinkedItem
 import app.moneta.core.designsystem.ios.RowPlace
-import app.moneta.core.designsystem.ios.iosDayTitle
 import app.moneta.core.model.recurring.OccurrenceKey
 import app.moneta.core.designsystem.theme.CategoryColor
 import app.moneta.core.model.account.AccountType
@@ -120,7 +119,7 @@ internal fun iosAccountCard(state: AccountCardUiState.Content, goals: AccountGoa
     }
     addPlanned(state)
     state.operations.forEach { day ->
-        add(IosCardItem.Header("day-${day.date}", iosDayTitle(day.date, state.today), day.spent?.let { formatAmount(it, AmountSign.Minus) }))
+        add(IosCardItem.Header("day-${day.date}", day.header, day.spent?.let { formatAmount(it, AmountSign.Minus) }))
         day.rows.forEachIndexed { index, row -> add(operation(row, RowPlace.of(index, day.rows.size))) }
     }
     if (state.operations.isEmpty() && state.planned == null) add(IosCardItem.Empty)
@@ -269,7 +268,6 @@ private fun MutableList<IosCardItem>.addPlanned(state: AccountCardUiState.Conten
 }
 
 private fun operation(row: AccountOperationRow, place: RowPlace): IosCardItem.Operation {
-    val debt = row.avatar.iconName == "handshake"
     return IosCardItem.Operation(
         id = row.id,
         title = when {
@@ -280,14 +278,14 @@ private fun operation(row: AccountOperationRow, place: RowPlace): IosCardItem.Op
         party = row.party,
         amount = signed(row.effect),
         income = row.effect.amountMinor > 0,
-        uncategorized = row.amountKind == AmountKind.Expense && row.avatar.iconName == "help",
-        debt = debt,
+        uncategorized = row.isUncategorized,
+        debt = row.isDebt,
         avatar = row.avatar,
         place = place,
     )
 }
 
-internal fun colorOf(avatar: OperationAvatar): CategoryColor = (avatar as? OperationAvatar.Category)?.color ?: CategoryColor.Blue
+internal fun colorOf(avatar: OperationAvatar): CategoryColor = (avatar as? OperationAvatar.Category)?.color ?: CategoryColor.Graphite
 
 /** «Карта → Кредит» of a transfer: on the card of an account one of the two is known. */
 private fun plannedTitle(title: String, income: Boolean): String {

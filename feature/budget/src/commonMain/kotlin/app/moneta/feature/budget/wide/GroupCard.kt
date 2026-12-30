@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import app.moneta.core.designsystem.component.MtCardHeader
+import app.moneta.core.designsystem.format.RuDates
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.model.money.Money
 import app.moneta.core.model.money.sum
@@ -22,7 +23,6 @@ import app.moneta.feature.budget.state.EnvelopeUi
 import app.moneta.feature.budget.state.PartKind
 import app.moneta.feature.budget.state.envelopeParts
 import app.moneta.feature.budget.ui.BudgetSheet
-import app.moneta.feature.budget.ui.RuDates
 import app.moneta.feature.budget.state.groupMembers
 import app.moneta.feature.budget.state.isHiddenArchived
 import app.moneta.feature.budget.ui.groupWarning

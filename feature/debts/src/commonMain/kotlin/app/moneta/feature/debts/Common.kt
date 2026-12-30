@@ -57,14 +57,14 @@ internal fun InfoPlate(text: String, modifier: Modifier = Modifier) {
     }
 }
 
-/** Round avatar with the first letter of the name on the person's pastel colour. */
+/** Round avatar with the first letter of the name in the person's colour. */
 @Composable
 internal fun PersonAvatar(initial: String, color: CategoryColor, size: Dp = 40.dp) {
     Box(
-        Modifier.size(size).clip(MtShapes.full).background(MonetaTheme.extendedColors.category(color)),
+        Modifier.size(size).clip(MtShapes.full).background(MonetaTheme.extendedColors.categoryCircle(color)),
         contentAlignment = Alignment.Center,
     ) {
-        Text(initial, style = MonetaTheme.typography.titleMedium, color = MonetaTheme.colors.onSurface)
+        Text(initial, style = MonetaTheme.typography.titleMedium, color = MonetaTheme.extendedColors.categoryLetter(color, MonetaTheme.colors.onSurface))
     }
 }
 

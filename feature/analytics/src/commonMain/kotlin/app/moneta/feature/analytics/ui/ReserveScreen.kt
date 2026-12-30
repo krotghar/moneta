@@ -27,8 +27,10 @@ import app.moneta.core.designsystem.chart.LineChart
 import app.moneta.core.designsystem.chart.LineSeries
 import app.moneta.core.designsystem.chart.ScrubTooltip
 import app.moneta.core.designsystem.format.AmountSign
+import app.moneta.core.designsystem.format.RuDates
 import app.moneta.core.designsystem.format.formatAmount
 import app.moneta.core.designsystem.format.ruPlural
+import app.moneta.core.designsystem.text.ReportName
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.theme.Spacing
 import app.moneta.core.designsystem.theme.withCurrencyGlyphs
@@ -37,7 +39,6 @@ import app.moneta.core.model.money.CurrencyCode
 import app.moneta.feature.analytics.navigation.ReportNav
 import app.moneta.feature.analytics.navigation.reportViewModel
 import app.moneta.feature.analytics.state.ReportData
-import app.moneta.feature.analytics.state.RuMonths
 import kotlin.math.roundToLong
 import kotlinx.datetime.LocalDate
 
@@ -52,7 +53,7 @@ internal fun ReserveScreen(nav: ReportNav) {
     val viewModel = reportViewModel("reserve", Unit) { book, period, _ -> book.reserve(period, RESERVE_MONTHS) }
     val state by viewModel.state.collectAsStateWithLifecycle()
     ReportScaffold(
-        title = "Запас",
+        title = ReportName.Reserve.title,
         state = state,
         onBack = nav.back,
         onPeriodChange = viewModel::setPeriod,
@@ -158,7 +159,7 @@ private fun windowText(current: ReservePoint): String {
     val used = current.monthsUsed
     val from = current.month.shiftedBy(-used)
     val to = current.month.shiftedBy(-1)
-    val span = if (from == to) RuMonths.lowerNominative(from) else RuMonths.range(from, to)
+    val span = if (from == to) RuDates.nominative(from) else RuDates.range(from, to)
     return if (current.isRough) {
         "Среднее за $span: ${ruPluralFull(used)} пока $used."
     } else {
@@ -183,15 +184,15 @@ internal fun ReserveChart(all: List<ReservePoint>, height: Dp = 124.dp) {
         val last = points.last().month
         LineChart(
             series = listOf(LineSeries(values, MonetaTheme.colors.primary)),
-            contentDescription = "Запас в месяцах с ${RuMonths.lowerNominative(first)} ${first.year} по ${RuMonths.lowerNominative(last)} ${last.year}",
-            xLabels = listOf(AxisLabel(0, "${RuMonths.short(first)} ${first.year}"), AxisLabel(points.lastIndex, RuMonths.short(last))),
+            contentDescription = "Запас в месяцах с ${RuDates.nominative(first)} ${first.year} по ${RuDates.nominative(last)} ${last.year}",
+            xLabels = listOf(AxisLabel(0, "${RuDates.monthShort(first)} ${first.year}"), AxisLabel(points.lastIndex, RuDates.monthShort(last))),
             height = height,
             todayIndex = points.lastIndex.takeIf { values.last() != null },
             yMin = range.first,
             yMax = range.last,
             yLabel = { "${chartMonthsLabel(it)} мес." },
-            tooltip = { index -> ScrubTooltip(RuMonths.day(points[index].date), pointLines(points[index])) },
-            pointDescription = { index -> (listOf(RuMonths.day(points[index].date)) + pointLines(points[index])).joinToString(", ") },
+            tooltip = { index -> ScrubTooltip(RuDates.dayMonth(points[index].date), pointLines(points[index])) },
+            pointDescription = { index -> (listOf(RuDates.dayMonth(points[index].date)) + pointLines(points[index])).joinToString(", ") },
         )
     }
 }

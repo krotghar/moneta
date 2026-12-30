@@ -1,6 +1,7 @@
 package app.moneta.feature.budget.ui
 
 import app.moneta.core.designsystem.format.AmountSign
+import app.moneta.core.designsystem.format.RuDates
 import app.moneta.core.designsystem.format.formatAmount
 import app.moneta.core.model.money.Money
 import app.moneta.feature.budget.state.ExpectedIncomeUi
@@ -11,7 +12,7 @@ import kotlinx.datetime.YearMonth
 internal fun expectedLead(rows: List<ExpectedRowUi>): String {
     val first = rows.first()
     val title = if (first.titleIsPhrase) first.title.replaceFirstChar { it.lowercase() } else first.title
-    val lead = title + " " + RuDates.shortDate(first.date)
+    val lead = title + " " + RuDates.dayMonthShort(first.date)
     return if (rows.size > 1) "$lead и ещё ${rows.size - 1}" else lead
 }
 
@@ -28,4 +29,4 @@ internal const val OVERDUE_BADGE = "просрочена"
 
 /** An overdue row has no date in its badge, so the subline starts with it: «28 ноя · Карта Ameria». */
 internal fun expectedRowSubtitle(row: ExpectedRowUi): String =
-    if (row.overdue) listOf(RuDates.shortDate(row.date), row.subtitle).filter { it.isNotEmpty() }.joinToString(" · ") else row.subtitle
+    if (row.overdue) listOf(RuDates.dayMonthShort(row.date), row.subtitle).filter { it.isNotEmpty() }.joinToString(" · ") else row.subtitle

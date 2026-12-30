@@ -8,12 +8,12 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -25,8 +25,8 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -82,6 +82,7 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import app.moneta.core.designsystem.icon.MtIcon
+import app.moneta.core.designsystem.theme.CATEGORY_CIRCLE_ALPHA
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.theme.MtShapes
 import app.moneta.core.designsystem.theme.withCurrencyGlyphs
@@ -492,8 +493,8 @@ private fun MenuItem(item: MtMenuEntry.Item, atCursor: Boolean, onHover: () -> U
     ) {
         if (item.icon != null) {
             if (item.avatar != null) {
-                Box(Modifier.size(22.dp).clip(CircleShape).background(item.avatar), contentAlignment = Alignment.Center) {
-                    MtIcon(item.icon, size = 14.dp, tint = colors.onSurface)
+                Box(Modifier.size(22.dp).clip(CircleShape).background(item.avatar.copy(alpha = CATEGORY_CIRCLE_ALPHA)), contentAlignment = Alignment.Center) {
+                    MtIcon(item.icon, size = 14.dp, tint = item.avatar)
                 }
             } else {
                 MtIcon(item.icon, size = 20.dp, tint = content)

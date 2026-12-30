@@ -41,7 +41,6 @@ import app.moneta.feature.accounts.logic.AccountFormResult
 import app.moneta.feature.accounts.logic.PaymentChoice
 import app.moneta.feature.accounts.logic.PayoffChoice
 import app.moneta.feature.accounts.logic.approx
-import app.moneta.feature.accounts.logic.fullDate
 import app.moneta.feature.accounts.logic.typeLabel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -249,7 +248,7 @@ class IosAccountFormScreen(koin: Koin, private val accountId: String?, private v
     ) {
         FormGroup(
             { Rate(form, wrong, set) },
-            { ValueRow("Открыт", fullDate(form.depositOpen), { date("Открыт", form.depositOpen, null, null) { day -> day?.let { set { copy(depositOpen = it) } } } }) },
+            { ValueRow("Открыт", RuDates.dayMonthYear(form.depositOpen), { date("Открыт", form.depositOpen, null, null) { day -> day?.let { set { copy(depositOpen = it) } } } }) },
             { MenuRow("Проценты", name(form.payoff), PayoffChoice.entries.map { MenuChoice(name(it), it == form.payoff) { set { copy(payoff = it) } } }) },
             if (form.payoff == PayoffChoice.AtEnd) {
                 null
@@ -269,7 +268,7 @@ class IosAccountFormScreen(koin: Koin, private val accountId: String?, private v
                 val bad = AccountField.DEPOSIT_END in wrong
                 ValueRow(
                     "Срок",
-                    form.depositEnd?.let { "до ${fullDate(it)}" } ?: NO_TERM,
+                    form.depositEnd?.let { "до ${RuDates.dayMonthYear(it)}" } ?: NO_TERM,
                     { date("Срок", form.depositEnd, LocalDate.fromEpochDays(form.depositOpen.toEpochDays() + 1), NO_TERM) { day -> set { copy(depositEnd = day) } } },
                     valueColor = if (bad) IosTheme.colors.red else IosTheme.colors.secondary,
                 )

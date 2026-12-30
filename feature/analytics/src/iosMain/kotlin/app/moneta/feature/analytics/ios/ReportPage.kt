@@ -7,7 +7,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import app.moneta.core.analytics.AnalyticsBook
 import app.moneta.core.analytics.AnalyticsPeriod
+import app.moneta.core.designsystem.component.SkeletonKind
+import app.moneta.core.designsystem.format.RuDates
 import app.moneta.core.designsystem.ios.Haptics
+import app.moneta.core.designsystem.ios.IosSkeleton
 import app.moneta.core.designsystem.ios.LinkedList
 import app.moneta.core.designsystem.ios.MenuChoice
 import app.moneta.core.designsystem.ios.RowPlace
@@ -17,7 +20,6 @@ import app.moneta.core.model.recurring.RecurringPatternKey
 import app.moneta.feature.analytics.state.ReportData
 import app.moneta.feature.analytics.state.ReportState
 import app.moneta.feature.analytics.state.ReportViewModel
-import app.moneta.feature.analytics.state.RuMonths
 import app.moneta.feature.analytics.state.canGoNext
 import app.moneta.feature.analytics.state.canGoPrevious
 import app.moneta.feature.analytics.state.label
@@ -129,8 +131,12 @@ internal class ReportPage<P, T>(
         val params by model.params.collectAsState()
         val lines = remember(state, params) { lines(state, params) }
         CompositionLocalProvider(LocalScrollLink provides link) {
-            LinkedList(link, lines) {
-                items(lines, key = { it.key }, contentType = { it::class }) { ReportItemView(it) }
+            if (state == ReportState.Loading) {
+                IosSkeleton(link, SkeletonKind.Charts)
+            } else {
+                LinkedList(link, lines) {
+                    items(lines, key = { it.key }, contentType = { it::class }) { ReportItemView(it) }
+                }
             }
         }
     }
@@ -138,7 +144,7 @@ internal class ReportPage<P, T>(
 
 /** «Декабрь», «Декабрь 2025» when it is not the year of [current]. */
 internal fun monthLabel(month: YearMonth, current: YearMonth): String =
-    RuMonths.nominative(month) + if (month.year == current.year) "" else " ${month.year}"
+    RuDates.monthName(month, current.year)
 
 /** Quarters, years, a period of one's own, then the months: all that have begun and are in the history. */
 internal fun periodChoices(

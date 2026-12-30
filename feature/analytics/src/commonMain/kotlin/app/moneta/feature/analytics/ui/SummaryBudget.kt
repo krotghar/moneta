@@ -30,8 +30,11 @@ import app.moneta.core.analytics.report.PaceReport
 import app.moneta.core.analytics.report.PlanFactReport
 import app.moneta.core.analytics.report.TrendsReport
 import app.moneta.core.designsystem.component.ReportCard
+import app.moneta.core.designsystem.format.RuDates
+import app.moneta.core.designsystem.format.nearAmount
 import app.moneta.core.designsystem.format.ruPlural
 import app.moneta.core.designsystem.icon.MtIcon
+import app.moneta.core.designsystem.text.ReportName
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.theme.MtShapes
 import app.moneta.core.designsystem.theme.withCurrencyGlyphs
@@ -50,7 +53,6 @@ import app.moneta.core.navigation.AnalyticsTopRoute
 import app.moneta.core.navigation.AnalyticsTrendsRoute
 import app.moneta.core.navigation.Route
 import app.moneta.feature.analytics.state.AnalyticsRefs
-import app.moneta.feature.analytics.state.RuMonths
 import app.moneta.feature.analytics.state.label
 import kotlin.math.abs
 
@@ -89,7 +91,7 @@ internal fun budgetMonthUi(report: PaceReport): BudgetMonthUi {
         else -> 0f
     }
     return BudgetMonthUi(
-        title = "Бюджет ${RuMonths.genitive(report.month)}",
+        title = "Бюджет ${RuDates.genitive(report.month)}",
         label = if (left < 0) "Перерасход" else "Осталось в конвертах",
         value = Money(abs(left), currency).text(),
         over = left < 0,
@@ -202,7 +204,7 @@ internal fun trendsLineValue(trends: TrendsReport): String = when (trends) {
 /** The savings rate of the period, or the average one while the period has no income yet. */
 internal fun incomeLineValue(report: IncomeExpenseReport): String? =
     report.totals.savingsRate?.let { "норма ${savingsRateText(it)}" }
-        ?: report.averageSavingsRate?.let { "в среднем ${savingsRateText(it)}" }
+        ?: report.averageSavingsRate?.let { "в среднем ≈\u00A0${savingsRateText(it)}" }
 
 internal fun planFactLineValue(report: PlanFactReport): String? = when (report) {
     is PlanFactReport.Ready -> report.envelopes.count { it.isStableOverspending }.let { if (it > 0) "перерасход у $it" else "без перерасхода" }
@@ -213,21 +215,21 @@ internal fun planFactLineValue(report: PlanFactReport): String? = when (report) 
 internal fun perDayLineValue(report: PaceReport): String? {
     val days = report.cumulative.size
     if (days == 0 || report.spent.amountMinor <= 0) return null
-    return "в среднем ${Money(report.spent.amountMinor / days, report.spent.currency).text()} в день"
+    return "в среднем ${nearAmount(Money(report.spent.amountMinor / days, report.spent.currency))} в день"
 }
 
 internal fun moreReports(summary: AnalyticsSummary): List<MoreReport> = buildList {
-    add(MoreReport("auto_awesome", "Итоги", reviewPeriod(summary.clip.period, summary.clip.through).label(), AnalyticsReviewRoute()))
-    if (!trendsAsCard(summary.trends)) add(MoreReport("trending_up", "Тренды", trendsLineValue(summary.trends), AnalyticsTrendsRoute))
-    add(MoreReport("bar_chart", "Доходы и расходы", incomeLineValue(summary.incomeExpense), AnalyticsIncomeExpenseRoute))
-    add(MoreReport("fact_check", "План и факт", planFactLineValue(summary.planFact), AnalyticsPlanFactRoute))
-    add(MoreReport("event_repeat", "Подписки", summary.recurring.count.takeIf { it > 0 }?.toString(), AnalyticsRecurringRoute))
-    add(MoreReport("format_list_numbered", "Крупнейшие", summary.top.rows.firstOrNull()?.flow?.amount?.text(), AnalyticsTopRoute))
-    add(MoreReport("storefront", "Получатели", null, AnalyticsPayeesRoute))
-    add(MoreReport("calendar_month", "Календарь", perDayLineValue(summary.pace), AnalyticsCalendarRoute))
-    add(MoreReport("account_balance", "Капитал", summary.capital.total.text(), AnalyticsCapitalRoute))
-    add(MoreReport("savings", "Запас", reserveTexts(summary.reserve.current).first, AnalyticsReserveRoute))
-    add(MoreReport("hourglass", "Возраст денег", ageLineValue(summary.ageOfMoney.current.days), AnalyticsAgeOfMoneyRoute))
+    add(MoreReport("auto_awesome", ReportName.Review.title, reviewPeriod(summary.clip.period, summary.clip.through).label(), AnalyticsReviewRoute()))
+    if (!trendsAsCard(summary.trends)) add(MoreReport("trending_up", ReportName.Trends.title, trendsLineValue(summary.trends), AnalyticsTrendsRoute))
+    add(MoreReport("bar_chart", ReportName.IncomeExpense.title, incomeLineValue(summary.incomeExpense), AnalyticsIncomeExpenseRoute))
+    add(MoreReport("fact_check", ReportName.PlanFact.title, planFactLineValue(summary.planFact), AnalyticsPlanFactRoute))
+    add(MoreReport("event_repeat", ReportName.Recurring.title, summary.recurring.count.takeIf { it > 0 }?.toString(), AnalyticsRecurringRoute))
+    add(MoreReport("format_list_numbered", ReportName.Top.title, summary.top.rows.firstOrNull()?.flow?.amount?.text(), AnalyticsTopRoute))
+    add(MoreReport("storefront", ReportName.Payees.title, null, AnalyticsPayeesRoute))
+    add(MoreReport("calendar_month", ReportName.Calendar.title, perDayLineValue(summary.pace), AnalyticsCalendarRoute))
+    add(MoreReport("account_balance", ReportName.Capital.title, summary.capital.total.text(), AnalyticsCapitalRoute))
+    add(MoreReport("savings", ReportName.Reserve.title, reserveTexts(summary.reserve.current).first, AnalyticsReserveRoute))
+    add(MoreReport("hourglass", ReportName.AgeOfMoney.title, ageLineValue(summary.ageOfMoney.current.days), AnalyticsAgeOfMoneyRoute))
 }
 
 @Composable

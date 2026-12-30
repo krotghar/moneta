@@ -23,13 +23,17 @@ private struct AccountsView: View {
     var body: some View {
         @Bindable var model = kept.value
         ComposeScreen("Счета", model.host.screen)
-            .toolbar { UndoItem(shell: shell) }
-            .plus {
-                PlusAction("Новая операция", menu: [
-                    .init(title: "Операция", symbol: "receipt_long", run: shell.newOperation),
-                    .init(title: "Долг", symbol: "handshake") { shell.newDebt() },
-                    .init(title: "Счёт", symbol: "account_balance_wallet") { model.addsAccount = true },
-                ])
+            .tabTitle()
+            .toolbar {
+                UndoItem(shell: shell)
+                ToolbarItem {
+                    Menu("Добавить", icon: "add") {
+                        Button("Счёт", icon: "account_balance_wallet") { model.addsAccount = true }
+                        Button("Долг", icon: "handshake") { shell.newDebt() }
+                    }
+                    .menuOrder(.fixed)
+                    .tint(.primary)
+                }
             }
             .sheet(isPresented: $model.addsAccount) { AccountFormSheet(shell: shell, account: nil) }
             .navigationDestination(for: Place.self) { place in
@@ -76,5 +80,5 @@ private struct ScheduleView: View {
         _host = StateObject(wrappedValue: ScreenHost { AccountsIos(moneta: shell.moneta).schedule(accountId: account) })
     }
 
-    var body: some View { ComposeScreen(textSize.isAccessibilitySize ? "График" : "График платежей", host.screen).plus { nil } }
+    var body: some View { ComposeScreen(textSize.isAccessibilitySize ? "График" : "График платежей", host.screen).stepTitle() }
 }

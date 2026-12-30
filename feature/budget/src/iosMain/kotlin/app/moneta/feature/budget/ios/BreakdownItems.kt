@@ -2,7 +2,9 @@ package app.moneta.feature.budget.ios
 
 import app.moneta.core.budget.BreakdownLine
 import app.moneta.core.designsystem.format.AmountSign
+import app.moneta.core.designsystem.format.RuDates
 import app.moneta.core.designsystem.format.formatAmount
+import app.moneta.core.designsystem.text.Words
 import app.moneta.core.designsystem.theme.CategoryColor
 import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.money.Money
@@ -18,7 +20,6 @@ import app.moneta.feature.budget.state.freeSummary
 import app.moneta.feature.budget.state.isHiddenArchived
 import app.moneta.feature.budget.ui.FROM_SAVINGS_TITLE
 import app.moneta.feature.budget.ui.OVERDUE_BADGE
-import app.moneta.feature.budget.ui.RuDates
 import app.moneta.feature.budget.ui.operationCaption
 import app.moneta.feature.budget.ui.operationTitle
 import app.moneta.feature.budget.ui.overspendingOf
@@ -26,8 +27,8 @@ import kotlinx.datetime.LocalDate
 import kotlinx.datetime.YearMonth
 import kotlinx.datetime.minusMonth
 
-private val transferSign = RowSign("currency_exchange", CategoryColor.Blue)
-private val debtSign = RowSign("handshake", CategoryColor.Blue)
+private val transferSign = RowSign("currency_exchange", CategoryColor.Graphite)
+private val debtSign = RowSign("handshake", CategoryColor.Graphite)
 
 private fun figure(title: String, amount: Money, sign: AmountSign = AmountSign.Auto, tone: Tone = Tone.Quiet, subtitle: String = ""): LineUi {
     val value = amount.shown(sign)
@@ -126,7 +127,7 @@ internal fun expectedItems(state: BudgetUiState.Ready, actions: DetailsActions):
     val expected = state.expected ?: return emptyList()
     val rows = expected.rows.mapIndexed { index, row ->
         val value = formatAmount(row.amount, AmountSign.Plus)
-        val badge = if (row.overdue) "$OVERDUE_BADGE, ${RuDates.shortDate(row.date)}" else RuDates.shortDate(row.date)
+        val badge = if (row.overdue) "$OVERDUE_BADGE, ${RuDates.dayMonthShort(row.date)}" else RuDates.dayMonthShort(row.date)
         val subtitle = listOf(badge, row.subtitle).filter { it.isNotEmpty() }.joinToString(" · ")
         val rule = row.recurringId
         val operation = row.operationId
@@ -236,10 +237,10 @@ private fun figures(envelope: EnvelopeUi, state: BudgetUiState.Ready): List<Line
     val refunds = amounts.filter { it.amountMinor > 0 }.sum(main)
     val covered = envelope.covered?.lines.orEmpty()
     return listOfNotNull(
-        envelope.carryover?.let { figure("Перенос", it.total) },
+        envelope.carryover?.let { figure("Осталось с $previous", it.total) },
         overspendingOf(state, envelope.categoryId)?.let { figure("Перерасход $previous", it.amount, subtitle = "списан из «Свободно»") },
         figure("Распределено", envelope.allocated.total, AmountSign.Explicit),
-        figure("Расход", amounts.filter { it.amountMinor < 0 }.sum(main)),
+        figure(Words.SPENT, amounts.filter { it.amountMinor < 0 }.sum(main)),
         refunds.takeIf { !it.isZero }?.let { figure("Возвраты", it, AmountSign.Plus, Tone.Income) },
         covered.filterIsInstance<BreakdownLine.CoveredFromGroupLine>().map { it.amount }.sum(main).takeIf { !it.isZero }
             ?.let { figure("Покрыто родителем", it, AmountSign.Plus, subtitle = envelope.groupName.orEmpty()) },
@@ -256,7 +257,7 @@ private fun awaited(members: List<EnvelopeUi>, state: BudgetUiState.Ready, curre
         val rule = state.names.recurring[line.recurringOperationId]
         val title = rule?.payee ?: rule?.comment ?: envelope.name
         val value = (-line.original).shown()
-        val date = RuDates.shortDate(line.date)
+        val date = RuDates.dayMonthShort(line.date)
         val caption = listOfNotNull(date, rule?.accountId?.let(state.names.accounts::get)).joinToString(" · ")
         "wait-${line.recurringOperationId.value}-${line.date}" to LineUi(
             title = title,

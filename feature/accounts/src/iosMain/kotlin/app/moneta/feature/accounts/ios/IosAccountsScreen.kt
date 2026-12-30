@@ -22,6 +22,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.unit.dp
+import app.moneta.core.designsystem.component.SkeletonKind
 import app.moneta.core.designsystem.format.AmountSign
 import app.moneta.core.designsystem.format.formatAmount
 import app.moneta.core.designsystem.icon.MtIcon
@@ -33,6 +34,7 @@ import app.moneta.core.designsystem.ios.GroupHeader
 import app.moneta.core.designsystem.ios.GroupNote
 import app.moneta.core.designsystem.ios.IosHeroStyle
 import app.moneta.core.designsystem.ios.IosListRow
+import app.moneta.core.designsystem.ios.IosSkeleton
 import app.moneta.core.designsystem.ios.IosTheme
 import app.moneta.core.designsystem.ios.LinkedList
 import app.moneta.core.designsystem.ios.PressableRow
@@ -42,6 +44,8 @@ import app.moneta.core.designsystem.ios.ValueRow
 import app.moneta.core.designsystem.ios.WordsText
 import app.moneta.core.designsystem.ios.spokenAmount
 import app.moneta.core.designsystem.ios.spokenRow
+import app.moneta.core.designsystem.text.Words
+import app.moneta.core.designsystem.text.countLabel
 import app.moneta.core.designsystem.theme.CategoryColor
 import app.moneta.feature.accounts.list.AccountsUiState
 import app.moneta.feature.accounts.list.AccountsViewModel
@@ -65,7 +69,7 @@ class IosAccountsScreen(koin: Koin, private val navigator: IosAccountsNavigator)
     @Composable
     override fun Content() {
         val state by model.state.collectAsState()
-        val content = state as? AccountsUiState.Content ?: return
+        val content = state as? AccountsUiState.Content ?: return IosSkeleton(link, SkeletonKind.Cards)
         val gap = settledGap(content.summary.budget?.gap)
         val rows = remember(content, gap, hiddenOpen) { iosAccounts(content.summary, gap, hiddenOpen) }
         LinkedList(link, rows) {
@@ -86,7 +90,7 @@ class IosAccountsScreen(koin: Koin, private val navigator: IosAccountsNavigator)
             is IosAccountsItem.Debts -> IosListRow(item.place, item.title, navigator::openDebts, subtitle = item.names, amount = item.amount, chevron = true) {
                 RowAvatar("handshake", IosTheme.colors.category(CategoryColor.Graphite))
             }
-            is IosAccountsItem.HiddenToggle -> FoldRow("Скрытые", item.count, item.open) { hiddenOpen = !hiddenOpen }
+            is IosAccountsItem.HiddenToggle -> FoldRow(Words.HIDDEN_ACCOUNTS, item.count, item.open) { hiddenOpen = !hiddenOpen }
             is IosAccountsItem.Note -> GroupNote(item.text, color = if (item.alarm) IosTheme.colors.orange else IosTheme.colors.secondary)
             IosAccountsItem.Empty -> Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 EmptyNote("account_balance_wallet", "Счетов пока нет")
@@ -123,7 +127,7 @@ class IosAccountsScreen(koin: Koin, private val navigator: IosAccountsNavigator)
     ) { RowAvatar(item.icon, IosTheme.colors.category(CategoryColor.Graphite)) }
 }
 
-/** «Скрытые: 2» that unfolds the rows under it. */
+/** «Скрытые и закрытые · 2» that unfolds the rows under it. */
 @Composable
 internal fun FoldRow(title: String, count: Int, open: Boolean, onClick: () -> Unit) {
     val tint = IosTheme.colors.tint
@@ -141,6 +145,6 @@ internal fun FoldRow(title: String, count: Int, open: Boolean, onClick: () -> Un
         verticalAlignment = Alignment.CenterVertically,
     ) {
         MtIcon(if (open) "expand_less" else "expand_more", size = 20.dp, tint = tint)
-        WordsText("$title:\u00A0$count", IosTheme.type.subheadline, tint)
+        WordsText(countLabel(title, count), IosTheme.type.subheadline, tint)
     }
 }

@@ -34,8 +34,12 @@ import app.moneta.core.designsystem.component.MtAdaptiveSheet
 import app.moneta.core.designsystem.component.MtButton
 import app.moneta.core.designsystem.format.AmountSign
 import app.moneta.core.designsystem.format.formatAmount
+import app.moneta.core.designsystem.format.nearAmount
 import app.moneta.core.designsystem.icon.MtIcon
 import app.moneta.core.designsystem.icon.MtIcons
+import app.moneta.core.designsystem.text.ReportName
+import app.moneta.core.designsystem.text.Words
+import app.moneta.core.designsystem.text.countLabel
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.theme.MtShapes
 import app.moneta.core.designsystem.theme.Spacing
@@ -59,7 +63,7 @@ internal fun RecurringScreen(nav: ReportNav) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     var openKey by remember { mutableStateOf<RecurringPatternKey?>(null) }
     ReportScaffold(
-        title = "Повторяющиеся платежи",
+        title = ReportName.Recurring.title,
         state = state,
         onBack = nav.back,
         onPeriodChange = null,
@@ -93,7 +97,7 @@ internal fun RecurringScreen(nav: ReportNav) {
         }
         if (report.hidden.isNotEmpty()) {
             item(key = "hidden") {
-                ReportSectionHeader("Скрытые · ${report.hidden.size}", icon = "visibility_off")
+                ReportSectionHeader(countLabel(Words.HIDDEN, report.hidden.size), icon = "visibility_off")
             }
             report.hidden.forEach { pattern ->
                 item(key = "hidden-" + pattern.key.value + pattern.firstDate) {
@@ -178,7 +182,7 @@ private fun PatternRow(pattern: RecurringPattern, data: ReportData<RecurringRepo
                     modifier = Modifier.weight(1f),
                 )
                 Text(
-                    withCurrencyGlyphs(pattern.annualCost?.text() ?: "—"),
+                    withCurrencyGlyphs(pattern.annualCost?.let { nearAmount(it) } ?: "—"),
                     style = MonetaTheme.amountTypography.medium.copy(fontSize = 15.sp, lineHeight = 22.sp),
                     color = colors.onSurface,
                     maxLines = 1,
@@ -284,7 +288,7 @@ internal fun PatternContent(
     }
     Row(horizontalArrangement = Arrangement.spacedBy(Spacing.space2)) {
         Tile("платёж", formatAmount(pattern.lastAmount, AmountSign.None), Modifier.weight(1f))
-        Tile("в год", pattern.annualCost?.let { "≈ ${it.text()}" } ?: "нет курса", Modifier.weight(1f))
+        Tile("в год", pattern.annualCost?.let { nearAmount(it) } ?: "нет курса", Modifier.weight(1f))
         pattern.priceChange?.let { Tile("подорожала", signedPercentText(it.ratio), Modifier.weight(1f)) }
     }
     Payments(pattern, data.today, payments, onOpenOperation)

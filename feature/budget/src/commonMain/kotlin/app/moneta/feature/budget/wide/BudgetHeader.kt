@@ -17,8 +17,8 @@ import app.moneta.core.designsystem.component.FabMenuItem
 import app.moneta.core.designsystem.component.MtFilterChip
 import app.moneta.core.designsystem.component.MtMoreButton
 import app.moneta.core.designsystem.component.WideIconButton
+import app.moneta.core.designsystem.format.RuDates
 import app.moneta.core.designsystem.theme.MonetaTheme
-import app.moneta.feature.budget.ui.RuDates
 import kotlinx.datetime.YearMonth
 
 /** «Бюджет», the month with its arrows, «Прошлые месяцы» ([past] is `null` where there are none) and «⋮». */

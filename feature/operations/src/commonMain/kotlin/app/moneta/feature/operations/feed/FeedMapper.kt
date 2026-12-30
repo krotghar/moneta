@@ -11,6 +11,7 @@ import app.moneta.core.designsystem.icon.MtIcons
 import app.moneta.core.designsystem.mapping.categoryPath
 import app.moneta.core.designsystem.mapping.categoryVisualOf
 import app.moneta.core.designsystem.mapping.tagColorOf
+import app.moneta.core.designsystem.text.Words
 import app.moneta.core.designsystem.theme.CategoryColor
 import app.moneta.core.model.account.Account
 import app.moneta.core.model.account.AccountId
@@ -64,6 +65,8 @@ internal data class FeedRow(
     val reconciled: Boolean = false,
     /** «конверт −3 200 ֏»: this is the latest expense of an envelope that went below zero in its month. */
     val alert: String? = null,
+    val isDebt: Boolean = false,
+    val isUncategorized: Boolean = false,
 )
 
 /** Conversion by the rate of the operation date; `null` as a whole means that rates are not available. */
@@ -71,7 +74,7 @@ internal typealias FeedRates = (Money, CurrencyCode, LocalDate) -> Conversion
 
 internal object FeedMapper {
 
-    private const val NO_CATEGORY = "Без категории"
+    private const val NO_CATEGORY = Words.NO_CATEGORY
     private const val UNKNOWN = "—"
     private val UNKNOWN_CURRENCY = CurrencyCode("XXX")
     private const val SEPARATOR = " · "
@@ -202,6 +205,7 @@ internal object FeedMapper {
                     secondaryPrefix = if (details.original != null) "→" else "≈",
                     tags = tagLabels,
                     reconciled = operation.reconciled,
+                    isUncategorized = category == null,
                 )
             }
 
@@ -277,7 +281,7 @@ internal object FeedMapper {
                         comment,
                     ),
                     subtitleIcon = MtIcons.PLANNED.takeIf { recurring },
-                    avatar = OperationAvatar.Category("handshake", CategoryColor.Graphite),
+                    avatar = OperationAvatar.Category(MtIcons.DEBT, CategoryColor.Graphite),
                     amount = Money(details.amountMinor, account?.currency ?: UNKNOWN_CURRENCY),
                     accountAmount = Money(details.amountMinor, account?.currency ?: UNKNOWN_CURRENCY),
                     amountKind = if (details.direction == DebtDirection.GIVEN) AmountKind.Expense else AmountKind.Income,
@@ -285,6 +289,7 @@ internal object FeedMapper {
                     secondaryPrefix = "≈",
                     tags = tagLabels,
                     reconciled = operation.reconciled,
+                    isDebt = true,
                 )
             }
         }
@@ -292,7 +297,7 @@ internal object FeedMapper {
 
     private fun avatar(category: Category?, byId: Map<CategoryId, Category>): OperationAvatar.Category =
         if (category == null) {
-            OperationAvatar.Category("help", CategoryColor.Graphite)
+            OperationAvatar.Category(MtIcons.UNCATEGORIZED, CategoryColor.Graphite)
         } else {
             categoryVisualOf(category, byId).let { OperationAvatar.Category(it.icon, it.color) }
         }

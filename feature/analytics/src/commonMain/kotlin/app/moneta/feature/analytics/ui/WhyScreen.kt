@@ -39,6 +39,7 @@ import app.moneta.core.analytics.report.WhyReport
 import app.moneta.core.analytics.report.why
 import app.moneta.core.designsystem.component.CategoryAvatar
 import app.moneta.core.designsystem.format.AmountSign
+import app.moneta.core.designsystem.format.RuDates
 import app.moneta.core.designsystem.format.ruPlural
 import app.moneta.core.designsystem.icon.MtIcon
 import app.moneta.core.designsystem.theme.MonetaTheme
@@ -50,7 +51,6 @@ import app.moneta.core.navigation.AnalyticsWhyRoute
 import app.moneta.feature.analytics.navigation.ReportNav
 import app.moneta.feature.analytics.navigation.reportViewModel
 import app.moneta.feature.analytics.state.ReportData
-import app.moneta.feature.analytics.state.RuMonths
 import app.moneta.feature.analytics.state.label
 import kotlin.math.roundToInt
 import kotlin.uuid.Uuid
@@ -135,7 +135,7 @@ private const val MAX_PAYEES = 6
 private fun whyCaption(name: String, clip: PeriodClip): String {
     val period = clip.period
     val what = if (period is AnalyticsPeriod.Month) {
-        RuMonths.lowerNominative(period.month) + if (clip.isPartial) " по ${clip.through.day}-е" else ""
+        RuDates.nominative(period.month) + if (clip.isPartial) " по ${clip.through.day}-е" else ""
     } else {
         period.label()
     }
@@ -192,7 +192,7 @@ private fun WhyBars(report: WhyReport, period: AnalyticsPeriod) {
         BarCaption(whyBaseCaption(report.base, report.clip), report.delta.base.text(), colors.onSurfaceVariant)
         Bar(base / max, colors.onSurfaceVariant, alpha = 0.45f)
         Bar(current / max, MonetaTheme.extendedColors.chartExpense)
-        val now = (period as? AnalyticsPeriod.Month)?.let { RuMonths.lowerNominative(it.month) } ?: "сейчас"
+        val now = (period as? AnalyticsPeriod.Month)?.let { RuDates.nominative(it.month) } ?: "сейчас"
         BarCaption(now, report.delta.current.text(), colors.onSurface)
     }
 }

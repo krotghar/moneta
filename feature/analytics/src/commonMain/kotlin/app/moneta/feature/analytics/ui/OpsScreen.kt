@@ -40,6 +40,7 @@ import app.moneta.core.designsystem.component.MtFilterChip
 import app.moneta.core.designsystem.component.OperationAvatar
 import app.moneta.core.designsystem.component.OperationRow
 import app.moneta.core.designsystem.component.TagLabel
+import app.moneta.core.designsystem.format.RuDates
 import app.moneta.core.designsystem.format.ruPlural
 import app.moneta.core.designsystem.icon.MtIcons
 import app.moneta.core.designsystem.mapping.categoryPath
@@ -62,7 +63,6 @@ import app.moneta.feature.analytics.navigation.ReportNav
 import app.moneta.feature.analytics.navigation.reportViewModel
 import app.moneta.feature.analytics.state.AnalyticsRefs
 import app.moneta.feature.analytics.state.ReportData
-import app.moneta.feature.analytics.state.RuMonths
 import app.moneta.feature.analytics.state.label
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.flow.SharingStarted
@@ -218,7 +218,7 @@ private fun LazyListScope.opsList(data: ReportData<OpsResult>, params: OpsParams
     val day = params.date
     val days = groupByDay(selection.flows).ifEmpty { if (day != null) listOf(day to emptyList()) else emptyList() }
     days.forEach { (date, flows) ->
-        item(key = "day-$date") { ListHeader(dayTitle(date, data.today), trailing = signedFlowsText(flows, currency)) }
+        item(key = "day-$date") { ListHeader(RuDates.dayHeader(date, data.today), trailing = signedFlowsText(flows, currency)) }
         items(flows, key = { "op-${it.operationId.value}" }) { flow ->
             FlowRow(flow, data.refs) { nav.open(OperationEditorRoute(flow.operationId.value.toString())) }
         }
@@ -298,7 +298,7 @@ private fun OpsChips(data: ReportData<OpsResult>, params: OpsParams, update: ((O
     ) {
         val date = params.date
         when {
-            date != null -> RemovableChip(RuMonths.day(date), onRemove = { update { it.copy(date = null) } })
+            date != null -> RemovableChip(RuDates.dayMonth(date), onRemove = { update { it.copy(date = null) } })
             !params.allHistory -> RemovableChip((params.range ?: data.period).label(), onRemove = { update { it.copy(allHistory = true) } })
         }
         val category = params.categoryId

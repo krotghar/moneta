@@ -36,6 +36,7 @@ import app.moneta.core.designsystem.component.rememberMtCardState
 import app.moneta.core.designsystem.format.AmountSign
 import app.moneta.core.designsystem.format.formatAmount
 import app.moneta.core.designsystem.icon.MtIcon
+import app.moneta.core.designsystem.text.Words
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.theme.MtShapes
 import app.moneta.core.designsystem.theme.Spacing
@@ -160,12 +161,12 @@ private fun DebtsList(state: DebtsUiState.Content, selected: String?, wide: Bool
                 Modifier.fillMaxWidth().padding(horizontal = Spacing.space4),
                 horizontalArrangement = Arrangement.spacedBy(Spacing.space3),
             ) {
-                Tile("Мне должны", content.owedToMe.total, Modifier.weight(1f))
-                Tile("Я должен", content.iOwe.total, Modifier.weight(1f))
+                Tile(Words.OWED_TO_ME, content.owedToMe.total, Modifier.weight(1f))
+                Tile(Words.I_OWE, content.iOwe.total, Modifier.weight(1f))
             }
         }
-        group(content.owedToMe, "Мне должны", selected, wide, onOpen)
-        group(content.iOwe, "Я должен", selected, wide, onOpen)
+        group(content.owedToMe, Words.OWED_TO_ME, selected, wide, onOpen)
+        group(content.iOwe, Words.I_OWE, selected, wide, onOpen)
         if (content.missingRates.isNotEmpty()) {
             item {
                 val codes = content.missingRates.joinToString(", ") { it.value }

@@ -27,15 +27,15 @@ import androidx.compose.ui.unit.sp
 import app.moneta.core.designsystem.component.WideButton
 import app.moneta.core.designsystem.component.WideButtonStyle
 import app.moneta.core.designsystem.format.AmountSign
+import app.moneta.core.designsystem.format.RuDates
 import app.moneta.core.designsystem.format.formatAmount
+import app.moneta.core.designsystem.text.overspentTitle
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.theme.withCurrencyGlyphs
 import app.moneta.core.model.money.sum
 import app.moneta.feature.budget.state.AllocateBulk
-import app.moneta.feature.budget.state.AllocateEditor
 import app.moneta.feature.budget.state.BudgetUiState
 import app.moneta.feature.budget.state.rowsOf
-import app.moneta.feature.budget.ui.RuDates
 import app.moneta.feature.budget.ui.minusOf
 import app.moneta.feature.budget.ui.uncategorizedTitle
 import kotlinx.datetime.minusMonth
@@ -60,7 +60,7 @@ internal fun FreeStrip(
     val (container, content) = when {
         free.amountMinor < 0 -> colors.errorContainer to colors.onErrorContainer
         free.isZero -> colors.surfaceContainerLow to colors.onSurface
-        else -> colors.primaryContainer to colors.onPrimaryContainer
+        else -> MonetaTheme.extendedColors.budgetOkContainer to MonetaTheme.extendedColors.onBudgetOkContainer
     }
     val shape = RoundedCornerShape(12.dp)
     val button = RoundedCornerShape(6.dp)
@@ -80,10 +80,8 @@ internal fun FreeStrip(
                 }
                 if (state.overspent.isNotEmpty()) {
                     val total = state.overspent.map { minusOf(it, state.mainCurrency) }.sum(state.mainCurrency)
-                    val count = RuDates.plural(state.overspent.size, "конверт", "конверта", "конвертов")
                     Column(Modifier.clip(button).clickable(role = Role.Button, onClick = onOpenOverspent).padding(horizontal = 5.dp, vertical = 2.dp)) {
-                        StripText("Перерасход ${AllocateEditor.plain(total)}", content, 13, FontWeight.SemiBold)
-                        StripText(count, content, 12)
+                        StripText(overspentTitle(state.overspent.size, total), content, 13, FontWeight.SemiBold)
                     }
                 }
                 Spacer(Modifier.weight(1f))

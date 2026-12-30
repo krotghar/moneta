@@ -30,12 +30,14 @@ import app.moneta.core.designsystem.component.DeltaLabel
 import app.moneta.core.designsystem.component.ReportCard
 import app.moneta.core.designsystem.component.ShareBarRow
 import app.moneta.core.designsystem.format.AmountSign
+import app.moneta.core.designsystem.format.RuDates
+import app.moneta.core.designsystem.format.nearAmount
 import app.moneta.core.designsystem.icon.MtIcon
+import app.moneta.core.designsystem.text.ReportName
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.theme.withCurrencyGlyphs
 import app.moneta.core.model.money.Money
 import app.moneta.feature.analytics.state.AnalyticsRefs
-import app.moneta.feature.analytics.state.RuMonths
 import kotlin.math.abs
 
 private const val SUMMARY_CATEGORIES = 4
@@ -70,7 +72,7 @@ private fun LargeValue(text: String) {
 internal fun PaceCard(report: PaceReport, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val colors = MonetaTheme.colors
     val extended = MonetaTheme.extendedColors
-    ReportCard("Темп месяца", onClick, modifier, contentSpacing = 4.dp) {
+    ReportCard(ReportName.Pace.title, onClick, modifier, contentSpacing = 4.dp) {
         LargeValue(report.spent.text())
         SecondaryText(paceSummaryNote(report))
         val length = report.month.lastDay.day
@@ -92,7 +94,7 @@ internal fun PaceCard(report: PaceReport, modifier: Modifier = Modifier, onClick
         }
         OverviewLegend(
             buildList {
-                add(LegendMark.Line(extended.chartExpense) to RuMonths.lowerNominative(report.month))
+                add(LegendMark.Line(extended.chartExpense) to RuDates.nominative(report.month))
                 if (report.baseMonthsUsed > 0) {
                     add(LegendMark.DashedLine(colors.onSurfaceVariant) to paceBaseName(report.month, report.base, report.baseMonthsUsed))
                 }
@@ -123,7 +125,7 @@ internal fun TrendsCard(report: TrendsReport.Ready, refs: AnalyticsRefs, modifie
                         MtIcon(if (up) "trending_up" else "trending_down", size = 14.dp, tint = colors.onSurfaceVariant)
                         SecondaryText(
                             listOfNotNull(
-                                "${trend.slopePerMonth.text(AmountSign.Explicit)} в месяц",
+                                "${nearAmount(trend.slopePerMonth, AmountSign.Explicit)} в месяц",
                                 trendStreakText(trend.direction, trend.streakMonths),
                             ).joinToString(" · "),
                             maxLines = 1,
@@ -148,7 +150,7 @@ internal fun TrendsCard(report: TrendsReport.Ready, refs: AnalyticsRefs, modifie
 
 @Composable
 internal fun CategoriesCard(report: CategoriesReport, refs: AnalyticsRefs, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    ReportCard("Расходы по категориям", onClick, modifier) {
+    ReportCard(ReportName.Categories.title, onClick, modifier) {
         val rows = report.rows.filter { it.amount.amountMinor > 0 }
         if (rows.isEmpty()) {
             SecondaryText("Расходов за период нет")
@@ -181,7 +183,7 @@ internal fun CompareCard(
     onClick: () -> Unit,
 ) {
     val colors = MonetaTheme.colors
-    ReportCard("Сравнение с обычным", onClick, modifier) {
+    ReportCard(ReportName.Compare.title, onClick, modifier) {
         val delta = report.delta
         if (!report.baseAvailable || delta == null) {
             SecondaryText("Мало истории для сравнения — нужен хотя бы один полный прошлый месяц")

@@ -14,15 +14,17 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import app.moneta.core.designsystem.component.SkeletonKind
+import app.moneta.core.designsystem.format.RuDates
 import app.moneta.core.designsystem.ios.Haptics
 import app.moneta.core.designsystem.ios.IosScreen
+import app.moneta.core.designsystem.ios.IosSkeleton
 import app.moneta.core.designsystem.ios.reveal
 import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.common.TodaySource
 import app.moneta.feature.budget.state.BudgetTableViewModel
 import app.moneta.feature.budget.state.BudgetUiState
 import app.moneta.feature.budget.state.BudgetViewModel
-import app.moneta.feature.budget.ui.RuDates
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -146,13 +148,12 @@ class IosBudgetScreen(private val koin: Koin, private val navigator: IosBudgetNa
             link.reveal(row, list, density)
             added = null
         }
-        BudgetList(link, items, list)
+        if (state == BudgetUiState.Loading) IosSkeleton(link, SkeletonKind.Envelopes) else BudgetList(link, items, list)
     }
 }
 
-/** «Декабрь», «Январь 27» when it is not the year of [current]. */
-internal fun shortTitle(month: YearMonth, current: YearMonth): String =
-    RuDates.nominative(month).replaceFirstChar { it.uppercaseChar() } + if (month.year == current.year) "" else " ${month.year % 100}"
+/** «Декабрь», «дек 2025» when it is not the year of [current]. */
+internal fun shortTitle(month: YearMonth, current: YearMonth): String = RuDates.monthCompact(month, current.year)
 
 /** A screen of the section over the month. */
 abstract class IosBudgetPage internal constructor() : IosScreen() {

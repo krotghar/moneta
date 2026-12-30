@@ -6,9 +6,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import app.moneta.core.designsystem.component.SkeletonKind
 import app.moneta.core.designsystem.ios.Haptics
 import app.moneta.core.designsystem.ios.IosPlanned
 import app.moneta.core.designsystem.ios.IosScreen
+import app.moneta.core.designsystem.ios.IosSkeleton
 import app.moneta.core.model.common.TodaySource
 import app.moneta.core.model.operation.OperationId
 import app.moneta.core.model.recurring.OccurrenceKey
@@ -114,13 +116,15 @@ class IosFeedScreen(koin: Koin, private val navigator: IosFeedNavigator) : IosSc
         val feedContent = state as? FeedUiState.Content
         val now = day
         if (feedContent != null && now != null) {
-            val items = remember(feedContent, loose, now, searchText) { iosFeed(feedContent, loose, now, searchText) }
+            val items = remember(feedContent, loose, searchText) { iosFeed(feedContent, loose, searchText) }
             FeedList(link, items, feedContent.hasMore, actions)
             val shown = feedContent.filter to (searchText != null)
             LaunchedEffect(shown) {
                 if (stoodFor != shown) link.stand()
                 stoodFor = shown
             }
+        } else {
+            IosSkeleton(link, SkeletonKind.Rows)
         }
     }
 }

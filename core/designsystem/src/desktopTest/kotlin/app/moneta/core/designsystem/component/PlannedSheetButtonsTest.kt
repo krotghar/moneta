@@ -24,7 +24,7 @@ class PlannedSheetButtonsTest {
         var skip = Color.Unspecified
         val scene = ImageComposeScene(width = 412, height = 120, density = Density(1f)) {
             MonetaTheme(darkTheme = false) {
-                post = MonetaTheme.colors.tertiary
+                post = MonetaTheme.extendedColors.planned
                 skip = MonetaTheme.colors.outline
                 PlannedSheetButtons(oneTime = false, onPost = {}, onSkip = {}, onEdit = {})
             }

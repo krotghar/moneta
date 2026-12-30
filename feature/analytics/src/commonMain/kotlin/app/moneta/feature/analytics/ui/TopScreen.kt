@@ -30,15 +30,16 @@ import app.moneta.core.designsystem.component.CategoryAvatar
 import app.moneta.core.designsystem.component.MtSegmentedButton
 import app.moneta.core.designsystem.component.SwitchRow
 import app.moneta.core.designsystem.format.AmountSign
+import app.moneta.core.designsystem.format.RuDates
 import app.moneta.core.designsystem.format.ruPlural
 import app.moneta.core.designsystem.icon.MtIcons
+import app.moneta.core.designsystem.text.ReportName
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.navigation.OperationEditorRoute
 import app.moneta.feature.analytics.navigation.ReportNav
 import app.moneta.feature.analytics.navigation.reportViewModel
 import app.moneta.feature.analytics.state.AnalyticsRefs
 import app.moneta.feature.analytics.state.ReportData
-import app.moneta.feature.analytics.state.RuMonths
 
 private const val TOP_LIMIT = 10
 
@@ -52,7 +53,7 @@ internal fun TopScreen(nav: ReportNav) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val params by viewModel.params.collectAsStateWithLifecycle()
     ReportScaffold(
-        title = "Крупнейшие операции",
+        title = ReportName.Top.title,
         state = state,
         onBack = nav.back,
         onPeriodChange = viewModel::setPeriod,
@@ -110,7 +111,7 @@ internal fun topSummary(report: TopReport, params: TopParams, period: AnalyticsP
         return "Все доходы за период: $count ${ruPlural(count, "операция", "операции", "операций")}"
     }
     val of = if (incomes) "доходов" else "расходов"
-    val when_ = (period as? AnalyticsPeriod.Month)?.let { " ${RuMonths.genitive(it.month)}" } ?: " за период"
+    val when_ = (period as? AnalyticsPeriod.Month)?.let { " ${RuDates.genitive(it.month)}" } ?: " за период"
     val share = shareText(report.topSum, report.total)?.let { " — $it $of$when_" }.orEmpty()
     val hidden = if (params.excludeRecurring) ", регулярные скрыты" else ""
     return "Топ-$count: ${report.topSum.text()}$share$hidden"
@@ -123,7 +124,7 @@ internal fun topRowSubtitle(row: TopOperation, refs: AnalyticsRefs): String {
         flow.original.currency != flow.amount.currency -> flow.original.text()
         else -> refs.payeeName(flow.payeeId) ?: refs.accountName(flow.accountId)
     }
-    return listOfNotNull(RuMonths.shortDay(flow.date), place).joinToString(" · ")
+    return listOfNotNull(RuDates.dayMonthShort(flow.date), place).joinToString(" · ")
 }
 
 @Composable

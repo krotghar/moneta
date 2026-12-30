@@ -28,6 +28,9 @@ import app.moneta.core.designsystem.component.OperationRow
 import app.moneta.core.designsystem.format.AmountSign
 import app.moneta.core.designsystem.format.formatAmount
 import app.moneta.core.designsystem.icon.MtIcon
+import app.moneta.core.designsystem.icon.MtIcons
+import app.moneta.core.designsystem.text.Words
+import app.moneta.core.designsystem.text.countLabel
 import app.moneta.core.designsystem.theme.CategoryColor
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.theme.Spacing
@@ -63,7 +66,7 @@ private fun UncategorizedScreen(state: UncategorizedUiState, onBack: () -> Unit,
         ) {
             IconButton(onClick = onBack) { MtIcon("arrow_back", tint = colors.onSurface, contentDescription = "Назад") }
             Text(
-                if (state.count > 0) "Без категории · ${state.count}" else "Без категории",
+                if (state.count > 0) countLabel(Words.NO_CATEGORY, state.count) else Words.NO_CATEGORY,
                 style = MonetaTheme.typography.titleLarge,
                 color = colors.onSurface,
             )
@@ -97,7 +100,7 @@ private fun UncategorizedScreen(state: UncategorizedUiState, onBack: () -> Unit,
                     OperationRow(
                         title = row.title,
                         subtitle = row.subtitle,
-                        avatar = OperationAvatar.Category("help", CategoryColor.Graphite),
+                        avatar = OperationAvatar.Category(MtIcons.UNCATEGORIZED, CategoryColor.Graphite),
                         amount = row.amount,
                         amountKind = AmountKind.Expense,
                         onClick = { onOpen(row.operationId) },

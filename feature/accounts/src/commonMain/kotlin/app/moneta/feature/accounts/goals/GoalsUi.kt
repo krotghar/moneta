@@ -36,6 +36,7 @@ import app.moneta.core.designsystem.component.MtButton
 import app.moneta.core.designsystem.component.RuDatePickerDialog
 import app.moneta.core.designsystem.component.TextInputField
 import app.moneta.core.designsystem.format.AmountSign
+import app.moneta.core.designsystem.format.RuDates
 import app.moneta.core.designsystem.format.formatAmount
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.theme.MtShapes
@@ -48,7 +49,6 @@ import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.money.Money
 import app.moneta.feature.accounts.card.ProgressBar
 import app.moneta.feature.accounts.editor.GroupedAmountTransformation
-import app.moneta.feature.accounts.logic.fullDate
 import app.moneta.feature.accounts.logic.plainAmount
 
 /** Which goal sheet is open over the account card. */
@@ -229,7 +229,7 @@ private fun FormContent(
         keyboardOptions = decimal,
         isError = error != null,
     )
-    LinkField("event", form.date?.let(::fullDate).orEmpty(), { datePicker = true }, placeholder = "Без срока")
+    LinkField("event", form.date?.let(RuDates::dayMonthYear).orEmpty(), { datePicker = true }, placeholder = "Без срока")
     if (form.date != null) MtButton("Убрать срок", { form = form.copy(date = null) }, variant = ButtonVariant.Text)
     error?.let { Text(it, style = MonetaTheme.typography.bodySmall, color = colors.error) }
     MtButton(

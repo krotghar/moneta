@@ -9,6 +9,7 @@ import app.moneta.core.budget.Figure
 import app.moneta.core.budget.InflowSource
 import app.moneta.core.budget.ReferenceEnvelope
 import app.moneta.core.budget.overspent
+import app.moneta.core.designsystem.text.Words
 import app.moneta.core.model.account.Account
 import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.money.CurrencyCode
@@ -141,7 +142,7 @@ internal object BudgetUiMapper {
             ).joinToString(" · "),
             icon = categoryId?.let(categories::get)?.let { categoryVisualOf(it, categories).icon } ?: when (kind) {
                 OperationKind.TRANSFER -> MtIcons.TRANSFER
-                OperationKind.DEBT -> "handshake"
+                OperationKind.DEBT -> MtIcons.DEBT
                 else -> "payments"
             },
             date = date,
@@ -352,5 +353,5 @@ internal object BudgetUiMapper {
     /** The system envelope keeps its stored name in the database; the screens always call it the same. */
     private fun Category.displayName(): String = if (id == CategoryId.UNCATEGORIZED) UNCATEGORIZED_NAME else name
 
-    private const val UNCATEGORIZED_NAME = "Без категории"
+    private const val UNCATEGORIZED_NAME = Words.NO_CATEGORY
 }

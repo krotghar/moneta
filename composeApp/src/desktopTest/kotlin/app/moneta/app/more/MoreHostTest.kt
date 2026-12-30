@@ -228,8 +228,8 @@ class MoreHostTest {
             scene?.close()
             show(width)
             click("Ещё")
-            await("more") { has("Категории и метки") || has("Категории и группы") }
-            has("Категории и метки") to has("Категории и группы")
+            await("more") { has("Регулярные") || has("Регулярные платежи") }
+            has("Регулярные") to has("Регулярные платежи")
         }
 
         // Check

@@ -1,6 +1,7 @@
 package app.moneta.feature.accounts.logic
 
 import app.moneta.core.designsystem.table.MtRowKind
+import app.moneta.core.designsystem.text.Words
 import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.money.Money
 
@@ -83,5 +84,5 @@ internal object AccountsTableRows {
     private const val OFF_BUDGET_GROUP = "Вне бюджета"
     private const val DEBTS_GROUP = "Долги"
     private const val SETTLED_GROUP = "Рассчитались"
-    private const val HIDDEN_GROUP = "Скрытые и закрытые"
+    private const val HIDDEN_GROUP = Words.HIDDEN_ACCOUNTS
 }

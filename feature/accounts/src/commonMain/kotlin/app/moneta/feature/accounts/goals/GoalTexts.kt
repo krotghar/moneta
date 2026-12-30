@@ -21,11 +21,7 @@ import app.moneta.feature.accounts.logic.plainAmount
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.plus
-
-private val monthsDative = listOf(
-    "январю", "февралю", "марту", "апрелю", "маю", "июню",
-    "июлю", "августу", "сентябрю", "октябрю", "ноябрю", "декабрю",
-)
+import kotlinx.datetime.yearMonth
 
 /** One goal on the account card: bar, «60 %» and «900 000 из 1 500 000 · к июню · ≈ 100 000 в месяц». */
 internal data class GoalRowUi(
@@ -82,7 +78,7 @@ internal object GoalTexts {
 
     /** «июню», «июню 2028» when more than a year away. */
     private fun untilText(date: LocalDate, today: LocalDate): String {
-        val month = monthsDative[date.month.ordinal]
+        val month = RuDates.dative(date.yearMonth)
         return if (date > today.plus(12, DateTimeUnit.MONTH)) "$month ${date.year}" else month
     }
 

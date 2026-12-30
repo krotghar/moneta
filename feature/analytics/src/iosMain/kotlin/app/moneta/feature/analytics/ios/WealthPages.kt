@@ -6,7 +6,9 @@ import app.moneta.core.analytics.report.capital
 import app.moneta.core.analytics.report.reserve
 import app.moneta.core.designsystem.chart.compactAmountLabel
 import app.moneta.core.designsystem.format.AmountSign
+import app.moneta.core.designsystem.format.RuDates
 import app.moneta.core.designsystem.format.formatAmount
+import app.moneta.core.designsystem.format.nearAmount
 import app.moneta.core.designsystem.ios.IosTheme
 import app.moneta.core.designsystem.ios.RowPlace
 import app.moneta.core.designsystem.theme.CategoryColor
@@ -14,7 +16,6 @@ import app.moneta.core.model.account.AccountType
 import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.money.Money
 import app.moneta.feature.analytics.state.AnalyticsRefs
-import app.moneta.feature.analytics.state.RuMonths
 import app.moneta.feature.analytics.ui.ageChangeText
 import app.moneta.feature.analytics.ui.ageDaysText
 import app.moneta.feature.analytics.ui.dayText
@@ -37,7 +38,7 @@ private const val TENTHS = 10
 
 /** The names under the first and the last month. */
 private fun ends(months: List<YearMonth>): List<Pair<Int, String>> =
-    listOf(0 to "${RuMonths.short(months.first())} ${months.first().year}", months.lastIndex to RuMonths.short(months.last()))
+    listOf(0 to "${RuDates.monthShort(months.first())} ${months.first().year}", months.lastIndex to RuDates.monthShort(months.last()))
 
 internal fun capitalPage(koin: Koin, navigator: IosAnalyticsNavigator) = ReportPage(
     koin, Unit, navigator, { book, period, _ -> book.capital(period, WINDOW) },
@@ -49,7 +50,7 @@ internal fun capitalPage(koin: Koin, navigator: IosAnalyticsNavigator) = ReportP
         "Все счета и долги",
         report.total.text(),
         listOf(
-            "${report.changeSinceMonthStart.text(AmountSign.Explicit)} с начала ${RuMonths.genitive(report.asOf.yearMonth)}",
+            "${report.changeSinceMonthStart.text(AmountSign.Explicit)} с начала ${RuDates.genitive(report.asOf.yearMonth)}",
             "${report.changeOverWindow.text(AmountSign.Explicit)} за ${points.size} ${monthsWord(points.size)}",
         ),
     )
@@ -113,7 +114,7 @@ internal fun reservePage(koin: Koin, navigator: IosAnalyticsNavigator) = ReportP
     rows(
         listOfNotNull(
             RowUi("savings", "Накопления", current.savings.text()),
-            current.averageExpense?.let { RowUi("average", "Средний расход в месяц", it.near()) },
+            current.averageExpense?.let { RowUi("average", "Средний расход в месяц", nearAmount(it)) },
         ),
     )
     if (report.accounts.isEmpty()) return@ReportPage

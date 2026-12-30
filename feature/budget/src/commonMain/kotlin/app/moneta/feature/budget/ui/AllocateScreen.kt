@@ -39,6 +39,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
+import app.moneta.core.designsystem.format.RuDates
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -343,7 +344,7 @@ internal fun AllocateScreen(
 }
 
 @Composable
-private fun AllocateHeader(month: YearMonth, onClose: () -> Unit) {
+internal fun AllocateHeader(month: YearMonth, onClose: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().height(56.dp).padding(start = Spacing.space1, end = Spacing.space3),
         verticalAlignment = Alignment.CenterVertically,

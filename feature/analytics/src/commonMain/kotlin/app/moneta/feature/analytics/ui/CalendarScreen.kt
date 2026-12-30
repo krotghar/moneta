@@ -40,7 +40,10 @@ import app.moneta.core.designsystem.chart.HeatScale
 import app.moneta.core.designsystem.chart.WeekdayBar
 import app.moneta.core.designsystem.chart.WeekdayBars
 import app.moneta.core.designsystem.format.AmountSign
+import app.moneta.core.designsystem.format.RuDates
+import app.moneta.core.designsystem.format.nearAmount
 import app.moneta.core.designsystem.icon.MtIcon
+import app.moneta.core.designsystem.text.ReportName
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.theme.MtShapes
 import app.moneta.core.navigation.AnalyticsOpsRoute
@@ -48,7 +51,6 @@ import app.moneta.feature.analytics.navigation.ReportNav
 import app.moneta.feature.analytics.navigation.reportViewModel
 import app.moneta.feature.analytics.state.AnalyticsRefs
 import app.moneta.feature.analytics.state.ReportData
-import app.moneta.feature.analytics.state.RuMonths
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.YearMonth
 import kotlinx.datetime.yearMonth
@@ -69,7 +71,7 @@ internal fun CalendarScreen(nav: ReportNav) {
     }
     val state by viewModel.state.collectAsStateWithLifecycle()
     ReportScaffold(
-        title = "Календарь расходов",
+        title = ReportName.Calendar.title,
         state = state,
         onBack = nav.back,
         onPeriodChange = { period ->
@@ -177,7 +179,7 @@ private fun DayCard(date: LocalDate, selection: FlowSelection, refs: AnalyticsRe
     ) {
         Column(Modifier.weight(1f)) {
             Text(
-                dayTitle(date, today),
+                RuDates.dayFull(date, today),
                 style = MonetaTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
                 color = colors.onSurface,
                 maxLines = 1,
@@ -204,7 +206,7 @@ private fun YearView(view: CalendarView.Year, today: LocalDate, onOpenMonth: (Ye
         CalendarYearHeatmap(
             months = months.map { month ->
                 HeatMonth(
-                    name = RuMonths.nominative(month.month),
+                    name = RuDates.monthName(month.month, month.month.year),
                     levels = month.days.map { it.level.toChart() },
                     leadingBlanks = month.month.leadingBlanks(),
                     futureFromDay = month.days.firstOrNull { it.isFuture }?.date?.day,
@@ -224,15 +226,13 @@ private fun YearView(view: CalendarView.Year, today: LocalDate, onOpenMonth: (Ye
     }
 }
 
-private val weekdayShort = listOf("пн", "вт", "ср", "чт", "пт", "сб", "вс")
-
 @Composable
 internal fun WeekdaysBlock(report: WeekdayReport) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         ReportSectionHeader("По дням недели", trailing = "в среднем за день, без регулярных")
         WeekdayBars(
             report.days.map { day ->
-                WeekdayBar(weekdayShort[day.dayOfWeek.ordinal], day.average.whole(), day.average.text(), day.isMax)
+                WeekdayBar(RuDates.weekdayShort(day.dayOfWeek), day.average.whole(), nearAmount(day.average), day.isMax)
             },
         )
     }

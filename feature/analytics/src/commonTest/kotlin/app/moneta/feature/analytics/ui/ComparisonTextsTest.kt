@@ -273,28 +273,4 @@ class ComparisonTextsTest {
         // Check
         assertEquals(expected, actual)
     }
-
-    @Test
-    fun `WHEN a day of this year EXPECT day and weekday`() {
-        // Prepare
-        val expected = "18 ноября, среда"
-
-        // Do
-        val actual = dayTitle(today, today)
-
-        // Check
-        assertEquals(expected, actual)
-    }
-
-    @Test
-    fun `WHEN a day of another year EXPECT the year before the weekday`() {
-        // Prepare
-        val expected = "18 ноября 2025, вторник"
-
-        // Do
-        val actual = dayTitle(LocalDate(2025, 11, 18), today)
-
-        // Check
-        assertEquals(expected, actual)
-    }
 }

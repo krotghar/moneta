@@ -34,12 +34,12 @@ import app.moneta.core.designsystem.chart.LineSeries
 import app.moneta.core.designsystem.chart.ScrubTooltip
 import app.moneta.core.designsystem.component.isWideLayout
 import app.moneta.core.designsystem.format.AmountSign
+import app.moneta.core.designsystem.format.RuDates
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.theme.Spacing
 import app.moneta.feature.analytics.navigation.ReportNav
 import app.moneta.feature.analytics.navigation.reportViewModel
 import app.moneta.feature.analytics.state.ReportData
-import app.moneta.feature.analytics.state.RuMonths
 import kotlin.math.roundToLong
 import kotlinx.coroutines.launch
 
@@ -108,9 +108,9 @@ private fun MonthsBlock(data: ReportData<IncomeExpenseReport>, scrollState: Scro
                 trailingIcon = "swipe_right",
             )
             BarChart(
-                groups = months.map { BarGroup(RuMonths.short(it.month), listOf(it.values.income.whole(), it.values.expense.whole()), it.isPartial) },
+                groups = months.map { BarGroup(RuDates.monthShort(it.month), listOf(it.values.income.whole(), it.values.expense.whole()), it.isPartial) },
                 colors = listOf(extended.chartIncome, extended.chartExpense),
-                contentDescription = "Доходы и расходы по месяцам, ${RuMonths.range(months.first().month, months.last().month)}",
+                contentDescription = "Доходы и расходы по месяцам, ${RuDates.range(months.first().month, months.last().month)}",
                 selectedIndex = selected,
                 onSelect = { selected = it },
                 height = 186.dp,
@@ -162,9 +162,9 @@ private fun SavingsRateBlock(report: IncomeExpenseReport, scrollState: ScrollSta
                 series = listOf(LineSeries(rates, colors.primary)),
                 contentDescription = buildString {
                     append("Норма сбережений по месяцам: от $low до $high\u00A0%")
-                    if (average != null) append(", в среднем $average\u00A0%")
+                    if (average != null) append(", в среднем ≈\u00A0$average\u00A0%")
                 },
-                xLabels = months.mapIndexed { index, month -> AxisLabel(index, RuMonths.short(month.month)) },
+                xLabels = months.mapIndexed { index, month -> AxisLabel(index, RuDates.monthShort(month.month)) },
                 height = 132.dp,
                 guides = listOfNotNull(average?.let { ChartGuide(it, colors.onSurfaceVariant, "в среднем ${percentNumberText(it)}", dashed = true) }),
                 todayIndex = rates.lastIndex.takeIf { rates.last() != null },
@@ -210,7 +210,7 @@ private fun WithVisibleMonths(content: @Composable (visible: Int) -> Unit) {
 
 /** «Ноябрь 2026», or «Ноябрь, по 18-е» for the month still going. */
 private fun monthTitle(month: IncomeExpenseMonth): String = if (month.isPartial) {
-    "${RuMonths.nominative(month.month)}, ${throughDayText(month.through)}"
+    "${RuDates.monthName(month.month, month.month.year)}, ${throughDayText(month.through)}"
 } else {
-    "${RuMonths.nominative(month.month)} ${month.month.year}"
+    "${RuDates.title(month.month)}"
 }

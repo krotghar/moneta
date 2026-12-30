@@ -86,6 +86,34 @@ class ExtendedColorsTest {
     }
 
     @Test
+    fun `WHEN foreign light scheme EXPECT planned tokens stay moneta`() {
+        // Prepare
+        val moneta = extendedColors(LightColors, dark = false)
+        val expected = listOf(moneta.planned, moneta.onPlanned, moneta.plannedContainer, moneta.onPlannedContainer)
+
+        // Do
+        val colors = extendedColors(foreignLight, dark = false)
+        val actual = listOf(colors.planned, colors.onPlanned, colors.plannedContainer, colors.onPlannedContainer)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN foreign dark scheme EXPECT planned tokens stay moneta`() {
+        // Prepare
+        val moneta = extendedColors(DarkColors, dark = true)
+        val expected = listOf(moneta.planned, moneta.onPlanned, moneta.plannedContainer, moneta.onPlannedContainer)
+
+        // Do
+        val colors = extendedColors(foreignDark, dark = true)
+        val actual = listOf(colors.planned, colors.onPlanned, colors.plannedContainer, colors.onPlannedContainer)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN fixed roles applied to foreign light scheme EXPECT error roles and scrim moneta`() {
         // Prepare
         val expected = listOf(LightColors.error, LightColors.onError, LightColors.errorContainer, LightColors.onErrorContainer, LightColors.scrim)

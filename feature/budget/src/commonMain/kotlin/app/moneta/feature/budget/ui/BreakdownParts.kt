@@ -26,6 +26,7 @@ import app.moneta.core.budget.BreakdownLine
 import app.moneta.core.designsystem.component.ButtonVariant
 import app.moneta.core.designsystem.component.MtButton
 import app.moneta.core.designsystem.format.AmountSign
+import app.moneta.core.designsystem.format.RuDates
 import app.moneta.core.designsystem.format.formatAmount
 import app.moneta.core.designsystem.icon.MtIcon
 import app.moneta.core.designsystem.theme.MonetaTheme
@@ -171,7 +172,7 @@ internal const val FROM_SAVINGS_TITLE = "Переводы из накоплен�
 
 /** «29 ноя · Карта» and, for another currency, its own amount: «· 24,80 $». */
 internal fun operationCaption(line: BreakdownLine.OperationLine, names: BudgetNames): String {
-    val parts = mutableListOf(RuDates.shortDate(line.date))
+    val parts = mutableListOf(RuDates.dayMonthShort(line.date))
     names.accounts[line.accountId]?.let(parts::add)
     if (line.original.currency != line.amount.currency) {
         parts += formatAmount(Money(kotlin.math.abs(line.original.amountMinor), line.original.currency), AmountSign.None)

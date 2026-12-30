@@ -8,8 +8,8 @@ import app.moneta.core.analytics.report.CategoryShare
 import app.moneta.core.analytics.report.DeltaHint
 import app.moneta.core.analytics.report.PeriodReview
 import app.moneta.core.designsystem.component.DeltaValue
+import app.moneta.core.designsystem.format.RuDates
 import app.moneta.core.model.money.Money
-import app.moneta.feature.analytics.state.RuMonths
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.YearMonth
 import kotlinx.datetime.yearMonth
@@ -78,7 +78,7 @@ private fun biggestShareText(amount: Money, expense: Money): String? =
 private fun emptyReviewText(period: AnalyticsPeriod, partial: Boolean): String {
     val place = when (period) {
         is AnalyticsPeriod.Year -> "${period.year} году"
-        else -> RuMonths.prepositional(period.lastMonth)
+        else -> RuDates.prepositional(period.lastMonth)
     }
     return if (partial) "В $place операций пока нет" else "В $place операций не было"
 }
@@ -87,11 +87,11 @@ private fun totalsSlide(review: PeriodReview): ReviewSlide.Totals {
     val period = review.clip.period
     val title = when (period) {
         is AnalyticsPeriod.Year -> "Итоги ${period.year} года"
-        else -> "Итоги ${RuMonths.genitive(period.lastMonth)}"
+        else -> "Итоги ${RuDates.genitive(period.lastMonth)}"
     }
     return ReviewSlide.Totals(
         title = title,
-        periodNote = if (review.clip.isPartial) "по ${RuMonths.day(review.clip.through)}" else null,
+        periodNote = if (review.clip.isPartial) "по ${RuDates.dayMonth(review.clip.through)}" else null,
         income = review.totals.income,
         expense = review.totals.expense,
         savings = review.totals.savings,
@@ -117,13 +117,13 @@ private fun baseNote(review: PeriodReview): String {
     val partial = review.clip.isPartial
     return when (base) {
         is AnalyticsPeriod.Year -> if (partial) "к ${basePartialDay(base, review)}" else "против ${base.year} года"
-        else -> if (partial) "к ${basePartialDay(base, review)}" else "против ${RuMonths.genitive(base.lastMonth)}"
+        else -> if (partial) "к ${basePartialDay(base, review)}" else "против ${RuDates.genitive(base.lastMonth)}"
     }
 }
 
 private fun basePartialDay(base: AnalyticsPeriod, review: PeriodReview): String {
     val through = baseThrough(base, review.clip)
-    return if (base is AnalyticsPeriod.Year) "${RuMonths.day(through)} ${through.year}" else RuMonths.day(through)
+    return if (base is AnalyticsPeriod.Year) "${RuDates.dayMonth(through)} ${through.year}" else RuDates.dayMonth(through)
 }
 
 private fun savingsRateSlide(review: PeriodReview): ReviewSlide.SavingsRate {
@@ -140,7 +140,7 @@ private fun savingsRateSlide(review: PeriodReview): ReviewSlide.SavingsRate {
         text = rate?.let(::savingsRateText) ?: NO_INCOME_RATE_TEXT,
         average = review.averageSavingsRate
             ?.takeIf { review.averageMonths >= 2 && (review.clip.period is AnalyticsPeriod.Month || review.clip.isPartial) }
-            ?.let { "в среднем ${savingsRateText(it)} за ${review.averageMonths} мес." },
+            ?.let { "в среднем ≈\u00A0${savingsRateText(it)} за ${review.averageMonths} мес." },
         base = base,
         best = review.records.bestSavingsOfMonths,
     )
@@ -158,7 +158,7 @@ private fun categoriesSlide(review: PeriodReview): ReviewSlide.Categories? {
 /** The small word next to a grown category: «новая», «подорожала с ноября». */
 internal fun deltaHintText(hint: DeltaHint?): String? = when (hint) {
     DeltaHint.NewCategory -> "новая"
-    is DeltaHint.PriceIncrease -> "подорожала с ${RuMonths.genitive(hint.since.yearMonth)}"
+    is DeltaHint.PriceIncrease -> "подорожала с ${RuDates.genitive(hint.since.yearMonth)}"
     null -> null
 }
 
@@ -168,9 +168,9 @@ private fun recordsSlide(review: PeriodReview, today: LocalDate): ReviewSlide.Re
         records.maxMonth?.let {
             add(RecordRow("calendar_month", "Самый дорогой месяц", it.values.expense.text(), monthNote(it.month, it.isPartial)))
         }
-        records.minMonth?.let { add(RecordRow("trending_down", "Самый экономный месяц", it.values.expense.text(), RuMonths.nominative(it.month))) }
+        records.minMonth?.let { add(RecordRow("trending_down", "Самый экономный месяц", it.values.expense.text(), RuDates.monthName(it.month, it.month.year))) }
         records.bestSavingsMonth?.let { month ->
-            month.values.savingsRate?.let { add(RecordRow("savings", "Лучшая норма сбережений", savingsRateText(it), RuMonths.nominative(month.month))) }
+            month.values.savingsRate?.let { add(RecordRow("savings", "Лучшая норма сбережений", savingsRateText(it), RuDates.monthName(month.month, month.month.year))) }
         }
         records.maxDay?.let {
             add(RecordRow("local_fire_department", "Самый дорогой день", it.amount.text(), dayText(it.date, today), it.date))
@@ -181,4 +181,4 @@ private fun recordsSlide(review: PeriodReview, today: LocalDate): ReviewSlide.Re
 }
 
 private fun monthNote(month: YearMonth, partial: Boolean): String =
-    if (partial) "${RuMonths.nominative(month)} · пока" else RuMonths.nominative(month)
+    if (partial) "${RuDates.monthName(month, month.year)} · пока" else RuDates.monthName(month, month.year)

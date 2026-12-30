@@ -1,7 +1,6 @@
 package app.moneta.core.designsystem.format
 
 import app.moneta.core.model.money.FixedDecimal
-import app.moneta.core.model.money.Money
 import kotlinx.datetime.DatePeriod
 import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.LocalDate
@@ -15,7 +14,11 @@ private val monthsGenitive = listOf(
     "июля", "августа", "сентября", "октября", "ноября", "декабря",
 )
 private val monthsShort = listOf("янв", "фев", "мар", "апр", "мая", "июн", "июл", "авг", "сен", "окт", "ноя", "дек")
-private val weekdaysShort = mapOf(
+private val monthsShortAlone = listOf("янв", "фев", "мар", "апр", "май", "июн", "июл", "авг", "сен", "окт", "ноя", "дек")
+private val monthsDative = listOf(
+    "январю", "февралю", "марту", "апрелю", "маю", "июню", "июлю", "августу", "сентябрю", "октябрю", "ноябрю", "декабрю",
+)
+private val weekdaysShortNames = mapOf(
     DayOfWeek.MONDAY to "пн",
     DayOfWeek.TUESDAY to "вт",
     DayOfWeek.WEDNESDAY to "ср",
@@ -41,7 +44,7 @@ private val weekdays = mapOf(
     DayOfWeek.SUNDAY to "воскресенье",
 )
 
-/** Russian date texts of the feed and the entry screen. */
+/** Russian month and date wording of every screen. */
 object RuDates {
 
     /** `Сегодня, 30 ноября`, `Вчера, 29 ноября`, `28 ноября, пятница`, `28 ноября 2025, пятница` (other year). */
@@ -85,10 +88,55 @@ object RuDates {
     fun dayMonth(date: LocalDate): String = "${date.day} ${monthsGenitive[date.month.ordinal]}"
 
     /** `ср`. */
-    fun weekdayShort(day: DayOfWeek): String = weekdaysShort.getValue(day)
+    fun weekdayShort(day: DayOfWeek): String = weekdaysShortNames.getValue(day)
+
+    /** `пн`…`вс`. */
+    val weekdaysShort: List<String> = DayOfWeek.entries.map { weekdaysShortNames.getValue(it) }
+
+    /** `понедельник`. */
+    fun weekdayName(day: DayOfWeek): String = weekdays.getValue(day)
+
+    /** `ноябрь`. */
+    fun nominative(month: YearMonth): String = monthsNominative[month.month.ordinal].lowercase()
+
+    /** `ноября`. */
+    fun genitive(month: YearMonth): String = monthsGenitive[month.month.ordinal]
+
+    /** `ноябрю`. */
+    fun dative(month: YearMonth): String = monthsDative[month.month.ordinal]
+
+    /** `ноябре`. */
+    fun prepositional(month: YearMonth): String = monthsPrepositional[month.month.ordinal]
+
+    /** `май`, `дек` — a month without a day. */
+    fun monthShort(month: YearMonth): String = monthsShortAlone[month.month.ordinal]
+
+    /** `Ноябрь 2026`. */
+    fun title(month: YearMonth): String = "${monthsNominative[month.month.ordinal]} ${month.year}"
+
+    /** `Декабрь`, `дек 2025` (other year). */
+    fun monthCompact(month: YearMonth, currentYear: Int): String =
+        if (month.year == currentYear) monthsNominative[month.month.ordinal] else "${monthShort(month)} ${month.year}"
+
+    /** `май – октябрь`, `дек 2025 – ноя 2026` across years. */
+    fun range(from: YearMonth, to: YearMonth): String = if (from.year == to.year) {
+        "${nominative(from)} – ${nominative(to)}"
+    } else {
+        "${monthShort(from)} ${from.year} – ${monthShort(to)} ${to.year}"
+    }
+
+    /** `30 ноября`, `30 ноября 2025` (other year). */
+    fun dayMonthLong(date: LocalDate, today: LocalDate): String =
+        if (date.year == today.year) dayMonth(date) else dayMonthYear(date)
+
+    /** `30 ноября 2025`. */
+    fun dayMonthYear(date: LocalDate): String = "${dayMonth(date)} ${date.year}"
+
+    /** `18 ноября, среда`, `18 ноября 2025, вторник` (other year). */
+    fun dayFull(date: LocalDate, today: LocalDate): String = "${dayMonthLong(date, today)}, ${weekdayName(date.dayOfWeek)}"
 
     /** `10 декабря, чт`. */
-    fun dayWithWeekday(date: LocalDate): String = "${dayMonth(date)}, ${weekdaysShort.getValue(date.dayOfWeek)}"
+    fun dayWithWeekday(date: LocalDate): String = "${dayMonth(date)}, ${weekdaysShortNames.getValue(date.dayOfWeek)}"
 
     /** `5 дек`; with [today] given also `5 дек 2027` for another year. */
     fun dayMonthShort(date: LocalDate, today: LocalDate? = null): String =
@@ -119,6 +167,9 @@ fun ruPlural(n: Int, one: String, few: String, many: String): String {
     }
 }
 
+/** «2 операции». */
+fun ruCount(n: Int, one: String, few: String, many: String): String = "$n ${ruPlural(n, one, few, many)}"
+
 /** Exchange rate with [decimals] places, comma as separator, thousands by six-per-em space (U+2006 + U+2060): `387,50`. */
 fun formatRate(rate: FixedDecimal, decimals: Int = 2): String {
     require(decimals in 0..FixedDecimal.SCALE) { "decimals out of range: $decimals" }
@@ -136,7 +187,3 @@ private fun pow10(power: Int): Long {
     repeat(power) { result *= 10 }
     return result
 }
-
-/** «2 операции без категории · 3 500 ֏»: the line that leads to the spending to categorize (budget and feed, 8.6). */
-fun uncategorizedTitle(count: Int, total: Money): String =
-    "$count ${ruPlural(count, "операция", "операции", "операций")} без категории · ${formatAmount(total, AmountSign.None)}"

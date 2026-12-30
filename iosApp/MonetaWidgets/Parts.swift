@@ -1,25 +1,13 @@
 import SwiftUI
 import WidgetKit
 
-extension Color {
-    static let main = Color(light: 0x1E6A5A, dark: 0x6FCFB7)
-    static let onMain = Color(light: 0xFFFFFF, dark: 0x00201A)
-    static let overspent = Color(light: 0xD70015, dark: 0xFF6961)
-
-    /// 0xRRGGBB; what stands above it is left out.
-    init(light: UInt32, dark: UInt32) {
-        self.init(UIColor { traits in
-            let rgb = traits.userInterfaceStyle == .dark ? dark : light
-            return UIColor(red: CGFloat(rgb >> 16 & 0xFF) / 255, green: CGFloat(rgb >> 8 & 0xFF) / 255, blue: CGFloat(rgb & 0xFF) / 255, alpha: 1)
-        })
-    }
-}
-
 /// A sum on one line: it shrinks and is never cut. Overspent money has a sign too, one colour is left of the home screen in one tint.
 struct Amount: View {
     let text: String
     var alarm = false
     var size: CGFloat = 27
+    /// On a coloured background, instead of the colours of the white one.
+    var ink: Color?
 
     var body: some View {
         HStack(spacing: 5) {
@@ -27,7 +15,7 @@ struct Amount: View {
             if alarm { Image(mt: "error", size: size > 20 ? size * 0.9 : size * 1.1) }
             Text(text).font(.system(size: size, weight: .semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.4)
         }
-            .foregroundStyle(alarm ? Color.overspent : .primary)
+            .foregroundStyle(ink ?? (alarm ? Color.overspent : .primary))
             .widgetAccentable()
             .privacySensitive()
     }
@@ -39,12 +27,13 @@ struct Caption: View {
     var symbol: String?
     var tint: Color = .secondary
     var alarm = false
+    var ink: Color?
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             // The icon has no baseline of its own: a fifth of it goes under the line, as a letter with a tail.
             if let symbol { Image(mt: symbol, size: 20).foregroundStyle(tint).alignmentGuide(.firstTextBaseline) { $0.height * 0.8 } }
-            Name(text: text).foregroundStyle(alarm ? Color.overspent : .secondary)
+            Name(text: text).foregroundStyle(ink ?? (alarm ? Color.overspent : .secondary))
         }
         .font(.system(size: 15, weight: .semibold))
     }
@@ -127,5 +116,5 @@ struct Note: View {
 }
 
 extension View {
-    func widgetBackground() -> some View { containerBackground(Color(light: 0xFFFFFF, dark: 0x1C1C1E), for: .widget) }
+    func widgetBackground(_ color: Color = Color(light: 0xFFFFFF, dark: 0x1C1C1E)) -> some View { containerBackground(color, for: .widget) }
 }

@@ -53,10 +53,7 @@ struct RuleView: View {
             Button("Закрыть", icon: "close") { if model.bar?.edited ?? false { model.leaving = true } else { dismiss() } }
                 .tint(.primary)
                 .disabled(model.bar?.saving ?? false)
-                .confirmationDialog("Правило не сохранено", isPresented: $model.leaving, titleVisibility: .visible) {
-                    Button("Не сохранять", role: .destructive) { dismiss() }
-                    Button("Продолжить", role: .cancel) {}
-                }
+                .asksToLeave(isPresented: $model.leaving) { dismiss() }
         }
         ToolbarItem(placement: .confirmationAction) {
             Button("Сохранить", icon: "check", role: .confirm, action: host.screen.save)

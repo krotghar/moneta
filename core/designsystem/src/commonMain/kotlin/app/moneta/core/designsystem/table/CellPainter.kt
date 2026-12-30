@@ -26,14 +26,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.moneta.core.designsystem.resources.Res
 import app.moneta.core.designsystem.resources.material_symbols_rounded
-import app.moneta.core.designsystem.theme.CategoryColor
+import app.moneta.core.designsystem.theme.CATEGORY_CIRCLE_ALPHA
 import app.moneta.core.designsystem.theme.DRAM_SIGN
 import app.moneta.core.designsystem.theme.LocalFontFamilies
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.theme.currencyGlyphText
-import org.jetbrains.compose.resources.Font
 import kotlin.math.max
 import kotlin.math.roundToInt
+import org.jetbrains.compose.resources.Font
 
 private const val LAYOUT_LIMIT = 2_000
 private const val UNBOUNDED = 100_000
@@ -196,8 +196,11 @@ class MtCellScope internal constructor(
         painter.icon(draw, name, Offset(take(px), (draw.size.height - px) / 2), px, color)
     }
 
-    /** The category circle of [color] with its icon; [dashed] — planned: an outline and an icon of [color], no fill. */
-    fun avatar(icon: String, color: Color, dashed: Boolean = false) {
+    /**
+     * The category circle of [color] with its icon; [dashed] — planned: an outline and an icon of [color], no fill.
+     * [circle] — the fill of a sign that is not of a category, the icon then being of [color] over it.
+     */
+    fun avatar(icon: String, color: Color, dashed: Boolean = false, circle: Color = color.copy(alpha = CATEGORY_CIRCLE_ALPHA)) {
         val draw = draw ?: return
         val size = 22.dp.toPx()
         if (room < size) return
@@ -208,10 +211,10 @@ class MtCellScope internal constructor(
             val dashes = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 2.dp.toPx()))
             draw.drawCircle(color, (size - stroke) / 2, center, style = Stroke(stroke, pathEffect = dashes))
         } else {
-            draw.drawCircle(color, size / 2, center)
+            draw.drawCircle(circle, size / 2, center)
         }
         val glyph = 14.dp.toPx()
-        painter.icon(draw, icon, Offset(center.x - glyph / 2, center.y - glyph / 2), glyph, if (dashed) color else content)
+        painter.icon(draw, icon, Offset(center.x - glyph / 2, center.y - glyph / 2), glyph, color)
     }
 
     /**
@@ -270,7 +273,7 @@ internal fun rememberCellPainter(width: Int): CellPainter {
     val measurer = rememberTextMeasurer(0)
     val density = LocalDensity.current
     val colors = MonetaTheme.colors
-    val highlight = MonetaTheme.extendedColors.category(CategoryColor.entries[2])
+    val highlight = MonetaTheme.extendedColors.searchHighlight
     val text = cellTextStyle()
     val small = MonetaTheme.typography.bodySmall
     val armenian = LocalFontFamilies.current.armenian

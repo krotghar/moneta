@@ -11,6 +11,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.moneta.core.designsystem.icon.MtIcon
+import app.moneta.core.designsystem.theme.CATEGORY_CIRCLE_ALPHA
 
 /** The part of the circle its icon takes, as in `CategoryAvatar`. */
 private const val ICON_PART = 0.6f
@@ -18,7 +19,7 @@ private const val ICON_PART = 0.6f
 /** The round sign of a category, a transfer or a debt; [icon] — a name of Material Symbols. */
 @Composable
 fun IosAvatar(icon: String, color: Color, size: Dp = 32.dp, modifier: Modifier = Modifier) {
-    Box(modifier.size(size).background(color.copy(alpha = IosColors.CIRCLE_ALPHA), CircleShape), contentAlignment = Alignment.Center) {
+    Box(modifier.size(size).background(color.copy(alpha = CATEGORY_CIRCLE_ALPHA), CircleShape), contentAlignment = Alignment.Center) {
         MtIcon(icon, size = size * ICON_PART, tint = color)
     }
 }

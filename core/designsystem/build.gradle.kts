@@ -29,6 +29,11 @@ kotlin {
     }
 }
 
+// SwiftColorsTest reads them.
+tasks.matching { it.name == "desktopTest" }.configureEach {
+    (this as Test).inputs.files("../../iosApp/Shared/MonetaColors.swift", "../../iosApp/iosApp/Assets.xcassets/AccentColor.colorset/Contents.json")
+}
+
 compose.resources {
     packageOfResClass = "app.moneta.core.designsystem.resources"
 }

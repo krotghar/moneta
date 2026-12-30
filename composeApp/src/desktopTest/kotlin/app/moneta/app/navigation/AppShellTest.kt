@@ -652,7 +652,7 @@ class AppShellTest {
         show(WIDE)
         click("Наличные")
         await("the filter") { has(NO_MATCHES) }
-        click("Регулярные операции")
+        click("Регулярные платежи")
         await("the rules") { !has(NO_MATCHES) }
         val expected = cash to true
 
@@ -748,7 +748,7 @@ class AppShellTest {
         show(WIDE)
         openForm()
         press(Key.Seven, '7')
-        click("Регулярные операции")
+        click("Регулярные платежи")
         await("the rules") { !has("Изменить операцию") }
         val expected = listOf(true, false, true)
 
@@ -1232,12 +1232,12 @@ class AppShellTest {
             }
             PhoneForm.Category -> {
                 click("Ещё", last = true)
-                click("Категории и группы")
+                click("Категории и метки")
                 click("Продукты", part = true)
             }
             PhoneForm.NewCategory -> {
                 click("Ещё", last = true)
-                click("Категории и группы")
+                click("Категории и метки")
                 click("Добавить")
                 click("Категория", last = true)
             }

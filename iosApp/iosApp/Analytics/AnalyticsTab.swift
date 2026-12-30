@@ -26,26 +26,18 @@ private struct ReportView: View {
         _host = StateObject(wrappedValue: ReportHost(shell: shell, report: report))
     }
 
-    var body: some View {
-        ComposeScreen(host.title ?? title, host.screen)
-            .navigationBarTitleDisplayMode(.large)
+    @ViewBuilder var body: some View {
+        let screen = ComposeScreen(host.title ?? title, host.screen)
             .toolbar { UndoItem(shell: shell) }
-            .plus { nil }
             .sheet(item: $host.period) { PeriodSheet(request: $0.request) }
+        if report.kind == .summary { screen.tabTitle() } else { screen.stepTitle() }
     }
 
     /// The large title does not appear over a name that comes after an empty one.
     private var title: String {
-        let known = textSize.isAccessibilitySize || !fits(report.kind.title) ? report.kind.shortTitle : report.kind.title
+        let known = textSize.isAccessibilitySize ? report.kind.shortTitle : report.kind.title
         return known.isEmpty ? "\u{00A0}" : known
     }
-}
-
-/// The system cuts a large title that is wider than the screen.
-private func fits(_ title: String) -> Bool {
-    let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
-    let font = UIFont.systemFont(ofSize: UIFont.preferredFont(forTextStyle: .largeTitle).pointSize, weight: .bold)
-    return title.size(withAttributes: [.font: font]).width < (scene?.screen.bounds.width ?? 0) - 32
 }
 
 /// Keeps a report as long as its view lives, with the name it gets from the data.

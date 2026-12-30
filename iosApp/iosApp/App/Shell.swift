@@ -10,8 +10,8 @@ final class Shell {
     }
     /// The stacks of the tabs, without their roots.
     var paths: [Section: NavigationPath] = [:]
-    var plus: [Section: PlusAction] = [:]
-    private(set) var strip: BudgetStrip?
+    /// The card of an account on the screen: the strip writes an operation of it.
+    @ObservationIgnored var card: (id: String, takesTransfers: () -> Bool)?
     /// The dot on the tab of the budget.
     private(set) var light: BudgetLight?
     /// Payments that wait for «Провести».
@@ -38,7 +38,6 @@ final class Shell {
         self.moneta = moneta
         operations = OperationsIos(moneta: moneta)
         reminders = Reminders(moneta: moneta)
-        moneta.observeBudget { [weak self] in self?.strip = $0 }
         moneta.observeLight { [weak self] in self?.light = $0 }
         moneta.observeAwaiting { [weak self] in self?.awaiting = $0.intValue }
         moneta.observeUndo { [weak self] in self?.undo = $0 } onRefused: { [weak self] in self?.message = $0 }
@@ -101,6 +100,12 @@ final class Shell {
     // MARK: The entry, over any section
 
     func newOperation() { newOperation(.expense) }
+
+    /// «+» of the strip: over the card of an account the form opens with it.
+    func newOperationHere() {
+        guard let card else { return newOperation() }
+        if card.takesTransfers() { newOperation(.transfer, to: card.id) } else { newOperation(.expense, account: card.id) }
+    }
 
     /// The ids are UUID strings.
     func newOperation(_ kind: OperationsIosEntryKind, account: String? = nil, to: String? = nil, category: String? = nil, goal: String? = nil) {
@@ -177,7 +182,7 @@ final class Shell {
     }
 
     /// The menu of the held «+».
-    var quickItems: [PlusAction.Item] {
+    var quickItems: [QuickItem] {
         [
             .init(title: "Расход", symbol: "remove") { self.newOperation(.expense) },
             .init(title: "Доход", symbol: "add") { self.newOperation(.income) },

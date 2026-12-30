@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import app.moneta.core.budget.BreakdownLine
 import app.moneta.core.budget.BudgetService
 import app.moneta.core.designsystem.format.RuDates
+import app.moneta.core.designsystem.text.Words
 import app.moneta.core.model.account.Account
 import app.moneta.core.model.common.TodaySource
 import app.moneta.core.model.money.Money
@@ -49,7 +50,7 @@ internal data class UncategorizedUiState(
 }
 
 internal object UncategorizedMapper {
-    private const val TITLE = "Без категории"
+    private const val TITLE = Words.NO_CATEGORY
 
     fun state(
         lines: List<BreakdownLine.OperationLine>,

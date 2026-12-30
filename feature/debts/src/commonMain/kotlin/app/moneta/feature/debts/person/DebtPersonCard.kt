@@ -171,8 +171,8 @@ private fun Saldo(person: DebtPersonUi) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Actions(person: DebtPersonUi, onDebt: (String) -> Unit) {
-    val owedToUser = person.balances.any { it.title == DebtPersonMapper.OWED_TITLE }
-    val userOwes = person.balances.any { it.title == DebtPersonMapper.OWE_TITLE }
+    val owedToUser = person.balances.any { it.owedToMe }
+    val userOwes = person.balances.any { !it.owedToMe }
     FlowRow(
         Modifier.fillMaxWidth().padding(horizontal = Spacing.space4, vertical = Spacing.space3),
         horizontalArrangement = Arrangement.spacedBy(Spacing.space2),

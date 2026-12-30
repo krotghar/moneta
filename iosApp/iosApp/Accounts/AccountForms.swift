@@ -16,9 +16,9 @@ struct AccountFormSheet: View {
                 Button("Пересчитать", action: screen.saveRecounting)
                 Button("Отмена", role: .cancel) {}
             }
-            .confirmationDialog("Изменения не записаны", isPresented: $model.asksHide, titleVisibility: .visible) {
+            .alert(LeaveQuestion.title, isPresented: $model.asksHide) {
                 Button("Скрыть счёт", role: .destructive, action: screen.hide)
-                Button("Продолжить", role: .cancel) {}
+                Button(LeaveQuestion.stay, role: .cancel) {}
             }
             .deletesAccount($model.deletion, loses: model.bar?.edited ?? false, delete: screen.delete, hide: screen.hide)
     }
@@ -82,14 +82,13 @@ struct GoalSheet: View {
     var body: some View {
         let model = kept.value
         EditSheet(model: model, screen: model.host.screen, save: model.host.screen.save)
-            .confirmationDialog(
-                "Изменения не записаны",
+            .alert(
+                LeaveQuestion.title,
                 isPresented: Binding { model.closing != nil } set: { if !$0 { model.closing = nil } },
-                titleVisibility: .visible,
                 presenting: model.closing
             ) { closed in
                 Button(closed ? "Закрыть цель" : "Открыть снова", role: .destructive) { model.host.screen.setClosed(closed: closed) }
-                Button("Продолжить", role: .cancel) {}
+                Button(LeaveQuestion.stay, role: .cancel) {}
             }
     }
 }

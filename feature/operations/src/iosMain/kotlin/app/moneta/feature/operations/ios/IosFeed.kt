@@ -2,12 +2,13 @@ package app.moneta.feature.operations.ios
 
 import app.moneta.core.designsystem.component.AmountKind
 import app.moneta.core.designsystem.format.AmountSign
-import app.moneta.core.designsystem.format.RuDates
 import app.moneta.core.designsystem.format.formatAmount
 import app.moneta.core.designsystem.ios.LinkedItem
 import app.moneta.core.designsystem.ios.RowPlace
 import app.moneta.core.designsystem.ios.sign
 import app.moneta.core.designsystem.mapping.PlannedRowUi
+import app.moneta.core.designsystem.text.Words
+import app.moneta.core.designsystem.text.countLabel
 import app.moneta.core.model.money.Money
 import app.moneta.feature.operations.feed.FeedItem
 import app.moneta.feature.operations.feed.FeedChips
@@ -17,9 +18,6 @@ import app.moneta.feature.operations.feed.FeedRow
 import app.moneta.feature.operations.feed.FeedUiState
 import app.moneta.feature.operations.feed.PlannedOperation
 import app.moneta.feature.operations.uncategorized.UncategorizedUiState
-import kotlinx.datetime.DatePeriod
-import kotlinx.datetime.LocalDate
-import kotlinx.datetime.minus
 
 /** A row of the feed on the iPhone, in the order it is drawn. The heights are estimates at the usual text size. */
 internal sealed interface IosFeedItem : LinkedItem {
@@ -83,7 +81,6 @@ internal sealed interface IosFeedItem : LinkedItem {
 internal fun iosFeed(
     content: FeedUiState.Content,
     uncategorized: UncategorizedUiState,
-    today: LocalDate,
     search: String?,
 ): List<IosFeedItem> = buildList {
     val narrowed = content.filter.isActive
@@ -101,14 +98,14 @@ internal fun iosFeed(
     val empty = if (narrowed) items.none { it is FeedItem.Operation } else content.isEmpty
     val found = content.found
     if (found != null && !empty) {
-        add(IosFeedItem.Found(listOfNotNull(found.title.replace("Найдено ", "Найдено:\u00A0"), found.amounts).joinToString(" · ")))
+        add(IosFeedItem.Found(listOfNotNull(found.title, found.amounts).joinToString(" · ")))
     }
     if (plannedShown) {
         (items.getOrNull(anchor) as? FeedItem.Anchor)?.let { add(IosFeedItem.Above(it.title)) }
         addPlanned(items.subList(anchor + 1, items.size))
     }
     if (!narrowed) addAwaited(items)
-    addDays(items, today)
+    addDays(items)
     if (empty) add(IosFeedItem.Empty(content.emptyTitle, content.filter.query.isNotBlank()))
 }
 
@@ -139,11 +136,11 @@ private fun MutableList<IosFeedItem>.addAwaited(items: List<FeedItem>) {
     val awaited = items.filterIsInstance<FeedItem.Recurring>().filter { it.row.actionable }
     if (awaited.isEmpty()) return
     val spending = items.filterIsInstance<FeedItem.Awaiting>().firstOrNull()?.total
-    add(IosFeedItem.Header("awaiting", "Ждут «Провести»:\u00A0${awaited.size}", spending))
+    add(IosFeedItem.Header("awaiting", countLabel(Words.AWAITING, awaited.size), spending))
     awaited.forEachIndexed { index, item -> add(IosFeedItem.Occurrence(item.row, RowPlace.of(index, awaited.size), due = true)) }
 }
 
-private fun MutableList<IosFeedItem>.addDays(items: List<FeedItem>, today: LocalDate) {
+private fun MutableList<IosFeedItem>.addDays(items: List<FeedItem>) {
     var index = 0
     while (index < items.size) {
         val header = items[index++] as? FeedItem.Header ?: continue
@@ -151,17 +148,9 @@ private fun MutableList<IosFeedItem>.addDays(items: List<FeedItem>, today: Local
         while (index < items.size && items[index] is FeedItem.Operation) index++
         val rows = index - start
         if (rows == 0) continue
-        add(IosFeedItem.Header(header.key, dayTitle(header.date, today), header.total))
+        add(IosFeedItem.Header(header.key, header.title, header.total))
         for (row in 0 until rows) add(IosFeedItem.Operation((items[start + row] as FeedItem.Operation).row, RowPlace.of(row, rows)))
     }
-}
-
-/** «Сегодня», «Вчера», «22 декабря, вт», with a year unless it is this one. */
-internal fun dayTitle(date: LocalDate, today: LocalDate): String = when {
-    date == today -> "Сегодня"
-    date == today.minus(DatePeriod(days = 1)) -> "Вчера"
-    date.year == today.year -> RuDates.dayWithWeekday(date)
-    else -> "${RuDates.dayMonth(date)} ${date.year}, ${RuDates.weekdayShort(date.dayOfWeek)}"
 }
 
 internal fun amountText(money: Money, kind: AmountKind): String = formatAmount(money, kind.sign)

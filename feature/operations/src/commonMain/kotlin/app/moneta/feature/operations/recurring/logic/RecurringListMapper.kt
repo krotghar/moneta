@@ -3,6 +3,7 @@ package app.moneta.feature.operations.recurring.logic
 import app.moneta.core.designsystem.component.AmountKind
 import app.moneta.core.designsystem.component.OperationAvatar
 import app.moneta.core.designsystem.format.RecurrenceText
+import app.moneta.core.designsystem.icon.MtIcons
 import app.moneta.core.designsystem.mapping.categoryVisualOf
 import app.moneta.core.designsystem.mapping.recurringTitle
 import app.moneta.core.designsystem.theme.CategoryColor
@@ -152,13 +153,13 @@ internal object RecurringListMapper {
 
     private fun avatar(details: OperationDetails, refs: RecurringRefs): OperationAvatar = when (details) {
         is OperationDetails.Transfer -> OperationAvatar.Transfer
-        is OperationDetails.Debt -> OperationAvatar.Category("handshake", CategoryColor.Graphite)
+        is OperationDetails.Debt -> OperationAvatar.Category(MtIcons.DEBT, CategoryColor.Graphite)
         is OperationDetails.Expense -> categoryAvatar(details.categoryId, refs)
         is OperationDetails.Income -> categoryAvatar(details.categoryId, refs)
     }
 
     private fun categoryAvatar(categoryId: CategoryId?, refs: RecurringRefs): OperationAvatar {
-        val category = categoryId?.let(refs.categories::get) ?: return OperationAvatar.Category("help", CategoryColor.Graphite)
+        val category = categoryId?.let(refs.categories::get) ?: return OperationAvatar.Category(MtIcons.UNCATEGORIZED, CategoryColor.Graphite)
         return categoryVisualOf(category, refs.categories).let { OperationAvatar.Category(it.icon, it.color) }
     }
 }

@@ -4,6 +4,7 @@ import app.moneta.core.analytics.report.RecurringPattern
 import app.moneta.core.analytics.report.recurring
 import app.moneta.core.designsystem.format.AmountSign
 import app.moneta.core.designsystem.format.formatAmount
+import app.moneta.core.designsystem.format.nearAmount
 import app.moneta.core.model.money.Money
 import app.moneta.feature.analytics.state.AnalyticsRefs
 import app.moneta.feature.analytics.ui.RecurringGroup
@@ -38,8 +39,8 @@ internal fun recurringPage(koin: Koin, navigator: IosAnalyticsNavigator) = Repor
         val loose = report.patterns.filterNot { it.isRegular }
         +ReportItem.Hero(
             "Повторяющиеся платежи, в год",
-            yearly(report.patterns).near(),
-            if (loose.isEmpty()) emptyList() else listOf("из них не заведены ${yearly(loose).near()}"),
+            nearAmount(yearly(report.patterns)),
+            if (loose.isEmpty()) emptyList() else listOf("из них не заведены ${nearAmount(yearly(loose))}"),
         )
     }
     groups.forEach { (group, title) ->
@@ -70,7 +71,7 @@ private fun patternRow(pattern: RecurringPattern, refs: AnalyticsRefs, navigator
         key = "pattern-${pattern.id}",
         title = patternTitle(pattern, refs),
         subtitle = payment(pattern),
-        amount = pattern.annualCost?.near() ?: "—",
+        amount = pattern.annualCost?.let { nearAmount(it) } ?: "—",
         second = "в год",
         sign = refs.sign(pattern.categoryId),
         chevron = true,
@@ -80,7 +81,7 @@ private fun patternRow(pattern: RecurringPattern, refs: AnalyticsRefs, navigator
         change != null -> row.copy(amount = formatAmount(change.current, AmountSign.None), second = "было ${formatAmount(change.previous, AmountSign.None)}")
         pattern.isRegular -> row
         else -> row.copy(
-            subtitle = "${payment(pattern)}\n${pattern.annualCost?.let { "${it.near()} в год" }.orEmpty()}".trim(),
+            subtitle = "${payment(pattern)}\n${pattern.annualCost?.let { "${nearAmount(it)} в год" }.orEmpty()}".trim(),
             amount = null, second = null, chevron = false, button = ButtonUi("Завести") { navigator.makeRegular(pattern) },
         )
     }
@@ -102,7 +103,7 @@ internal fun patternPage(koin: Koin, id: String, navigator: IosAnalyticsNavigato
         "${refs.categoryPathName(pattern.categoryId)} · ${recurrenceDetailText(pattern)}",
         now,
         listOfNotNull(
-            pattern.annualCost?.let { "${it.near()} в год" },
+            pattern.annualCost?.let { "${nearAmount(it)} в год" },
             pattern.priceChange?.let { "было ${formatAmount(it.previous, AmountSign.None)}, ${signedPercentText(it.ratio)}" },
         ),
     )

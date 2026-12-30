@@ -31,6 +31,7 @@ import app.moneta.core.designsystem.component.MtExtendedFab
 import app.moneta.core.designsystem.format.currencySymbol
 import app.moneta.core.designsystem.icon.MtIcon
 import app.moneta.core.designsystem.icon.MtIcons
+import app.moneta.core.designsystem.text.SectionName
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.theme.MtShapes
 import app.moneta.core.designsystem.theme.Spacing
@@ -71,7 +72,7 @@ internal fun CurrencyRatesContent(
 ) {
     val colors = MonetaTheme.colors
     Column(modifier.fillMaxSize().background(colors.surface)) {
-        CurrencyTopBar("Курсы валют", onBack)
+        CurrencyTopBar(SectionName.Rates.title, onBack)
         Box(Modifier.weight(1f)) {
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {
                 item { RefreshCard(state.refresh, state.today, onRefresh) }

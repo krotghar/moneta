@@ -73,9 +73,9 @@ class WidgetPace(
     val spoken: String,
 )
 
-/** [free] has no minus when the money is [lacking]; it is `null` while the budget is not started. */
+/** [free] has no minus when the money is [lacking]; it is `null` while the budget is not started. [zero] — nothing is free and nothing is lacking. */
 @Serializable
-class WidgetMonth(val free: String? = null, val lacking: Boolean, val overspent: String? = null, val spoken: String, val left: Map<String, WidgetLeft>)
+class WidgetMonth(val free: String? = null, val lacking: Boolean, val overspent: String? = null, val spoken: String, val left: Map<String, WidgetLeft>, val zero: Boolean = false)
 
 @Serializable
 class WidgetLeft(val amount: String, val short: String, val over: Boolean, val level: Float, val spoken: String)
@@ -137,6 +137,7 @@ private fun monthOf(snapshot: BudgetSnapshot, shown: List<Category>): WidgetMont
     return WidgetMonth(
         free = freeText,
         lacking = lacking,
+        zero = free.amountMinor == 0L,
         overspent = overText,
         spoken = listOfNotNull(
             "${if (lacking) "Не хватает" else "Свободно"} ${spokenAmount(freeText)}",

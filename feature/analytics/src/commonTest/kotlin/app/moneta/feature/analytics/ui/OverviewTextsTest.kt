@@ -77,6 +77,30 @@ class OverviewTextsTest {
     }
 
     @Test
+    fun `WHEN the base options are short for a month EXPECT the average in two words`() {
+        // Prepare
+        val expected = listOf("Месяц назад", "В среднем", "Год назад")
+
+        // Do
+        val actual = comparisonBaseOptions(AnalyticsPeriod.Month(YearMonth(2026, 11)), short = true)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the base options are short for a year EXPECT both long names cut`() {
+        // Prepare
+        val expected = listOf("Прошлый", "В среднем", "Год назад")
+
+        // Do
+        val actual = comparisonBaseOptions(AnalyticsPeriod.Year(2026), short = true)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN pace spent more than the previous month EXPECT days and the difference to the same day`() {
         // Prepare
         val expected = "за 18 дней · на 26${T}500${NB}֏ больше, чем к 18 октября"

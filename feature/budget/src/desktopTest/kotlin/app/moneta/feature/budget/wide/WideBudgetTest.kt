@@ -39,6 +39,7 @@ import app.moneta.core.designsystem.component.MtShortcut
 import app.moneta.core.designsystem.component.MtShortcutRoot
 import app.moneta.core.designsystem.component.MtShortcuts
 import app.moneta.core.designsystem.component.WindowLayout
+import app.moneta.core.designsystem.text.overspentTitle
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.undo.UndoHistory
 import androidx.compose.ui.input.pointer.PointerButton
@@ -1168,7 +1169,7 @@ class WideBudgetTest {
         allocate(december, food, -700)
         allocate(december, rent, -300)
         show()
-        clickText("2 конверта")
+        clickText(overspentTitle(2, Money(1_000, AMD)))
         val expected = mapOf(food to 0L, rent to 0L) to mapOf(food to -700L, rent to -300L)
 
         // Do

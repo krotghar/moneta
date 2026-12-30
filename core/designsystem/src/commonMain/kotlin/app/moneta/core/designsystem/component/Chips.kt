@@ -192,7 +192,7 @@ fun ChipRow(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     ) { content() }
 }
 
-/** Round category avatar: pastel `cat-N` background, `on-surface` icon. */
+/** Round category avatar: the `cat-N` sign in a pale circle of the same colour. */
 @Composable
 fun CategoryAvatar(
     icon: String,
@@ -202,10 +202,10 @@ fun CategoryAvatar(
     iconSize: Dp = 24.dp,
 ) {
     Box(
-        modifier.size(size).clip(MtShapes.full).background(MonetaTheme.extendedColors.category(color)),
+        modifier.size(size).clip(MtShapes.full).background(MonetaTheme.extendedColors.categoryCircle(color)),
         contentAlignment = Alignment.Center,
     ) {
-        MtIcon(icon, size = iconSize, tint = MonetaTheme.colors.onSurface)
+        MtIcon(icon, size = iconSize, tint = MonetaTheme.extendedColors.category(color))
     }
 }
 

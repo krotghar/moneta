@@ -7,8 +7,10 @@ import app.moneta.core.designsystem.format.AmountSign
 import app.moneta.core.designsystem.format.RuDates
 import app.moneta.core.designsystem.format.formatAmount
 import app.moneta.core.designsystem.format.formatRate
+import app.moneta.core.designsystem.icon.MtIcons
 import app.moneta.core.designsystem.mapping.categoryPath
 import app.moneta.core.designsystem.mapping.categoryVisualOf
+import app.moneta.core.designsystem.text.Words
 import app.moneta.core.designsystem.theme.CategoryColor
 import app.moneta.core.model.account.Account
 import app.moneta.core.model.account.AccountId
@@ -30,7 +32,7 @@ import app.moneta.imports.statement.reconcile.Reconciliation
 import kotlinx.datetime.LocalDate
 import kotlin.math.abs
 
-private const val NO_CATEGORY = "Без категории"
+private const val NO_CATEGORY = Words.NO_CATEGORY
 private const val MATCHED_PREVIEW = 5
 
 /** What the mapper needs to name things: accounts, categories, people and the current day. */
@@ -315,7 +317,7 @@ internal object ReconcileUiMapper {
                     signed = if (given) -details.amountMinor else details.amountMinor
                     kind = if (given) AmountKind.Expense else AmountKind.Income
                     title = lookups.payeesById[details.counterpartyId]?.name ?: "Долг"
-                    avatar = OperationAvatar.Category("handshake", CategoryColor.Graphite)
+                    avatar = OperationAvatar.Category(MtIcons.DEBT, CategoryColor.Graphite)
                 }
             }
             return OperationUi(
@@ -335,7 +337,7 @@ internal object ReconcileUiMapper {
 
         private fun categoryAvatar(id: CategoryId?): OperationAvatar {
             val category = id?.let { lookups.categoriesById[it] }
-                ?: return OperationAvatar.Category("help", CategoryColor.Graphite)
+                ?: return OperationAvatar.Category(MtIcons.UNCATEGORIZED, CategoryColor.Graphite)
             return categoryVisualOf(category, lookups.categoriesById).let { OperationAvatar.Category(it.icon, it.color) }
         }
     }

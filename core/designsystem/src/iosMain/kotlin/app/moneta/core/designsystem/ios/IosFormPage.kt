@@ -1,5 +1,7 @@
 package app.moneta.core.designsystem.ios
 
+import app.moneta.core.designsystem.text.Words
+
 /** The state of the native bar of a sheet with a form. */
 data class IosPageBar(
     val title: String,
@@ -20,6 +22,7 @@ class IosPageQuestion(
     /** Under the title. */
     val text: String? = null,
     val cancel: () -> Unit = {},
+    val cancelTitle: String = "Отмена",
     val run: () -> Unit,
 )
 
@@ -47,5 +50,9 @@ abstract class IosFormPage(protected val host: IosPageHost) : IosScreen() {
 
     /** [run] closes the form without ✓: when it is [edited], the page asks first. */
     protected fun leave(edited: Boolean, run: () -> Unit) =
-        if (edited) host.ask(IosPageQuestion("Изменения не записаны", "Не сохранять", destructive = true, run = run)) else run()
+        if (edited) {
+            host.ask(IosPageQuestion(Words.UNSAVED, Words.DISCARD, destructive = false, cancelTitle = Words.STAY, run = run))
+        } else {
+            run()
+        }
 }

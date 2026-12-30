@@ -74,6 +74,7 @@ import app.moneta.core.designsystem.icon.MtIcon
 import app.moneta.core.designsystem.icon.MtIcons
 import app.moneta.core.designsystem.mapping.categoryPath
 import app.moneta.core.designsystem.mapping.categoryVisualOf
+import app.moneta.core.designsystem.text.SectionName
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.theme.MtShapes
 import app.moneta.core.designsystem.theme.Spacing
@@ -124,7 +125,7 @@ private val FAB_STACK_AREA = 152.dp
 internal fun RecurringFormRoute(navigator: Navigator, route: RecurringFormDestination, menuInitiallyExpanded: Boolean = false) {
     if (isWideLayout()) {
         RecurringSection(
-            header = { actions -> MtSectionHeader("Регулярные", onBack = navigator::navigateBack, actions = actions) },
+            header = { actions -> MtSectionHeader(SectionName.Recurring.short, onBack = navigator::navigateBack, actions = actions) },
             start = route,
             onStartClosed = navigator::navigateBack,
         )
