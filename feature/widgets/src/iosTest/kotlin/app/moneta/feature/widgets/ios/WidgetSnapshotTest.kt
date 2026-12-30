@@ -107,6 +107,7 @@ class WidgetSnapshotTest {
         // Check
         assertEquals(listOf(true, false), listOf(cafe, cat).map { actual.getValue(it.value.toString()).over })
         assertEquals(listOf("\u22121200 ֏", "25 ֏"), listOf(cafe, cat).map { actual.getValue(it.value.toString()).amount.plain() })
+        assertEquals(listOf("\u22121,2к", "25"), listOf(cafe, cat).map { actual.getValue(it.value.toString()).short })
         assertEquals(listOf(0f, 0.25f), listOf(cafe, cat).map { actual.getValue(it.value.toString()).level })
     }
 

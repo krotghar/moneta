@@ -4,9 +4,11 @@ import app.moneta.core.budget.BreakdownLine
 import app.moneta.core.budget.BudgetMonth
 import app.moneta.core.budget.BudgetSnapshot
 import app.moneta.core.budget.overspent
+import app.moneta.core.designsystem.chart.compactAmountLabel
 import app.moneta.core.designsystem.component.iconName
 import app.moneta.core.designsystem.format.AmountSign
 import app.moneta.core.designsystem.format.formatAmount
+import app.moneta.core.designsystem.format.roundToWholeUnits
 import app.moneta.core.designsystem.ios.IosColors
 import app.moneta.core.designsystem.ios.sfSymbolOf
 import app.moneta.core.designsystem.ios.spokenAmount
@@ -15,6 +17,7 @@ import app.moneta.core.model.category.Category
 import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.category.CategoryKind
 import app.moneta.core.model.common.AppCalendar
+import app.moneta.core.model.money.CurrencyMinorUnits
 import app.moneta.core.model.money.Money
 import app.moneta.core.model.operation.OperationKind
 import app.moneta.feature.budget.ios.levelOf
@@ -70,7 +73,7 @@ class WidgetPace(
 class WidgetMonth(val free: String? = null, val lacking: Boolean, val overspent: String? = null, val spoken: String, val left: Map<String, WidgetLeft>)
 
 @Serializable
-class WidgetLeft(val amount: String, val over: Boolean, val level: Float, val spoken: String)
+class WidgetLeft(val amount: String, val short: String, val over: Boolean, val level: Float, val spoken: String)
 
 /** The colours are ARGB. */
 @Serializable
@@ -143,7 +146,13 @@ private fun monthOf(snapshot: BudgetSnapshot, shown: List<Category>): WidgetMont
 private fun leftOf(name: String, left: Money, activity: Money): WidgetLeft {
     val over = left.amountMinor < 0
     val words = if (over) "перерасход ${spokenAmount(formatAmount(-left, AmountSign.None))}" else "осталось ${spokenAmount(formatAmount(left, AmountSign.Auto))}"
-    return WidgetLeft(formatAmount(left, AmountSign.Auto), over, levelOf(left, activity), "$name, $words")
+    return WidgetLeft(formatAmount(left, AmountSign.Auto), compactAmountLabel(wholeUnits(left)), over, levelOf(left, activity), "$name, $words")
+}
+
+private fun wholeUnits(money: Money): Long {
+    var unit = 1L
+    repeat(CurrencyMinorUnits.of(money.currency)) { unit *= 10 }
+    return roundToWholeUnits(money.amountMinor, money.currency) / unit
 }
 
 private fun paceOf(snapshot: BudgetSnapshot, day: LocalDate): WidgetPace? {
