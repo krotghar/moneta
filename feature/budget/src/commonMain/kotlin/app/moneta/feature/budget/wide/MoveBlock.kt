@@ -192,7 +192,7 @@ private fun MonthAmount(state: BudgetUiState.Ready, envelope: EnvelopeUi, action
     val leaving by rememberUpdatedState { typing?.let { if (!write(it)) actions.notWritten(envelope, it.text) } }
     DisposableEffect(Unit) { onDispose { leaving() } }
 
-    CardAction("edit", "Изменить сумму", AllocateEditor.plain(envelope.allocated.total)) {
+    CardAction("edit", "Изменить сумму") {
         if (typing == null) {
             val seed = AllocateEditor.seed(envelope.allocated.total, digits)
             typing = AmountTyping(seed, seed)
