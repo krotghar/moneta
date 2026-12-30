@@ -55,6 +55,7 @@ import app.moneta.feature.budget.state.EnvelopeEditor
 import app.moneta.feature.budget.state.EnvelopeRole
 import app.moneta.feature.budget.state.EnvelopeUi
 import app.moneta.feature.budget.state.FreeEffect
+import app.moneta.feature.budget.state.LastMonth
 import kotlinx.datetime.YearMonth
 import kotlinx.datetime.minusMonth
 
@@ -74,7 +75,7 @@ internal fun EnvelopeEditSheet(
     envelope: EnvelopeUi,
     month: YearMonth,
     free: Money,
-    lastMonthSpent: Money?,
+    lastMonth: LastMonth,
     edit: EnvelopeEdit,
     /** Changes the edit from its latest value: keys typed faster than a frame each see the previous one. */
     onEdit: ((EnvelopeEdit) -> EnvelopeEdit) -> Unit,
@@ -85,7 +86,7 @@ internal fun EnvelopeEditSheet(
 ) {
     val currency = free.currency
     val digits = CurrencyMinorUnits.of(currency)
-    val figures = EnvelopeEditFigures.of(envelope, free, lastMonthSpent, childrenUncovered)
+    val figures = EnvelopeEditFigures.of(envelope, free, lastMonth, childrenUncovered)
     val valueMinor = AllocateEditor.valueToSave(edit.text, digits)
     val newMinor = valueMinor ?: figures.was.amountMinor
     val colors = MonetaTheme.colors
@@ -169,6 +170,7 @@ internal fun EnvelopeEditSheet(
 private fun chipIcon(kind: EditChipKind): String? = when (kind) {
     EditChipKind.CoverOverspending, EditChipKind.CoverChildren -> "add"
     EditChipKind.LastMonth -> "history"
+    EditChipKind.LastSpent -> "receipt_long"
     EditChipKind.ReturnRest, EditChipKind.CloseFreeMinus -> "output"
     EditChipKind.AsWas -> "undo"
 }

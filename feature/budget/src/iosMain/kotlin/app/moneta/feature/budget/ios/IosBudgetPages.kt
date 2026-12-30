@@ -157,7 +157,7 @@ internal class IosEnvelopePage(private val models: BudgetModels, private val id:
         val free = requireNotNull(state.free).total
         val digits = CurrencyMinorUnits.of(free.currency)
         val uncovered = state.groups.firstOrNull { it.categoryId == id }?.uncoveredTotal ?: Money.zero(free.currency)
-        val figures = EnvelopeEditFigures.of(envelope, free, lastMonthSpent = null, childrenUncovered = uncovered)
+        val figures = EnvelopeEditFigures.of(envelope, free, childrenUncovered = uncovered)
         val text = typing.text ?: AllocateEditor.seed(figures.was, digits)
         val minor = AllocateEditor.valueToSave(text, digits) ?: figures.was.amountMinor
         val after = EnvelopeEditor.availableAfter(figures, minor)
@@ -170,9 +170,9 @@ internal class IosEnvelopePage(private val models: BudgetModels, private val id:
             chips = quickAmountsOf(state, id, current).mapNotNull { quick ->
                 val label = when (quick.kind) {
                     QuickKind.Cover -> "Покрыть"
-                    QuickKind.LastAllocated -> quick.label
+                    QuickKind.LastAllocated, QuickKind.LastSpent -> quick.label
                     QuickKind.CloseFreeMinus -> "Закрыть нехватку"
-                    QuickKind.LastSpent, QuickKind.Usual, QuickKind.ReturnRest -> return@mapNotNull null
+                    QuickKind.Usual, QuickKind.ReturnRest -> return@mapNotNull null
                 }
                 val value = quick.input.over(figures.was, free.currency)
                 if (value.amountMinor == minor) return@mapNotNull null

@@ -133,14 +133,13 @@ internal object AllocateEditor {
 
     /** «как в октябре · 37 500» — what was allocated then. */
     fun lastMonthChip(row: AllocateRow, previousMonth: YearMonth): String? {
-        val allocated = row.lastMonthAllocated ?: return null
+        val allocated = row.lastMonth.allocated ?: return null
         return "как в ${RuDates.prepositional(previousMonth)} · ${plain(allocated)}"
     }
 
     /** «потрачено в октябре · 14 200»; null when nothing was spent or it equals what was allocated. */
     fun lastSpentChip(row: AllocateRow, previousMonth: YearMonth): String? {
-        val spent = row.lastMonthSpent ?: return null
-        if (spent == row.lastMonthAllocated) return null
+        val spent = row.lastMonth.spent ?: return null
         return "потрачено в ${RuDates.prepositional(previousMonth)} · ${plain(spent)}"
     }
 

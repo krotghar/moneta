@@ -100,8 +100,11 @@ import app.moneta.feature.budget.state.EnvelopeSection
 import app.moneta.feature.budget.state.EnvelopeUi
 import app.moneta.feature.budget.state.envelopeSections
 import app.moneta.feature.budget.state.ExpectedIncomeUi
+import app.moneta.feature.budget.state.LastMonth
 import app.moneta.feature.budget.state.MoveEnd
+import app.moneta.feature.budget.state.lastMonth
 import app.moneta.feature.budget.state.monthSpent
+import app.moneta.feature.budget.state.rowsOf
 import app.moneta.feature.budget.wide.WideBudget
 import kotlinx.datetime.YearMonth
 import kotlinx.datetime.minusMonth
@@ -354,7 +357,7 @@ internal fun BudgetScreen(
         val editedEnvelope = opened?.let { e -> ready?.envelopes?.firstOrNull { it.categoryId == e.categoryId } }
         val free = ready?.free?.total
         if (ready != null && opened != null && opened.month == ready.month && editedEnvelope != null && free != null) {
-            val lastMonthSpent by viewModel.lastMonthSpent.collectAsStateWithLifecycle()
+            val lastMonth = remember(ready, opened.categoryId) { rowsOf(ready).firstOrNull { it.categoryId == opened.categoryId }?.lastMonth } ?: LastMonth()
             MtFormSheet(
                 dirty = { !saving && edit?.let { EnvelopeEditor.typed(it.text, editedEnvelope.allocated.total) } == true },
                 onDismissRequest = ::closeEdit,
@@ -365,7 +368,7 @@ internal fun BudgetScreen(
                     envelope = editedEnvelope,
                     month = ready.month,
                     free = free,
-                    lastMonthSpent = lastMonthSpent[opened.categoryId],
+                    lastMonth = lastMonth,
                     edit = opened,
                     onEdit = { change -> edit = edit?.let(change) },
                     onOpenBreakdown = { sheet = BudgetSheet.Envelope(opened.categoryId) },
