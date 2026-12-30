@@ -14,6 +14,8 @@ enum RunningApp {
         for _ in 0 ..< 50 where family.state == nil { try await Task.sleep(for: .milliseconds(100)) }
         guard let state = family.state, !state.firstStart else { throw Refusal("Откройте moneta.") }
         if state.place == .outdated { throw Refusal("Нужна новая версия moneta.") }
+        // Joining wipes the database: an expense written now would go with it.
+        if state.busy { throw Refusal("Идёт обмен с семьёй. Повторите чуть позже.") }
         return family
     }
 }
@@ -31,24 +33,35 @@ struct RecordExpense: AppIntent {
     // What is left in the envelope is shown.
     static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
 
-    @Parameter(title: "Сумма", requestValueDialog: "Сколько?") var amount: Double
-    @Parameter(title: "Конверт", requestValueDialog: "На что?") var envelope: EnvelopeEntity
+    // Both are asked for in `perform`: the question names the currency of the account.
+    @Parameter(title: "Сумма") var amount: Double?
+    @Parameter(title: "Конверт") var envelope: EnvelopeEntity?
 
     static var parameterSummary: some ParameterSummary { Summary("Записать \(\.$amount) на \(\.$envelope)") }
 
     @MainActor func perform() async throws -> some IntentResult & ProvidesDialog & ShowsSnippetView {
         let family = try await RunningApp.ready()
         let writer = QuickExpenseIos(moneta: family.moneta)
+        if amount == nil {
+            let currency: String = try await withCheckedThrowingContinuation { done in
+                writer.currency { done.resume(returning: $0) } onFailed: { done.resume(throwing: Refusal($0)) }
+            }
+            amount = try await $amount.requestValue("Сколько \(currency)?")
+        }
+        if envelope == nil { envelope = try await $envelope.requestValue("На что?") }
+        guard let amount, let envelope else { throw Refusal("Не записано") }
         let expense: QuickExpense = try await withCheckedThrowingContinuation { done in
             writer.prepare(amount: amount, categoryId: envelope.id) { done.resume(returning: $0) } onFailed: { done.resume(throwing: Refusal($0)) }
         }
         let symbol = envelope.symbol
-        try await requestConfirmation(actionName: .add, dialog: "Записать трату?") { ExpenseCard(expense: expense, symbol: symbol) }
+        try await requestConfirmation(actionName: .add, dialog: "Записать \(expense.spoken) на «\(expense.envelope)», счёт «\(expense.account)»?") { ExpenseCard(expense: expense, symbol: symbol) }
+        // Joining may have begun while the question was open.
+        _ = try await RunningApp.ready()
         try await withCheckedThrowingContinuation { (done: CheckedContinuation<Void, any Error>) in
             writer.save(expense: expense) { done.resume() } onFailed: { done.resume(throwing: Refusal($0)) }
         }
         family.rest()
-        return .result(dialog: "Записано") { ExpenseCard(expense: expense, symbol: symbol) }
+        return .result(dialog: "Записано: \(expense.spoken)") { ExpenseCard(expense: expense, symbol: symbol) }
     }
 }
 
