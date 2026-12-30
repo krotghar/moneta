@@ -114,7 +114,7 @@ internal fun iosFeed(
 
 /** The item the list opens at when planned days lie above it. */
 internal fun feedAnchor(items: List<IosFeedItem>): String? =
-    items.firstOrNull { it is IosFeedItem.Uncategorized || it is IosFeedItem.Filters }?.takeIf { it != items.first() }?.key
+    if (items.first() !is IosFeedItem.Header) null else items.first { it is IosFeedItem.Uncategorized || it is IosFeedItem.Filters }.key
 
 private fun FeedItem.isPlanned(): Boolean = this is FeedItem.Recurring && !row.actionable || this is FeedItem.Future
 

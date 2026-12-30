@@ -109,7 +109,10 @@ private class ListFollower(private val link: ScrollLink, private val state: Lazy
         this.type = type
         heights.setItems(items)
         anchorIndex = if (anchor == null) 0 else items.indexOfFirst { it.key == anchor }.coerceAtLeast(0)
+        // Past the anchor by what the shrunk title has given up.
+        val past = if (anchorIndex == 0) 0f else (link.offset - link.anchorTop.toFloat()).coerceAtLeast(0f)
         resized()
+        if (link.standing && placed) return state.requestScrollToItem(anchorIndex, (past * density.density).toInt())
         // The list holds on to the row it showed first; at the very top a new row must come into view instead.
         if (link.offset <= TOP && placed) state.requestScrollToItem(0)
     }
@@ -130,7 +133,7 @@ private class ListFollower(private val link: ScrollLink, private val state: Lazy
             placed = true
             follow(link.offset)
         } else if (link.standing) {
-            follow(link.offset)
+            if (abs(position() - link.offset.coerceIn(0f, max())) > DRIFT) link.onStand()
         } else if (link.offset > TOP && link.offset < max()) {
             val drift = position() - link.offset
             if (abs(drift) > DRIFT) link.onAdjust(position().toDouble())

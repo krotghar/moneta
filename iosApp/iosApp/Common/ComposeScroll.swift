@@ -99,7 +99,7 @@ final class ComposeScrollController: UIViewController, UIScrollViewDelegate {
             guard let self else { return }
             scroll.contentOffset.y = offset.doubleValue - restingTop
         }
-        link.onStand = { [weak self] in self?.stand() }
+        link.onStand = { [weak self] in DispatchQueue.main.async { if self?.link.standing == true { self?.stand() } } }
         link.onHold = { [weak self] hold in
             self?.scroll.panGestureRecognizer.isEnabled = !hold.boolValue
         }
@@ -135,13 +135,14 @@ final class ComposeScrollController: UIViewController, UIScrollViewDelegate {
     private func stand() {
         guard scroll.bounds.height > 0 else { return }
         resize()
-        if abs(scroll.contentOffset.y - anchorOffset) > 0.5 { scroll.contentOffset.y = anchorOffset }
+        if abs(scroll.contentOffset.y - anchorOffset) > 0.5 { scroll.contentOffset.y = anchorOffset } else { report() }
     }
 
     private func updateInsets() {
         let top = scroll.adjustedContentInset.top
         // The large title shrinks while the list scrolls: the list keeps the place it had under the full one.
-        if top > restingTop || scroll.contentOffset.y <= -top { restingTop = top }
+        // Sent to its place by us, it gets there before the title has grown back.
+        if top > restingTop || !link.standing && scroll.contentOffset.y <= -top { restingTop = top }
         link.insets(top: restingTop, bottom: scroll.adjustedContentInset.bottom)
         report()
         if link.standing { stand() }

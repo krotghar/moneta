@@ -64,7 +64,6 @@ class IosFeedScreen(koin: Koin, private val navigator: IosFeedNavigator) : IosSc
         if (searchText == null) {
             searchText = ""
             searchOpened = true
-            link.onScrollRequest(0.0, true)
         } else {
             closeSearch()
         }
