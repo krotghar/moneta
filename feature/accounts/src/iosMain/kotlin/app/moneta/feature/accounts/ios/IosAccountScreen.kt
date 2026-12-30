@@ -208,7 +208,7 @@ class IosAccountScreen(koin: Koin, private val accountId: String, private val na
                 amountColor = if (item.income) colors.income else colors.secondary,
                 subtitleColor = if (item.late) colors.red else colors.secondary,
                 actions = occurrenceActions(item),
-            ) { RowAvatar(item.icon, item.color) }
+            ) { RowAvatar(item.icon, colors.category(item.color)) }
             is IosCardItem.Operation -> OperationRow(item, swipes)
             IosCardItem.Empty -> EmptyNote("receipt_long", "Операций пока нет")
         }
@@ -235,7 +235,7 @@ class IosAccountScreen(koin: Koin, private val accountId: String, private val na
                     titleColor = if (item.uncategorized) colors.orange else colors.label,
                     amountColor = if (item.income) colors.income else colors.label,
                     actions = listOfNotNull(repeat, delete),
-                ) { RowAvatar(item.avatar.iconName, colorOf(item.avatar)) }
+                ) { RowAvatar(item.avatar.iconName, colors.category(colorOf(item.avatar))) }
             }
         }
     }

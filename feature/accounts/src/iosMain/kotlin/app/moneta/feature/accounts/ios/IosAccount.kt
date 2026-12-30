@@ -287,7 +287,7 @@ private fun operation(row: AccountOperationRow, place: RowPlace): IosCardItem.Op
     )
 }
 
-internal fun colorOf(avatar: OperationAvatar): CategoryColor = (avatar as? OperationAvatar.Category)?.color ?: CategoryColor.Graphite
+internal fun colorOf(avatar: OperationAvatar): CategoryColor = (avatar as? OperationAvatar.Category)?.color ?: CategoryColor.Blue
 
 /** «Карта → Кредит» of a transfer: on the card of an account one of the two is known. */
 private fun plannedTitle(title: String, income: Boolean): String {

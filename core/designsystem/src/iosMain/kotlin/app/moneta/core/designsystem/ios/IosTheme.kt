@@ -23,8 +23,6 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
 import app.moneta.core.designsystem.theme.CategoryColor
-import app.moneta.core.designsystem.theme.monetaColorScheme
-import app.moneta.core.designsystem.theme.monetaExtendedColors
 import platform.Foundation.NSNotificationCenter
 import platform.Foundation.NSOperationQueue
 import platform.UIKit.UIContentSizeCategoryDidChangeNotification
@@ -57,18 +55,13 @@ class IosColors internal constructor(val dark: Boolean, val sheet: Boolean) {
     val keyboard = pick(0xFFD7D9DE, 0xFF2B2B2D)
     val key = pick(0xFFFFFFFF, 0xFF6B6B70)
 
-    private val shared = monetaExtendedColors(dark)
-
-    /** The circle of a category sign, the same as on Android and in the web version; what stands on it is [onCircle]. */
-    fun circle(color: CategoryColor): Color = shared.category(color)
-    val onCircle = monetaColorScheme(dark).onSurface
-
-    /** The colour of a category where it has no circle: the choice of a colour, the widgets. */
+    /** The colour of a category sign; its circle is the same colour at [CIRCLE_ALPHA]. */
     fun category(color: CategoryColor): Color = (if (dark) darkCategories else lightCategories)[color.ordinal]
 
     private fun pick(light: Long, night: Long) = Color(if (dark) night else light)
 
     companion object {
+        const val CIRCLE_ALPHA = 0.18f
         /** The same colour for what is drawn without Compose: 0xAARRGGBB. */
         fun categoryArgb(color: CategoryColor, dark: Boolean): Long = (if (dark) darkCategories else lightCategories)[color.ordinal].toArgb().toLong() and 0xFFFFFFFF
 

@@ -84,7 +84,7 @@ private fun PickRow(item: PickItem.Row) {
     GroupCell(item.place, separatorInset = if (item.symbol != null) IosMetrics.TextInset else IosMetrics.Margin) {
         val spoken = listOf(item.title, item.subtitle, spokenAmount(item.value), if (item.checked) "выбрано" else "").filter { it.isNotEmpty() }.joinToString(", ")
         PressableRow(item.onPick, Modifier.spokenRow(spoken, item.menu, onClick = item.onPick)) {
-            item.symbol?.let { RowAvatar(it, item.color) }
+            item.symbol?.let { RowAvatar(it, colors.category(item.color)) }
             Column(Modifier.weight(1f)) {
                 IosText(item.title, IosTheme.type.body, if (item.accent) colors.tint else colors.label)
                 if (item.subtitle.isNotEmpty()) IosText(item.subtitle, IosTheme.type.subheadline, colors.secondary)

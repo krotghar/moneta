@@ -252,8 +252,8 @@ private fun FeedRow.spoken(): String =
 
 @Composable
 internal fun Sign(avatar: OperationAvatar) {
-    val color = if (avatar is OperationAvatar.Category) avatar.color else CategoryColor.Graphite
-    RowAvatar(avatar.iconName, color)
+    val color = if (avatar is OperationAvatar.Category) avatar.color else CategoryColor.Blue
+    RowAvatar(avatar.iconName, IosTheme.colors.category(color))
 }
 
 /** The gap of «27 дек»: the two stay in one line. */
@@ -300,7 +300,7 @@ private fun PlannedRow(
     val colors = IosTheme.colors
     GroupCell(place, separatorInset = IosMetrics.TextInset) {
         PressableRow(onClick, Modifier.spokenRow(listOf(shortTitle(title), spokenAmount(amount), subtitle).filter { it.isNotEmpty() }.joinToString(", "), actions, onClick)) {
-            RowAvatar(icon, color)
+            RowAvatar(icon, colors.category(color))
             Amounts(
                 Modifier.weight(1f), shortTitle(title), subtitle.takeIf { it.isNotEmpty() }, amount,
                 subtitleColor = if (late) colors.red else colors.secondary,

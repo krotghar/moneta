@@ -224,7 +224,7 @@ private fun PlainRow(ui: RowUi, place: RowPlace?) = IosListRow(
     titleColor = (if (ui.picked == true) RowTone.Picked else ui.titleTone).color(),
     amountColor = ui.amountTone.color(),
     sign = ui.sign?.let { sign ->
-        { if (ui.picked == true) RowSymbol("check_circle") else RowAvatar(sign.symbol, sign.color) }
+        { if (ui.picked == true) RowSymbol("check_circle") else RowAvatar(sign.symbol, IosTheme.colors.category(sign.color)) }
     },
 )
 

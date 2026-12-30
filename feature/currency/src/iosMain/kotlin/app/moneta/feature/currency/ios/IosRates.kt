@@ -217,9 +217,10 @@ private fun Problem(text: String, onRetry: () -> Unit) = Box(Modifier.padding(to
 @Composable
 internal fun CurrencySign(currency: CurrencyCode) {
     if (IosTheme.type.huge) return
+    val ink = IosTheme.colors.category(CategoryColor.entries[SIGN_COLOR])
     val sign = currencySymbol(currency)
-    Box(Modifier.size(IosMetrics.Avatar).background(IosTheme.colors.circle(CategoryColor.entries[SIGN_COLOR]), CircleShape), contentAlignment = Alignment.Center) {
-        IosText(sign, TextStyle(fontSize = if (sign.length > 1) 10.sp else 15.sp, fontWeight = FontWeight.SemiBold), IosTheme.colors.onCircle)
+    Box(Modifier.size(IosMetrics.Avatar).background(ink.copy(alpha = IosColors.CIRCLE_ALPHA), CircleShape), contentAlignment = Alignment.Center) {
+        IosText(sign, TextStyle(fontSize = if (sign.length > 1) 10.sp else 15.sp, fontWeight = FontWeight.SemiBold), ink)
     }
 }
 
