@@ -12,6 +12,8 @@ final class Shell {
     var paths: [Section: NavigationPath] = [:]
     var plus: [Section: PlusAction] = [:]
     private(set) var strip: BudgetStrip?
+    /// The dot on the tab of the budget.
+    private(set) var light: BudgetLight?
     /// Payments that wait for «Провести».
     private(set) var awaiting = 0
     /// What the arrow in the bar takes back.
@@ -37,6 +39,7 @@ final class Shell {
         operations = OperationsIos(moneta: moneta)
         reminders = Reminders(moneta: moneta)
         moneta.observeBudget { [weak self] in self?.strip = $0 }
+        moneta.observeLight { [weak self] in self?.light = $0 }
         moneta.observeAwaiting { [weak self] in self?.awaiting = $0.intValue }
         moneta.observeUndo { [weak self] in self?.undo = $0 } onRefused: { [weak self] in self?.message = $0 }
     }
