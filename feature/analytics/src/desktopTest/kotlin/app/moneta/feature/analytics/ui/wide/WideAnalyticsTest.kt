@@ -13,6 +13,7 @@ import app.moneta.core.navigation.AnalyticsCapitalRoute
 import app.moneta.core.navigation.AnalyticsCategoriesRoute
 import app.moneta.core.navigation.AnalyticsCompareRoute
 import app.moneta.core.navigation.AnalyticsOpsRoute
+import app.moneta.core.navigation.AnalyticsPaceRoute
 import app.moneta.core.navigation.AnalyticsPayeesRoute
 import app.moneta.core.navigation.AnalyticsRecurringRoute
 import app.moneta.core.navigation.AnalyticsReserveRoute
@@ -89,6 +90,26 @@ class WideAnalyticsTest {
                 .filterNot { phone.has(it) && wide.has(it) }.toSet()
         },
     )
+
+    @Test
+    fun `WHEN pace is compared with a year ago on both layouts EXPECT same difference`() {
+        // Prepare
+        val phone = show(390, route = AnalyticsPaceRoute())
+        phone.awaitText("Год назад")
+        phone.click("Год назад")
+        phone.awaitText("чем к 18 ноября 2025")
+        val expected = phone.texts().first { "чем к 18 ноября 2025" in it }
+        val wide = show()
+        wide.awaitText("Год назад")
+
+        // Do
+        wide.click("Год назад")
+        wide.awaitText("чем к 18 ноября 2025")
+        val actual = wide.texts().first { "чем к 18 ноября 2025" in it }
+
+        // Check
+        assertEquals(expected, actual)
+    }
 
     @Test
     fun `WHEN payees are shown on both layouts EXPECT same amounts`() =
