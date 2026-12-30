@@ -21,7 +21,7 @@ class FeedRequestsTest {
         // Prepare
         val requests = FeedRequests()
         requests.newOperation()
-        val expected = listOf(true, true, false)
+        val expected = listOf(NewOperation.Form, NewOperation.Form, null)
 
         // Do
         val actual = listOf(requests.newOperationPending.value, requests.takeNewOperation(), requests.takeNewOperation())

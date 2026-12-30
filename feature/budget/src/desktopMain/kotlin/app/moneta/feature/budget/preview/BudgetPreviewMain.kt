@@ -306,9 +306,6 @@ private fun screensOf(
                 },
             )
         }
-        PreviewScenario.TreeNotice -> listOf(
-            screen("budget-tree-notice") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, tables) },
-        ) + shellScreens("notice") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, tables) }
         PreviewScenario.History -> shellScreens("history") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, tables) } +
             shellScreens("history-past") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, tables, initialPast = true) }
         PreviewScenario.Recurring -> listOf(

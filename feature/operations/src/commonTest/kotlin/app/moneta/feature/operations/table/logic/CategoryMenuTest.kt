@@ -3,7 +3,6 @@ package app.moneta.feature.operations.table.logic
 import app.moneta.core.designsystem.component.MtMenuEntry
 import app.moneta.core.designsystem.format.AmountSign
 import app.moneta.core.designsystem.format.formatAmount
-import app.moneta.core.model.category.Category
 import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.money.Money
 import app.moneta.feature.operations.entry.logic.CategoryMode
@@ -28,10 +27,9 @@ class CategoryMenuTest {
     private fun entries(
         mode: CategoryMode,
         current: CategoryId? = null,
-        guess: Category? = null,
         envelopes: Map<CategoryId, Money> = emptyMap(),
         onPick: (CategoryId?) -> Unit = {},
-    ) = CategoryMenu.entries(mode, categories, current, guess, envelopes, onPick = onPick)
+    ) = CategoryMenu.entries(mode, categories, current, envelopes, onPick = onPick)
 
     private fun texts(entries: List<MtMenuEntry>) = entries.map {
         when (it) {
@@ -60,19 +58,6 @@ class CategoryMenuTest {
 
         // Do
         val actual = texts(entries(CategoryMode.Income))
-
-        // Check
-        assertEquals(expected, actual)
-    }
-
-    @Test
-    fun `WHEN payee has a usual category EXPECT it first, unless it is the current one`() {
-        // Prepare
-        val expected = listOf("# Как в прошлый раз", "Кафе", "-") to listOf("Без категории", "Такси", "# Еда")
-
-        // Do
-        val actual = texts(entries(CategoryMode.Expense, current = taxiId, guess = cafe)).take(3) to
-            texts(entries(CategoryMode.Expense, current = cafeId, guess = cafe)).take(3)
 
         // Check
         assertEquals(expected, actual)
@@ -137,16 +122,4 @@ class CategoryMenuTest {
         assertEquals(expected, actual)
     }
 
-    @Test
-    fun `WHEN the usual category is offered EXPECT it found by its own name and not by its group`() {
-        // Prepare
-        val expected = listOf("Кафе" to "", "Кафе" to "Еда")
-
-        // Do
-        val actual = entries(CategoryMode.Expense, guess = cafe).filterIsInstance<MtMenuEntry.Item>()
-            .filter { it.text == "Кафе" }.map { it.text to it.keywords }
-
-        // Check
-        assertEquals(expected, actual)
-    }
 }

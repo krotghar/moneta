@@ -97,7 +97,7 @@ internal fun paletteGroups(
     report: Boolean = false,
 ): List<PaletteGroup> {
     val actions = listOfNotNull(
-        PaletteItem("Новая операция", "add", PaletteTarget.NewOperation, trailing = "N"),
+        PaletteItem("Новая операция", "add", PaletteTarget.NewOperation),
         PaletteItem(
             "Разобрать операции без категории",
             "help",

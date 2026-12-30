@@ -109,7 +109,7 @@ fun MtSidebar(
     actionText: String,
     onAction: () -> Unit,
     modifier: Modifier = Modifier,
-    actionKey: String = "N",
+    actionKey: String? = null,
     groups: List<MtSidebarGroup> = emptyList(),
     sync: MtSidebarSync? = null,
     windowInsets: WindowInsets = WindowInsets.safeDrawing.union(WindowInsets.displayCutout)
@@ -132,7 +132,7 @@ fun MtSidebar(
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             if (!compact) Logo()
-            ActionButton(actionText, actionKey.takeIf { size >= WideSize.Large }, compact, onAction)
+            ActionButton(actionText, actionKey?.takeIf { size >= WideSize.Large }, compact, onAction)
             Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 items.forEachIndexed { index, item ->
                     Section(item, index == selectedIndex, compact) { onSelect(index) }

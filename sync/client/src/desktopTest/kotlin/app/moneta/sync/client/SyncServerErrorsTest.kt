@@ -222,6 +222,7 @@ private class FaultySyncApi : SyncApi {
         delegate.approveConnectorLogin(server, token, request)
     override suspend fun startWebLogin(server: String, request: WebLoginStartRequest) = delegate.startWebLogin(server, request)
     override suspend fun webLoginStatus(server: String, id: String) = delegate.webLoginStatus(server, id)
+    override suspend fun webSession(server: String) = delegate.webSession(server)
 }
 
 private class StubUpdateGate : UpdateGate {

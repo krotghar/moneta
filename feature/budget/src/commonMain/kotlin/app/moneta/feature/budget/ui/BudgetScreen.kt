@@ -101,6 +101,7 @@ import app.moneta.feature.budget.state.EnvelopeUi
 import app.moneta.feature.budget.state.envelopeSections
 import app.moneta.feature.budget.state.ExpectedIncomeUi
 import app.moneta.feature.budget.state.MoveEnd
+import app.moneta.feature.budget.state.monthSpent
 import app.moneta.feature.budget.wide.WideBudget
 import kotlinx.datetime.YearMonth
 import kotlinx.datetime.minusMonth
@@ -193,7 +194,6 @@ internal fun BudgetScreen(
     var quietOpen by rememberSaveable { mutableStateOf(initialQuietOpen) }
     // Collapsed groups (ids, comma-separated): one set for all months, everything is expanded by default.
     var collapsedGroups by rememberSaveable { mutableStateOf(initialCollapsed.joinToString(",") { it.value.toString() }) }
-    val treeNoticeShown by viewModel.treeNoticeShown.collectAsStateWithLifecycle()
     // Set while the amount is being saved, so a second ✓ cannot write it twice.
     var saving by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
@@ -302,8 +302,6 @@ internal fun BudgetScreen(
                     snackbar = snackbar,
                     collapsed = collapsedGroups.split(',').filter { it.isNotEmpty() }.toSet(),
                     onToggleGroup = toggle,
-                    treeNoticeShown = treeNoticeShown,
-                    onDismissTreeNotice = viewModel::dismissTreeNotice,
                     onBack = onBack,
                     onPrevious = viewModel::showPreviousMonth,
                     onNext = viewModel::showNextMonth,
@@ -331,8 +329,6 @@ internal fun BudgetScreen(
                         collapsedGroups = set.joinToString(",")
                     },
                     onOpenGroup = { show(BudgetSheet.Envelope(it)) },
-                    treeNoticeShown = treeNoticeShown,
-                    onDismissTreeNotice = viewModel::dismissTreeNotice,
                     onBack = onBack,
                     onPrevious = viewModel::showPreviousMonth,
                     onNext = viewModel::showNextMonth,
@@ -500,8 +496,6 @@ private fun MonthContent(
     collapsed: Set<String>,
     onToggleGroup: (CategoryId) -> Unit,
     onOpenGroup: (CategoryId) -> Unit,
-    treeNoticeShown: Boolean,
-    onDismissTreeNotice: () -> Unit,
     onBack: (() -> Unit)?,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
@@ -552,14 +546,6 @@ private fun MonthContent(
                         }
                         state.expected?.let { ExpectedRow(it, onOpenExpected) }
                     }
-                    if (treeNoticeShown) {
-                        InfoPlate(
-                            TREE_NOTICE,
-                            inset = 0.dp,
-                            actionLabel = "Понятно",
-                            onAction = onDismissTreeNotice,
-                        )
-                    }
                 } else {
                     InfoPlate(beforeStartText(state.startMonth), inset = 0.dp)
                 }
@@ -578,8 +564,6 @@ private fun MonthContent(
 }
 
 private const val QUIET_SECTION_TITLE = "Без движения"
-
-internal const val TREE_NOTICE = "Перерасход подкатегорий теперь покрывается из денег родительской категории — «Свободно» могло измениться"
 
 internal fun beforeStartText(start: YearMonth): String =
     "Бюджет ведётся с ${RuDates.genitive(start)} ${start.year}. Здесь — справочно, что было запланировано и потрачено до старта."
@@ -808,7 +792,7 @@ internal fun MonthChip(label: String) {
 @Composable
 private fun Totals(envelopes: List<EnvelopeUi>, main: app.moneta.core.model.money.CurrencyCode, beforeStart: Boolean) {
     val allocated = envelopes.map { it.allocated.total }.sum(main)
-    val spent = -envelopes.flatMap { it.activity.lines }.map { it.amount }.filter { it.amountMinor < 0 }.sum(main)
+    val spent = monthSpent(envelopes, main)
     val available = envelopes.mapNotNull { it.available?.total }.sum(main)
     Column(Modifier.fillMaxWidth().padding(start = Spacing.space4, end = Spacing.space4, top = Spacing.space3, bottom = Spacing.space1)) {
         TotalRow("Распределено", allocated)

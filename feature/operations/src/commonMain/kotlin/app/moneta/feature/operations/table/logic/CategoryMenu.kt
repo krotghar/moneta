@@ -17,18 +17,15 @@ import app.moneta.feature.operations.picker.logic.CategoryTree
 
 /** The menu of the category cell. */
 internal object CategoryMenu {
-    const val AS_BEFORE = "Как в прошлый раз"
     const val REFUND = "Возврат"
 
     /**
-     * [guess] — the usual category of the payee; not offered when it is the [current] one already. [envelopes] — what is
-     * left in the envelopes of the month. [colorOf] — the circle of the icon. [noneTitle] — [noCategoryTitle] of the operation.
+     * [envelopes] — what is left in the envelopes of the month. [colorOf] — the circle of the icon. [noneTitle] — [noCategoryTitle] of the operation.
      */
     fun entries(
         mode: CategoryMode,
         categories: List<Category>,
         current: CategoryId?,
-        guess: Category?,
         envelopes: Map<CategoryId, Money>,
         colorOf: (CategoryColor) -> Color? = { null },
         noneTitle: String = NO_CATEGORY_TITLE,
@@ -62,12 +59,6 @@ internal object CategoryMenu {
         }
 
         return buildList {
-            if (guess != null && guess.id != current) {
-                add(MtMenuEntry.Header(AS_BEFORE))
-                // Searched for by its own name only: the name of its group would put it above a category named so.
-                add(item(guess))
-                add(MtMenuEntry.Divider)
-            }
             add(MtMenuEntry.Item(text = noneTitle, icon = "help", selected = current == null, onClick = { onPick(null) }))
             addAll(groups(CategoryRule.allowedKinds(mode)))
             if (mode == CategoryMode.Income) {

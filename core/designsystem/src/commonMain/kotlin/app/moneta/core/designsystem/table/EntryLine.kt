@@ -139,6 +139,8 @@ class MtLineField(
     val ranked: Boolean = false,
     /** The list stays closed until something is typed, Down is pressed or the field is clicked. */
     val quiet: Boolean = false,
+    /** A choice from a few in a narrow column: the closed field is a filled button with an arrow. */
+    val menu: Boolean = false,
     /** Tab goes past the field while `false`. */
     val enabled: () -> Boolean = { true },
     /** An item that does something instead of filling the field: not taken when the field is merely left. */
@@ -568,11 +570,17 @@ private val ListLimit = 420.dp
 private val NarrowField = 70.dp
 private val NarrowGrowth = 4.dp
 
+/** A [MtLineField.menu] in the place of the check box: room for its icon and arrow. */
+private val MenuWidth = 34.dp
+private val MenuGrowth = 4.dp
+private val MenuIcon = 16.dp
+
 @Composable
 internal fun EntryLineRow(line: MtEntryLine, columns: List<String>, slots: List<ColumnSlot>, painter: CellPainter) {
     val density = LocalDensity.current
-    fun slotOf(key: String): ColumnSlot? {
-        val slot = slots.getOrNull(columns.indexOf(key)) ?: return null
+    fun slotOf(field: MtLineField): ColumnSlot? {
+        val slot = slots.getOrNull(columns.indexOf(field.key)) ?: return null
+        if (field.menu) return with(density) { ColumnSlot(slot.x - MenuGrowth.toPx(), maxOf(slot.width + MenuGrowth.toPx(), MenuWidth.toPx())) }
         val growth = with(density) { NarrowGrowth.toPx() }
         val narrow = with(density) { slot.width >= 40.dp.toPx() && slot.width + 2 * growth < NarrowField.toPx() }
         return if (narrow) ColumnSlot(slot.x - growth, slot.width + 2 * growth) else slot
@@ -601,11 +609,11 @@ internal fun EntryLineRow(line: MtEntryLine, columns: List<String>, slots: List<
         contentAlignment = Alignment.CenterStart,
     ) {
         line.fields.forEach { field ->
-            val slot = slotOf(field.key) ?: return@forEach
+            val slot = slotOf(field) ?: return@forEach
             if (field.key != state.open) ClosedField(state, field, slot, painter)
         }
         val open = line.fields.firstOrNull { it.key == state.open }
-        val slot = open?.let { slotOf(it.key) }
+        val slot = open?.let(::slotOf)
         // The column of the open field has gone, as on a narrower window.
         val lost = state.open != null && slot == null
         LaunchedEffect(lost) { if (lost) state.abandon() }
@@ -621,7 +629,14 @@ private fun ClosedField(state: MtLineState, field: MtLineField, slot: ColumnSlot
     Box(
         Modifier.offset { IntOffset(slot.x.roundToInt(), 0) }
             .size(with(LocalDensity.current) { slot.width.toDp() }, FieldHeight)
-            .then(if (enabled) Modifier.background(colors.surfaceContainerLowest, FieldShape).border(1.dp, colors.outlineVariant, FieldShape) else Modifier)
+            .then(
+                if (enabled) {
+                    Modifier.background(if (field.menu) colors.secondaryContainer else colors.surfaceContainerLowest, FieldShape)
+                        .border(1.dp, if (field.menu) colors.outline else colors.outlineVariant, FieldShape)
+                } else {
+                    Modifier
+                },
+            )
             .semantics {
                 contentDescription = listOf(edit.description, edit.initial).filter { it.isNotEmpty() }.joinToString(": ")
                 if (enabled) {
@@ -645,6 +660,13 @@ private fun ClosedField(state: MtLineState, field: MtLineField, slot: ColumnSlot
 }
 
 private fun DrawScope.drawField(field: MtLineField, painter: CellPainter, end: Boolean) {
+    if (field.menu) {
+        val icon = MenuIcon.toPx()
+        val left = (size.width - 2 * icon) / 2
+        field.draw(painter.cell(this, ColumnSlot(left, icon), end = false, strong = false))
+        painter.icon(this, "arrow_drop_down", Offset(left + icon, (size.height - icon) / 2), icon, painter.content)
+        return
+    }
     val pad = when {
         size.width < 40.dp.toPx() -> ((size.width - 18.dp.toPx()) / 2).coerceAtLeast(0f)
         size.width < NarrowField.toPx() -> NarrowGrowth.toPx()

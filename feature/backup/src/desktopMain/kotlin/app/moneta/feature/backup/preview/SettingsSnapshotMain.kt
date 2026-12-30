@@ -204,7 +204,7 @@ private val snapshots: List<Pair<String, @Composable () -> Unit>> = listOf(
     },
     "web-sign-in-code" to { SignInSample(webSignInTexts, SignInStep.Code, code = "K7M2QX") },
     "web-sign-in-code-error" to {
-        SignInSample(webSignInTexts, SignInStep.Code, code = "K7M2QX", error = "Код не подошёл или устарел — обновите страницу в браузере и введите новый.")
+        SignInSample(webSignInTexts, SignInStep.Code, code = "K7M2QX", error = "Код не подошёл или устарел — введите тот, что браузер показывает сейчас.")
     },
     "web-sign-in-confirm" to { SignInSample(webSignInTexts, SignInStep.Confirm(webConfirmText("Chrome · macOS", "Мама"))) },
     "web-sign-in-done" to { SignInSample(webSignInTexts, SignInStep.Done) },

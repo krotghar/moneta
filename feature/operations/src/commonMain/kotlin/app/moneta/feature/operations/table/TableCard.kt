@@ -40,7 +40,7 @@ private fun CardOf(detail: FeedDetail?, host: TableHost, lines: LineHost, conten
         is FeedDetail.Operation -> if (content != null) OperationCard(detail.id, host, content.base)
         // Back to the card of the operation, which closes by itself if the form has deleted it.
         is FeedDetail.Edit -> EntryScreen(navigator, EntryTarget.Edit(detail.id), journal = host.edits.forms, onClose = { host.card.show(FeedDetail.Operation(detail.id).encode()) })
-        FeedDetail.New -> EntryScreen(navigator, EntryTarget.New, journal = host.edits.forms, onClose = close)
+        FeedDetail.New -> NewOperationCard(host, lines, navigator, close)
         FeedDetail.Drafted -> if (content != null) {
             val target = remember { lines.entryDraft(content.base)?.let(EntryTarget::Drafted) ?: EntryTarget.New }
             EntryScreen(navigator, target, journal = host.edits.forms, onClose = close, onSaved = lines::saved)

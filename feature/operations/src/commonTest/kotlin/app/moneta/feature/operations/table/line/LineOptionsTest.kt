@@ -26,21 +26,6 @@ private val history = listOf(pizza)
 class LineOptionsTest {
 
     @Test
-    fun `WHEN the payee has a usual category EXPECT it taken until the user chooses`() {
-        // Prepare
-        val expected = listOf(cafeId, null, foodId)
-
-        // Do
-        val typed = LineOptions.withPayee(empty, "пиццерия", refs, history)
-        val other = LineOptions.withPayee(typed, "Кофе", refs, history)
-        val chosen = LineOptions.withPayee(LineOptions.withCategory(other, foodId), "Пиццерия", refs, history)
-        val actual = listOf(typed.categoryId, other.categoryId, chosen.categoryId)
-
-        // Check
-        assertEquals(expected, actual)
-    }
-
-    @Test
     fun `WHEN the name typed is a new one EXPECT it offered after those that start so`() {
         // Prepare
         val expected = listOf(
@@ -103,13 +88,13 @@ class LineOptionsTest {
     }
 
     @Test
-    fun `WHEN the payee gives a category EXPECT nothing offered by the amount`() {
+    fun `WHEN the payee was in a category before EXPECT what the amount offers the same`() {
         // Prepare
         val line = empty.copy(payee = "Пиццерия", amount = "5000")
-        val expected = 0
+        val expected = listOf(cafeId)
 
         // Do
-        val actual = LineOptions.byAmount(line, refs, history).size
+        val actual = LineOptions.byAmount(line, refs, history).map { it.id }
 
         // Check
         assertEquals(expected, actual)
@@ -118,13 +103,13 @@ class LineOptionsTest {
     @Test
     fun `WHEN the kind changes EXPECT the chosen category dropped and a transfer given its target`() {
         // Prepare
-        val expected = listOf<Any?>(null, false, null, depositId)
-        val chosen = LineOptions.withCategory(empty, foodId)
+        val expected = listOf<Any?>(null, null, depositId)
+        val chosen = empty.copy(payee = "Пиццерия", categoryId = foodId)
 
         // Do
         val income = LineOptions.withKind(chosen, EntryKind.Income, refs, history)
         val transfer = LineOptions.withKind(income, EntryKind.Transfer, refs, listOf(toDeposit))
-        val actual = listOf(income.categoryId, income.categoryChosen, transfer.categoryId, transfer.toAccountId)
+        val actual = listOf(income.categoryId, transfer.categoryId, transfer.toAccountId)
 
         // Check
         assertEquals(expected, actual)

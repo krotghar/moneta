@@ -2,8 +2,8 @@ package app.moneta.server
 
 import app.moneta.server.auth.DeviceAuth
 import app.moneta.server.report.LoginStartResponse
+import app.moneta.server.web.WEB_CODE_TTL_MILLIS
 import app.moneta.server.report.ReportPaths
-import app.moneta.server.auth.CodeLogins
 import app.moneta.sync.protocol.api.ApiError
 import app.moneta.sync.protocol.api.ApiErrors
 import app.moneta.sync.protocol.api.DeviceKinds
@@ -216,7 +216,7 @@ class WebLoginRoutesTest {
         val client = jsonClient()
         val owner = client.createFamily(fixture.bootstrapSecret)
         val start = client.startWebLogin()
-        fixture.clock.millis += CodeLogins.TTL_MILLIS
+        fixture.clock.millis += WEB_CODE_TTL_MILLIS
 
         // Do
         val actual = client.approveWebLogin(owner.token, start.code).status

@@ -712,6 +712,25 @@ internal class EntryViewModel(
         rememberAmount.value = on
     }
 
+    /** What is typed so far, for another form to go on with; `null` before it is loaded. */
+    val typed: EntryDraft? get() = draft.value
+
+    /** The user has chosen another account than the form has opened with. */
+    val accountChosen: Boolean get() = draft.value?.accountId != loadedDraft.value?.accountId
+
+    /** Back from the debt form to [kind] with what was typed there; [amount] `null` — the same as here. */
+    fun goOn(kind: EntryKind, date: LocalDate, accountId: AccountId?, amount: AmountExpression?) {
+        accountId?.let(::selectAccount)
+        setDate(date)
+        if (amount != null) {
+            change { old, _ ->
+                val own = if (old.currency == null) old else old.withoutCurrency()
+                own.copy(amount = amount, caret = null, focusedField = AmountSlot.From, carry = MoneyCarry(), pristine = false)
+            }
+        }
+        setKind(kind)
+    }
+
     fun setDate(date: LocalDate) = change { old, _ -> if (old.date == date) old else old.copy(date = date, pristine = false) }
 
     fun save() {

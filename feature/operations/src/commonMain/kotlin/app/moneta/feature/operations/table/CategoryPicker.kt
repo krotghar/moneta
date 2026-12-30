@@ -7,12 +7,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.unit.dp
 import app.moneta.core.designsystem.component.MtAnchoredMenu
 import app.moneta.core.designsystem.theme.MonetaTheme
-import app.moneta.core.model.category.Category
-import app.moneta.core.model.operation.Operation
-import app.moneta.core.model.operation.OperationDetails
 import app.moneta.core.model.operation.categoryId
-import app.moneta.core.model.operation.payeeId
-import app.moneta.feature.operations.picker.logic.PayeeStats
 import app.moneta.feature.operations.table.logic.CategoryMenu
 import app.moneta.feature.operations.table.logic.EditRules
 import app.moneta.feature.operations.table.logic.FieldEdit
@@ -31,7 +26,6 @@ internal fun CategoryPicker(host: TableHost, base: TableBase, menu: TableMenu.Ca
             mode = EditRules.categoryMode(operation.details, base.refs.names.accounts),
             categories = base.refs.categories,
             current = operation.details.categoryId(),
-            guess = base.usualCategory(operation),
             envelopes = envelopes.mapValues { it.value.available.total },
             colorOf = { extended.category(it) },
             noneTitle = noCategoryTitle(operation.details, base.refs.names.accounts),
@@ -39,12 +33,4 @@ internal fun CategoryPicker(host: TableHost, base: TableBase, menu: TableMenu.Ca
         )
     }
     MtAnchoredMenu(menu.anchor, entries, onDismiss, searchHint = "Категория: начните печатать", width = 340.dp)
-}
-
-/** What the payee of [operation] was put into last time; `null` for transfers and debts. */
-internal fun TableBase.usualCategory(operation: Operation): Category? {
-    val details = operation.details
-    if (details !is OperationDetails.Expense && details !is OperationDetails.Income) return null
-    val payee = details.payeeId() ?: return null
-    return PayeeStats.usualCategory(payee, details.kind, operations.rows.mapNotNull { it.operation }, refs.categories, except = operation.id)
 }

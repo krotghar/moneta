@@ -20,9 +20,6 @@ object LocalStateKeys {
     /** Id of the account a new operation starts from (6.10); absent — the first budget account. */
     const val DEFAULT_ACCOUNT = "entry.default_account"
 
-    /** Set to "1" once the notice about the recalculated envelope tree (6.9) was dismissed on this device. */
-    const val BUDGET_TREE_NOTICE_SEEN = "budget.tree_notice_seen"
-
     /** "0" when the daily reminder about operations waiting for «Провести» is turned off (7.6); absent — on. */
     const val REMINDER_ENABLED = "reminder.enabled"
 

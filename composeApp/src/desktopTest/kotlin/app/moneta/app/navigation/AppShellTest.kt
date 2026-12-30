@@ -47,6 +47,10 @@ import app.moneta.core.model.category.CategoryKind
 import app.moneta.core.model.repository.CategoryRepository
 import app.moneta.core.model.common.JoinLink
 import app.moneta.core.model.common.JoinLinkInbox
+import app.moneta.core.model.common.SignInResult
+import app.moneta.core.model.common.WebLoginLinkInbox
+import app.moneta.core.model.common.WebSignIn
+import app.moneta.core.model.common.WebSignInCheck
 import app.moneta.core.model.common.PeriodUnit
 import app.moneta.core.model.common.TodaySource
 import app.moneta.core.model.money.CurrencyCode
@@ -119,6 +123,14 @@ class AppShellTest {
     private lateinit var main: TestMain
     private val quickEntries = QuickEntryInbox()
     private val joinLinks = JoinLinkInbox()
+    private val webLogins = WebLoginLinkInbox()
+    private var webMember: String? = "Мама"
+    private val approvedWebCodes = mutableListOf<String>()
+    private val webSignIn = object : WebSignIn {
+        override suspend fun memberName(): String? = webMember
+        override suspend fun inspect(code: String): WebSignInCheck = WebSignInCheck.Found("Chrome · macOS")
+        override suspend fun approve(code: String): SignInResult = SignInResult.Approved.also { approvedWebCodes += code }
+    }
     private lateinit var application: KoinApplication
     private val koin: Koin get() = application.koin
     private var cash: AccountId? = null
@@ -142,6 +154,8 @@ class AppShellTest {
             single<SyncTokenStore> { InMemorySyncTokenStore() }
             single<PlatformSync> { PlatformSync { } }
             single { joinLinks }
+            single { webLogins }
+            single<WebSignIn> { webSignIn }
             single<TodaySource> { TodaySource { flowOf(day) } }
         }
         application = koinApplication { modules(listOf(appModule, databaseModule(platform), ratesModule, syncModule) + featureModules + replaced) }
@@ -288,11 +302,8 @@ class AppShellTest {
         await("the form") { has("Изменить операцию") }
     }
 
-    /** The entry form of a new operation, from the entry line. */
     private fun openNewForm() {
-        press(Key.N, 'n')
-        click("Тип операции: Расход")
-        click("В форме…")
+        click("Новая операция")
         await("the card") { has("Сумма расхода") }
     }
 
@@ -529,6 +540,56 @@ class AppShellTest {
     }
 
     @Test
+    fun `WHEN the QR of the web sign-in is read over typed text EXPECT the question with the browser and nothing approved or lost`() {
+        // Prepare
+        seed()
+        show(COMPACT)
+        typedNewOperation()
+
+        // Do
+        webLogins.offer("ABC234")
+        await("the question") { has("Разрешить вход?") }
+        val named = has("Chrome · macOS", part = true) && has("ABC 234", part = true)
+        click("Отмена", last = true)
+        await("the dialog gone") { !has("Разрешить вход?") }
+
+        // Check
+        val actual = listOf(named, approvedWebCodes, has("Сумма расхода"), webLogins.pending.value)
+        assertEquals(listOf<Any?>(true, emptyList<String>(), true, null), actual)
+    }
+
+    @Test
+    fun `WHEN the user allows the sign-in from the QR EXPECT its code approved`() {
+        // Prepare
+        seed()
+        show(COMPACT)
+        webLogins.offer("ABC234")
+        await("the question") { has("Разрешить вход?") }
+
+        // Do
+        click("Разрешить вход")
+        await("the answer") { has("Вход подтверждён") }
+
+        // Check
+        assertEquals(listOf("ABC234"), approvedWebCodes)
+    }
+
+    @Test
+    fun `WHEN the QR is read on a phone outside a family EXPECT the reason`() {
+        // Prepare
+        webMember = null
+        seed()
+        show(COMPACT)
+
+        // Do
+        webLogins.offer("ABC234")
+        await("the reason") { has("Войти можно только с устройства, которое в семье.") }
+
+        // Check
+        assertEquals(emptyList(), approvedWebCodes)
+    }
+
+    @Test
     fun `WHEN an invitation link arrives over typed text and the user stays EXPECT the entry kept and the link dropped`() {
         // Prepare
         seed()
@@ -605,6 +666,60 @@ class AppShellTest {
     }
 
     @Test
+    fun `WHEN a new operation is asked again over typed text EXPECT the same form and no question`() {
+        // Prepare
+        seed()
+        show(WIDE)
+        typedNewOperation()
+        press(Key.Five, '5')
+        val expected = listOf(false, true, true)
+
+        // Do
+        click("Новая операция", atStart = true)
+        frames(60)
+        val kept = has("55")
+        press(Key.Six, '6')
+        val actual = listOf(has(QUESTION), kept, has("556"))
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN N is pressed in another section EXPECT the entry line and no form`() {
+        // Prepare
+        seed()
+        show(WIDE)
+        press(Key.Three, '3')
+        val expected = Triple("Операции", true, false)
+
+        // Do
+        press(Key.N, 'n')
+        await("the line") { lineOpen() }
+        val actual = Triple(selected(), lineOpen(), has("Сумма расхода"))
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a new operation is asked in another section EXPECT its form over the operations`() {
+        // Prepare
+        seed()
+        show(WIDE)
+        press(Key.Three, '3')
+        val expected = "Операции" to false
+
+        // Do
+        click("Новая операция")
+        await("the form") { has("Сумма расхода") }
+        val actual = selected() to lineOpen()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN a new operation is asked over an edited card EXPECT one question`() {
         // Prepare
         seed()
@@ -617,10 +732,10 @@ class AppShellTest {
         click("Новая операция")
         val asked = has(QUESTION)
         click("Не сохранять")
-        await("the new entry") { has("Удалить операцию").not() && lineOpen() }
-        frames(60)
-        // The cursor is in the line, and nothing has taken it back.
-        val actual = listOf(asked, has(QUESTION), lineOpen())
+        await("the new entry") { !has("Удалить операцию") && has("Сумма расхода") }
+        press(Key.Five, '5')
+        press(Key.Five, '5')
+        val actual = listOf(asked, has(QUESTION), has("55"))
 
         // Check
         assertEquals(expected, actual)
@@ -642,10 +757,10 @@ class AppShellTest {
         await("the question") { has(QUESTION) }
         val asked = has(QUESTION)
         click("Не сохранять")
-        await("the new entry") { lineOpen() && !has("Изменить операцию") }
-        frames(60)
-        // The cursor is in the line, and nothing has taken it back.
-        val actual = listOf(asked, has(QUESTION), lineOpen())
+        await("the new entry") { !has("Изменить операцию") && has("Сумма расхода") }
+        press(Key.Five, '5')
+        press(Key.Five, '5')
+        val actual = listOf(asked, has(QUESTION), has("55"))
 
         // Check
         assertEquals(expected, actual)
@@ -688,6 +803,24 @@ class AppShellTest {
         press(Key.A, command = true)
         await("the bar") { has("Выбрано 1", part = true) }
         val actual = before - bottom()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the form of the next operation is open EXPECT the message of the undo beside it`() {
+        // Prepare
+        seed()
+        show(WIDE)
+        koin.get<UndoHistory>().record("Шаг") {}
+        await("the message") { has("Шаг") }
+        fun box(text: String) = nodes().last { text in it.strings() }.boundsInWindow
+        val expected = true
+
+        // Do
+        openNewForm()
+        val actual = box("Вернуть").right < box("Сумма расхода").left
 
         // Check
         assertEquals(expected, actual)

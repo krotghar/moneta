@@ -103,6 +103,9 @@ class SyncEngine(
     private val local = SyncLocal(q)
     private var stamps: Stamps? = null
 
+    /** The tabs of a browser are one device with a database each: the stamps of each page load carry a node of its own. */
+    private var tabNode: String? = null
+
     private val _status = MutableStateFlow<SyncStatus>(SyncStatus.NotConnected)
     val status: StateFlow<SyncStatus> = _status.asStateFlow()
 
@@ -174,7 +177,7 @@ class SyncEngine(
 
     /**
      * Web tab: becomes the device of an approved web sign-in and pulls the whole family into the (empty, in-memory)
-     * database. [onPulled] gets the number of records received so far. Also used after a page reload with the stored session.
+     * database. [onPulled] gets the number of records received so far. Every page load goes through here.
      */
     suspend fun signIn(server: String, session: SessionResponse, onPulled: (Int) -> Unit = {}): SyncResult {
         lock.withLock {
@@ -182,6 +185,7 @@ class SyncEngine(
             db {
                 wipe()
                 adopt(normalize(server), session)
+                tabNode = session.deviceId + "-" + newId().filter { it != '-' }.take(TAB_NODE_LENGTH)
                 local.appliedFieldsRevision = FieldRevisions.CURRENT
                 local.repairLeft = emptySet()
             }
@@ -554,6 +558,7 @@ class SyncEngine(
         local.authorId = session.memberId
         local.lastHlc = null
         stamps = null
+        tabNode = null
         _family.value = null
     }
 
@@ -580,7 +585,7 @@ class SyncEngine(
 
     /** Inside a transaction. Takes the stored last stamp every time: another engine of the process (the worker) may have moved it. */
     private fun stamps(): Stamps {
-        val s = stamps ?: Stamps(local.deviceId ?: "local") { clock.now().toEpochMilliseconds() }.also { stamps = it }
+        val s = stamps ?: Stamps(tabNode ?: local.deviceId ?: "local") { clock.now().toEpochMilliseconds() }.also { stamps = it }
         storedHlc()?.let(s::receive)
         return s
     }
@@ -660,6 +665,7 @@ class SyncEngine(
         /** One sync at a time per process: the UI engine and a WorkManager worker may both exist. */
         val processLock = Mutex()
         const val REVOKED = "REVOKED"
+        private const val TAB_NODE_LENGTH = 8
         const val DEFAULT_VACUUM_MIN_FREE_BYTES = 4L * 1024 * 1024
         val PULL_SCOPE = "${SyncLimits.PROTOCOL_VERSION}:" + app.moneta.sync.protocol.merge.EntityType.entries.joinToString(",") { it.name } +
             // The last part is a repair: what the server silently refused from versions up to 1.3.1 is found by a full load.

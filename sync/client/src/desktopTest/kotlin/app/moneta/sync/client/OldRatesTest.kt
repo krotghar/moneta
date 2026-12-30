@@ -33,12 +33,13 @@ import app.moneta.core.rates.source.OfficialSnapshot
 import app.moneta.core.rates.source.RatesSourceException
 import app.moneta.server.rates.RatesSources
 import app.moneta.sync.client.api.SyncApi
-import app.moneta.sync.client.web.InMemoryWebSessionStore
+import app.moneta.sync.client.web.WebSessionStore
 import app.moneta.sync.client.web.WebSessionTokenStore
 import app.moneta.sync.client.web.WebSignInFlow
-import app.moneta.sync.client.web.WebTabLock
 import app.moneta.sync.client.web.WebTabState
 import app.moneta.sync.protocol.api.RatesResponse
+import io.ktor.client.plugins.cookies.AcceptAllCookiesStorage
+import io.ktor.client.plugins.cookies.CookiesStorage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -132,9 +133,10 @@ class OldRatesTest {
     private fun client(
         name: String,
         tokens: SyncTokenStore = InMemorySyncTokenStore(),
+        cookies: CookiesStorage? = null,
         wrapApi: (SyncApi) -> SyncApi = { it },
     ): TestClient {
-        val client = TestClient(name, start, tokens = tokens, wrapApi = wrapApi)
+        val client = TestClient(name, start, tokens = tokens, cookies = cookies, wrapApi = wrapApi)
         client.koin.loadModules(
             listOf(
                 module {
@@ -182,9 +184,9 @@ class OldRatesTest {
     }
 
     private suspend fun webTab(): TestClient {
-        val store = InMemoryWebSessionStore()
-        val tab = client("tab", WebSessionTokenStore(store))
-        val flow = WebSignInFlow(tab.api, tab.engine, store, WebTabLock { true }, server.url, "Chrome · macOS", pollMillis = 20)
+        val store = WebSessionStore()
+        val tab = client("tab", WebSessionTokenStore(store), AcceptAllCookiesStorage())
+        val flow = WebSignInFlow(tab.api, tab.engine, store, OnlyTab, server.url, "Chrome · macOS", pollMillis = 20)
         flows.launch { flow.run() }
         withTimeout(20_000) {
             val code = (flow.state.first { it is WebTabState.SignIn && it.code != null } as WebTabState.SignIn).code!!

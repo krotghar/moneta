@@ -188,7 +188,7 @@ class LineDraftTest {
         val expected = LineDraft(EntryKind.Transfer, today, cardId, depositId)
 
         // Do
-        val actual = transfer.copy(payee = "Кофе", categoryId = cafeId, categoryChosen = true, comment = "x").next()
+        val actual = transfer.copy(payee = "Кофе", categoryId = cafeId, comment = "x").next()
 
         // Check
         assertEquals(expected, actual)
@@ -220,7 +220,7 @@ class LineDraftTest {
             empty.copy(payee = "К"),
             empty.copy(comment = "к"),
             empty.copy(amount = "1"),
-            empty.copy(categoryChosen = true),
+            empty.copy(categoryId = cafeId),
         ).map { it.hasText }
 
         // Check
