@@ -45,13 +45,13 @@ import app.moneta.feature.operations.entry.logic.GoalRowUi
 private val kinds = listOf("Расход", "Доход", "Перевод")
 
 @Composable
-internal fun EntryForm(link: ScrollLink, state: EntryUiState.Ready, model: EntryViewModel, onStep: (EntryStep) -> Unit) {
+internal fun EntryForm(link: ScrollLink, state: EntryUiState.Ready, model: EntryViewModel, look: IosEntryLook, input: AmountInputs?, onStep: (EntryStep) -> Unit) {
     LinkedColumn(link) {
         Column(Modifier.padding(bottom = 24.dp)) {
             if (state.post == null) {
                 NativeSegments(kinds, state.kindIndex, { model.setKind(EntryKind.entries[it]) }, Modifier.padding(horizontal = IosMetrics.Margin))
             }
-            Amount(state, model)
+            if (look == IosEntryLook.Current) Amount(state, model) else AmountCards(state, model, input)
             state.post?.takeIf { it.switchVisible }?.let { RememberAmount(it.switchOn, model::setRememberAmount) }
             if (state.kind == EntryKind.Transfer) {
                 Caption("Откуда")
@@ -117,7 +117,7 @@ private fun Amount(state: EntryUiState.Ready, model: EntryViewModel) {
 }
 
 @Composable
-private fun CurrencyMenu(state: EntryUiState.Ready, model: EntryViewModel) {
+internal fun CurrencyMenu(state: EntryUiState.Ready, model: EntryViewModel) {
     val chip = state.currencyChip ?: return
     val code = chip.label.substringAfterLast(' ')
     val choices = state.currencySheet.map { row -> MenuChoice("${row.code.value}, ${row.avatar}", row.selected) { model.selectCurrency(row.code) } }
@@ -133,7 +133,7 @@ private fun CurrencyMenu(state: EntryUiState.Ready, model: EntryViewModel) {
     }
 }
 
-private const val BALANCE = "баланс "
+internal const val BALANCE = "баланс "
 
 /** One line under the amount: the result of an expression, the future date, the envelope or the account after saving. */
 @Composable
@@ -156,13 +156,17 @@ private fun UnderAmount(state: EntryUiState.Ready, first: AmountFieldUi, onRate:
         )
         balance != null -> Line("${state.fromAccountName}: ${balance.text.removePrefix(BALANCE)}", type, if (balance.negative) colors.red else colors.secondary)
     }
-    state.foreign?.source?.let { source ->
-        Line(source.text, IosTheme.type.footnote)
-        if (source.resetText != null) {
-            Box(Modifier.heightIn(min = 44.dp).clickable(interactionSource = null, indication = null, role = Role.Button, onClick = onRate), contentAlignment = Alignment.Center) {
-                IosText("По курсу", IosTheme.type.subheadline, colors.tint)
-            }
+    state.foreign?.source?.let { SourceLine(it.text, it.resetText != null, onRate) }
+    state.rateText?.let { Line(it, IosTheme.type.footnote) }
+}
+
+/** Where the rate comes from; [resettable] — the amount on the account was typed by hand. */
+@Composable
+internal fun SourceLine(text: String, resettable: Boolean, onRate: () -> Unit) {
+    Line(text, IosTheme.type.footnote)
+    if (resettable) {
+        Box(Modifier.heightIn(min = 44.dp).clickable(interactionSource = null, indication = null, role = Role.Button, onClick = onRate), contentAlignment = Alignment.Center) {
+            IosText("По курсу", IosTheme.type.subheadline, IosTheme.colors.tint)
         }
     }
-    state.rateText?.let { Line(it, IosTheme.type.footnote) }
 }

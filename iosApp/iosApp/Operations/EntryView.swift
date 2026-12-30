@@ -9,8 +9,8 @@ struct EntryView: View {
 
     var body: some View {
         NavigationStack(path: $model.path) {
-            ComposeScreen(model.bar?.title ?? "", model.screen, bottom: model.keypadHeight)
-                .overlay(alignment: .bottom) { if model.bar?.keypadVisible ?? true { KeypadView(controller: model.screen.keypad).accessibilitySortPriority(-1).transition(.move(edge: .bottom)) } }
+            ComposeScreen(model.bar?.title ?? "", model.screen, bottom: model.keypadHeight, ridesKeyboard: model.look == .native)
+                .overlay(alignment: .bottom) { keys }
                 .animation(.snappy(duration: 0.25), value: model.bar?.keypadVisible)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { bars }
@@ -29,6 +29,22 @@ struct EntryView: View {
             Button("Добавить") { model.screen.addPerson(name: model.person) }
         }
         .onChange(of: model.closed) { dismiss() }
+    }
+
+    @ViewBuilder private var keys: some View {
+        if model.look == .native {
+            NativeKeysBar(bar: model.bar, sign: model.screen.typeSign, save: model.screen.save)
+        } else if model.bar?.keypadVisible ?? true {
+            // One view for both: a branch of its own would take the controller away from the other.
+            KeypadView(
+                controller: model.screen.keypad,
+                height: model.look == .compact ? OperationsIos.companion.COMPACT_KEYPAD_HEIGHT : BudgetIos.companion.KEYPAD_HEIGHT,
+                under: model.look == .compact ? -OperationsIos.companion.COMPACT_KEYPAD_UNDER : 8,
+                corner: model.look == .compact ? 14 : 28
+            )
+            .accessibilitySortPriority(-1)
+            .transition(.move(edge: .bottom))
+        }
     }
 
     @ToolbarContentBuilder private var bars: some ToolbarContent {
@@ -63,6 +79,44 @@ struct EntryView: View {
     }
 }
 
+/// Probe: what the system keyboard does not have. It stands on the keyboard, and at the bottom of the sheet without it.
+private struct NativeKeysBar: View {
+    static let height: CGFloat = 54
+
+    let bar: OperationsIosEntryBar?
+    let sign: (Bool) -> Void
+    let save: () -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            if bar?.keypadVisible ?? false {
+                key("Плюс", "add") { sign(true) }
+                key("Минус", "remove") { sign(false) }
+            }
+            Spacer()
+            Button(action: save) {
+                HStack(spacing: 6) {
+                    Image(mt: "check", size: 22)
+                    Text(bar?.doneLabel ?? "Записать").fontWeight(.semibold)
+                }
+                .padding(.horizontal, 8)
+                .frame(height: 32)
+            }
+            .buttonStyle(.glassProminent)
+            .disabled(!(bar?.canSave ?? false) || (bar?.saving ?? false))
+        }
+        .padding(.horizontal, 16)
+        .frame(height: Self.height)
+        .background { Color(.systemGroupedBackground).ignoresSafeArea() }
+    }
+
+    private func key(_ label: String, _ symbol: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) { Image(mt: symbol, size: 24).frame(width: 44, height: 32) }
+            .buttonStyle(.glass)
+            .accessibilityLabel(label)
+    }
+}
+
 @Observable
 final class EntryModel {
     enum Step: Hashable {
@@ -89,7 +143,13 @@ final class EntryModel {
     @ObservationIgnored private var picks: [Step: OperationsIosPickScreen] = [:]
     @ObservationIgnored private(set) var screen: OperationsIosEntryScreen!
 
-    var keypadHeight: CGFloat { bar?.keypadVisible ?? true ? KeypadView.height : 0 }
+    var look: OperationsIosEntryLook { bar?.look ?? screen.firstLook }
+
+    var keypadHeight: CGFloat {
+        if look == .native { return NativeKeysBar.height }
+        guard bar?.keypadVisible ?? true else { return 0 }
+        return look == .compact ? OperationsIos.companion.COMPACT_KEYPAD_HEIGHT - OperationsIos.companion.COMPACT_KEYPAD_UNDER : KeypadView.height
+    }
 
     init(operations: OperationsIos, target: any OperationsIosEntryTarget) {
         screen = operations.entry(target: target, navigator: EntryNavigator(model: self))

@@ -1,5 +1,7 @@
 package app.moneta.ios
 
+import app.moneta.core.designsystem.ios.IOS_COMPACT_KEYPAD_HEIGHT
+import app.moneta.core.designsystem.ios.IOS_COMPACT_KEYPAD_UNDER
 import app.moneta.core.designsystem.ios.IosPlanned
 import app.moneta.feature.operations.ios.IosCategoryPickScreen
 import app.moneta.feature.operations.ios.IosEntryKind
@@ -20,6 +22,12 @@ import app.moneta.feature.operations.ios.IosUncategorizedScreen
 /** The section «Операции» for the native shell. */
 class OperationsIos(moneta: MonetaIos) {
     private val koin = moneta.koin
+
+    companion object {
+        /** Probe, in points. */
+        const val COMPACT_KEYPAD_HEIGHT: Double = IOS_COMPACT_KEYPAD_HEIGHT
+        const val COMPACT_KEYPAD_UNDER: Double = IOS_COMPACT_KEYPAD_UNDER
+    }
 
     fun feed(navigator: IosFeedNavigator) = IosFeedScreen(koin, navigator)
 

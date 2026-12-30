@@ -124,7 +124,7 @@ internal fun AmountLine(field: AmountFieldUi, focused: Boolean, size: Float, mod
 }
 
 @Composable
-private fun blinking(on: Boolean, value: String): Boolean {
+internal fun blinking(on: Boolean, value: String): Boolean {
     var shown by remember { mutableStateOf(true) }
     // The caret is solid while something is typed.
     LaunchedEffect(on, value) {

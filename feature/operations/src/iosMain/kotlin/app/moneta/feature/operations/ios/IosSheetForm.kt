@@ -29,6 +29,9 @@ internal interface SheetForm {
     val categoryMode: CategoryPickMode
     val categoryId: CategoryId?
 
+    /** Probe; a debt has only the entry as it was. */
+    val look: IosEntryLook get() = IosEntryLook.Current
+
     fun selectCategory(id: CategoryId)
     fun save()
     fun onKey(key: KeypadKey)
@@ -40,11 +43,13 @@ internal interface SheetForm {
 }
 
 internal class OperationForm(val model: EntryViewModel) : SheetForm {
+    override val look = IosEntryLook.chosen()
+    val input = if (look == IosEntryLook.Native) AmountInputs(model) else null
     val ready: EntryUiState.Ready? get() = model.state.value as? EntryUiState.Ready
 
     override val bar = combine(model.state, model.edited, model.saving) { state, edited, saving ->
         (state as? EntryUiState.Ready)?.let {
-            IosEntryBar(it.title, it.dateChip, IosDay(it.date), it.lastDay?.let(::IosDay), it.isEdit, it.canSave, it.keypadVisible, edited, saving, doneLabel(it.post != null, it.futureNote != null))
+            IosEntryBar(it.title, it.dateChip, IosDay(it.date), it.lastDay?.let(::IosDay), it.isEdit, it.canSave, it.keypadVisible, edited, saving, doneLabel(it.post != null, it.futureNote != null), look)
         }
     }
     override val messages get() = model.messages
@@ -67,7 +72,7 @@ internal class OperationForm(val model: EntryViewModel) : SheetForm {
     @Composable
     override fun Content(link: ScrollLink, onStep: (EntryStep) -> Unit) {
         val state by model.state.collectAsState()
-        (state as? EntryUiState.Ready)?.let { EntryForm(link, it, model, onStep) }
+        (state as? EntryUiState.Ready)?.let { EntryForm(link, it, model, look, input, onStep) }
     }
 }
 

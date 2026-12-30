@@ -19,12 +19,14 @@ struct ComposeScroll: UIViewControllerRepresentable {
     let link: ScrollLink
     /// Room at the bottom taken by a native bar over the content.
     var bottom: CGFloat = 0
+    var ridesKeyboard = false
 
     func makeUIViewController(context: Context) -> ComposeScrollController {
         ComposeScrollController(content: controller, link: link)
     }
 
     func updateUIViewController(_ controller: ComposeScrollController, context: Context) {
+        controller.ridesKeyboard = ridesKeyboard
         controller.bottom = bottom
     }
 }
@@ -47,6 +49,14 @@ final class ComposeScrollController: UIViewController, UIScrollViewDelegate {
 
     var bottom: CGFloat = 0 {
         didSet { if bottom != oldValue { updateBottom() } }
+    }
+
+    var ridesKeyboard = false {
+        didSet {
+            guard ridesKeyboard != oldValue else { return }
+            scroll.keyboardDismissMode = ridesKeyboard ? .onDrag : .interactive
+            updateBottom()
+        }
     }
 
     /// The system keyboard over the content, without the home indicator.
@@ -149,7 +159,7 @@ final class ComposeScrollController: UIViewController, UIScrollViewDelegate {
     }
 
     private func updateBottom() {
-        let inset = max(bottom, keyboard)
+        let inset = ridesKeyboard ? bottom + keyboard : max(bottom, keyboard)
         scroll.contentInset.bottom = inset
         scroll.verticalScrollIndicatorInsets.bottom = inset
     }
