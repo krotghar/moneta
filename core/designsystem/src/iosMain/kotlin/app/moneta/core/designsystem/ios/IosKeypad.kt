@@ -1,24 +1,32 @@
 package app.moneta.core.designsystem.ios
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerId
+import androidx.compose.ui.input.pointer.PointerInputChange
+import androidx.compose.ui.input.pointer.changedToDown
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -32,106 +40,153 @@ import androidx.compose.ui.unit.sp
 import app.moneta.core.designsystem.component.CalcKey
 import app.moneta.core.designsystem.component.KeypadKey
 import app.moneta.core.designsystem.icon.MtIcon
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
-private val KeyHeight = 46.dp
-private val CalcKeyHeight = 40.dp
-private val Gap = 6.dp
+// A cell is a key with a half of the room around it: the keys stand 6 apart.
+private val CellHeight = 52.dp
+private val CalcCellHeight = 46.dp
+private val Around = 3.dp
 
-/** The height of the keypad without the home indicator, in points: the native side reserves it. */
-const val IOS_KEYPAD_HEIGHT: Double = 4 * 46.0 + 3 * 6.0 + 8.0 + 6.0
+private const val PRESSED_MILLIS = 80L
 
-/** The keypad of amounts in the look of the system one: `1 2 3 ⌫ / 4 5 6 + / 7 8 9 − / , 0 00 ✓`. */
+/** Less than this is a finger that slid. */
+private val SWIPE = 40.dp
+
+/** The height of [IosKeypad] without the home indicator, in points: the native side reserves it. */
+const val IOS_KEYPAD_HEIGHT: Double = 4 * 52.0 + 5.0 + 3.0
+
+/**
+ * The keypad of amounts in the look of the system one: `1 2 3 ⌫ / 4 5 6 + / 7 8 9 − / , 0 00 ✓`. The room between the keys
+ * belongs to them, a finger may slide off its key, and a fast hand loses nothing: see [Presses]. The native side keeps the
+ * swipe of the sheet off it.
+ */
 @Composable
-fun IosKeypad(onKey: (KeypadKey) -> Unit, onDone: () -> Unit, onClear: () -> Unit, doneEnabled: Boolean, doneLabel: String, modifier: Modifier = Modifier, doneSymbol: String = "check") {
-    Column(modifier.fillMaxWidth().padding(start = Gap, end = Gap, top = 8.dp, bottom = 6.dp), verticalArrangement = Arrangement.spacedBy(Gap)) {
-        Line {
-            Digit(1, onKey); Digit(2, onKey); Digit(3, onKey)
-            Key("Стереть", { onKey(KeypadKey.Backspace) }, plain = true, onLongClick = onClear) { MtIcon("backspace", size = 24.dp, tint = IosTheme.colors.label) }
+fun IosKeypad(onKey: (KeypadKey) -> Unit, onDone: () -> Unit, onClear: () -> Unit, doneEnabled: Boolean, doneLabel: String, modifier: Modifier = Modifier, doneSymbol: String = "check", doneSaves: Boolean = true) {
+    val presses = remember { Presses() }
+    @Composable
+    fun RowScope.Digit(value: Int) = Cell(presses, value.toString(), { onKey(KeypadKey.Digit(value)) }) { Sign(value.toString()) }
+    Column(modifier.fillMaxWidth().padding(start = Around, end = Around, top = 5.dp, bottom = Around)) {
+        Row {
+            Digit(1); Digit(2); Digit(3)
+            Cell(presses, "Стереть", { onKey(KeypadKey.Backspace) }, plain = true, onHold = onClear) { MtIcon("backspace", size = 24.dp, tint = IosTheme.colors.label) }
         }
-        Line {
-            Digit(4, onKey); Digit(5, onKey); Digit(6, onKey)
-            Key("Плюс", { onKey(KeypadKey.Plus) }, plain = true) { KeyText("+") }
+        Row {
+            Digit(4); Digit(5); Digit(6)
+            Cell(presses, "Плюс", { onKey(KeypadKey.Plus) }, plain = true) { Sign("+") }
         }
-        Line {
-            Digit(7, onKey); Digit(8, onKey); Digit(9, onKey)
-            Key("Минус", { onKey(KeypadKey.Minus) }, plain = true) { KeyText("\u2212") }
+        Row {
+            Digit(7); Digit(8); Digit(9)
+            Cell(presses, "Минус", { onKey(KeypadKey.Minus) }, plain = true) { Sign("\u2212") }
         }
-        Line {
-            Key("Запятая", { onKey(KeypadKey.Comma) }) { KeyText(",") }
-            Digit(0, onKey)
-            Key("Два нуля", { onKey(KeypadKey.DoubleZero) }) { KeyText("00") }
-            Key(doneLabel, onDone, accent = true, enabled = doneEnabled) { MtIcon(doneSymbol, size = 24.dp, tint = IosTheme.colors.onTint) }
+        Row {
+            Cell(presses, "Запятая", { onKey(KeypadKey.Comma) }) { Sign(",") }
+            Digit(0)
+            Cell(presses, "Два нуля", { onKey(KeypadKey.DoubleZero) }) { Sign("00") }
+            Cell(presses, doneLabel, onDone, accent = true, waitsUp = doneSaves, enabled = doneEnabled) { MtIcon(doneSymbol, size = 24.dp, tint = IosTheme.colors.onTint) }
         }
     }
 }
 
 /** The height of [IosCalcKeypad] without the home indicator, in points. */
-const val IOS_CALC_KEYPAD_HEIGHT: Double = 5 * 40.0 + 4 * 6.0 + 8.0 + 6.0
+const val IOS_CALC_KEYPAD_HEIGHT: Double = 5 * 46.0 + 5.0 + 3.0
 
 /** The keypad of the currency calculator, a row more: `1 2 3 ⌫ / 4 5 6 + / 7 8 9 − / , 0 00 × / C ÷ =`. */
 @Composable
 fun IosCalcKeypad(onKey: (CalcKey) -> Unit, modifier: Modifier = Modifier) {
+    val presses = remember { Presses() }
     @Composable
-    fun RowScope.Sign(label: String, sign: String, key: CalcKey) = Key(label, { onKey(key) }, plain = true, height = CalcKeyHeight) { KeyText(sign) }
+    fun RowScope.Key(label: String, key: CalcKey, sign: String = label, plain: Boolean = false) =
+        Cell(presses, label, { onKey(key) }, plain = plain, height = CalcCellHeight) { Sign(sign) }
 
     @Composable
-    fun RowScope.Number(value: Int) = Key(value.toString(), { onKey(CalcKey.Digit(value)) }, height = CalcKeyHeight) { KeyText(value.toString()) }
-    Column(modifier.fillMaxWidth().padding(start = Gap, end = Gap, top = 8.dp, bottom = 6.dp), verticalArrangement = Arrangement.spacedBy(Gap)) {
-        Line {
-            Number(1); Number(2); Number(3)
-            Key("Стереть", { onKey(CalcKey.Backspace) }, plain = true, onLongClick = { onKey(CalcKey.Clear) }, height = CalcKeyHeight) {
+    fun RowScope.Digit(value: Int) = Key(value.toString(), CalcKey.Digit(value))
+    Column(modifier.fillMaxWidth().padding(start = Around, end = Around, top = 5.dp, bottom = Around)) {
+        Row {
+            Digit(1); Digit(2); Digit(3)
+            Cell(presses, "Стереть", { onKey(CalcKey.Backspace) }, plain = true, onHold = { onKey(CalcKey.Clear) }, height = CalcCellHeight) {
                 MtIcon("backspace", size = 24.dp, tint = IosTheme.colors.label)
             }
         }
-        Line {
-            Number(4); Number(5); Number(6)
-            Sign("Плюс", "+", CalcKey.Plus)
+        Row {
+            Digit(4); Digit(5); Digit(6)
+            Key("Плюс", CalcKey.Plus, "+", plain = true)
         }
-        Line {
-            Number(7); Number(8); Number(9)
-            Sign("Минус", "\u2212", CalcKey.Minus)
+        Row {
+            Digit(7); Digit(8); Digit(9)
+            Key("Минус", CalcKey.Minus, "\u2212", plain = true)
         }
-        Line {
-            Key("Запятая", { onKey(CalcKey.Comma) }, height = CalcKeyHeight) { KeyText(",") }
-            Number(0)
-            Key("Два нуля", { onKey(CalcKey.DoubleZero) }, height = CalcKeyHeight) { KeyText("00") }
-            Sign("Умножить", "×", CalcKey.Times)
+        Row {
+            Key("Запятая", CalcKey.Comma, ",")
+            Digit(0)
+            Key("Два нуля", CalcKey.DoubleZero, "00")
+            Key("Умножить", CalcKey.Times, "×", plain = true)
         }
-        Line {
-            Sign("Очистить", "C", CalcKey.Clear)
-            Sign("Разделить", "÷", CalcKey.Divide)
-            Key("Равно", { onKey(CalcKey.Equals) }, accent = true, height = CalcKeyHeight, share = 2f) {
-                IosText("=", TextStyle(fontSize = 25.sp, lineHeight = 30.sp), IosTheme.colors.onTint)
-            }
+        Row {
+            Key("Очистить", CalcKey.Clear, "C", plain = true)
+            Key("Разделить", CalcKey.Divide, "÷", plain = true)
+            Cell(presses, "Равно", { onKey(CalcKey.Equals) }, accent = true, height = CalcCellHeight, share = 2f) { Sign("=", IosTheme.colors.onTint) }
         }
     }
 }
 
 @Composable
-private fun Line(content: @Composable RowScope.() -> Unit) = Row(horizontalArrangement = Arrangement.spacedBy(Gap), content = content)
+private fun Sign(text: String, color: Color = IosTheme.colors.label) = IosText(text, TextStyle(fontSize = 25.sp, lineHeight = 30.sp), color)
 
-@Composable
-private fun RowScope.Digit(value: Int, onKey: (KeypadKey) -> Unit) =
-    Key(value.toString(), { onKey(KeypadKey.Digit(value)) }) { KeyText(value.toString()) }
+/**
+ * A key is typed when its finger goes up, or earlier, when the next finger comes down: two thumbs type in the order they
+ * touch. A finger that went further than [SWIPE] was a swipe and types nothing.
+ */
+private class Presses {
+    class Press(val id: PointerId, val at: Offset, val waitsUp: Boolean, val type: () -> Unit)
 
-@Composable
-private fun KeyText(text: String) = IosText(text, TextStyle(fontSize = 25.sp, lineHeight = 30.sp), IosTheme.colors.label)
+    private val down = mutableListOf<Press>()
 
+    /** [waitsUp] — only its own finger types it. */
+    fun begin(change: PointerInputChange, waitsUp: Boolean, type: () -> Unit): Press {
+        val waiting = down.filter { !it.waitsUp }
+        down.removeAll(waiting)
+        waiting.forEach { it.type() }
+        return Press(change.id, change.position, waitsUp, type).also { down += it }
+    }
+
+    fun move(change: PointerInputChange, limit: Float) {
+        down.removeAll { it.id == change.id && (change.position - it.at).getDistance() > limit }
+    }
+
+    fun end(change: PointerInputChange) {
+        val press = down.firstOrNull { it.id == change.id } ?: return
+        down -= press
+        // The system has taken the touch away.
+        if (!change.isConsumed) press.type()
+    }
+
+    /** Held long enough for another action; `false` — it is typed already or was a swipe. */
+    fun hold(press: Press): Boolean = down.remove(press)
+}
+
+/** [waitsUp] — the key that saves: only its own finger types it. */
 @Composable
-private fun RowScope.Key(
+private fun RowScope.Cell(
+    presses: Presses,
     label: String,
-    onClick: () -> Unit,
+    onType: () -> Unit,
     plain: Boolean = false,
     accent: Boolean = false,
+    waitsUp: Boolean = false,
     enabled: Boolean = true,
-    onLongClick: (() -> Unit)? = null,
-    height: Dp = KeyHeight,
+    onHold: (() -> Unit)? = null,
+    height: Dp = CellHeight,
     share: Float = 1f,
     content: @Composable () -> Unit,
 ) {
     val colors = IosTheme.colors
-    val touches = remember { MutableInteractionSource() }
-    val pressed by touches.collectIsPressedAsState()
+    val scope = rememberCoroutineScope()
+    var fingers by remember { mutableIntStateOf(0) }
+    val pressed = fingers > 0
+    val active by rememberUpdatedState(enabled)
+    val type by rememberUpdatedState(onType)
+    val hold by rememberUpdatedState(onHold)
     val face = when {
         accent -> colors.tint.copy(alpha = if (!enabled) 0.4f else if (pressed) 0.7f else 1f)
         // A pressed key of the system keyboard turns into the colour of the keyboard and back.
@@ -143,15 +198,44 @@ private fun RowScope.Key(
         Modifier
             .weight(share)
             .height(height)
-            .clip(RoundedCornerShape(9.dp))
-            .background(face)
-            .combinedClickable(touches, indication = null, enabled = enabled, role = Role.Button, onLongClick = onLongClick, onClick = onClick)
-            // The sign on the key would be read after its name.
+            .pointerInput(presses) {
+                val limit = SWIPE.toPx()
+                awaitPointerEventScope {
+                    while (true) {
+                        awaitPointerEvent().changes.forEach { change ->
+                            when {
+                                change.changedToDown() -> if (active) {
+                                    val press = presses.begin(change, waitsUp) { if (active) type() }
+                                    fingers++
+                                    if (hold != null) {
+                                        scope.launch {
+                                            delay(viewConfiguration.longPressTimeoutMillis)
+                                            if (presses.hold(press)) hold?.invoke()
+                                        }
+                                    }
+                                    change.consume()
+                                }
+                                change.changedToUpIgnoreConsumed() -> {
+                                    presses.end(change)
+                                    // A quick touch is seen too.
+                                    scope.launch {
+                                        delay(PRESSED_MILLIS)
+                                        fingers = (fingers - 1).coerceAtLeast(0)
+                                    }
+                                }
+                                else -> presses.move(change, limit)
+                            }
+                        }
+                    }
+                }
+            }
             .clearAndSetSemantics {
                 contentDescription = label
                 role = Role.Button
-                if (enabled) onClick { onClick(); true } else disabled()
-            },
-        contentAlignment = Alignment.Center,
-    ) { content() }
+                if (enabled) onClick { type(); true } else disabled()
+            }
+            .padding(Around),
+    ) {
+        Box(Modifier.fillMaxSize().clip(RoundedCornerShape(9.dp)).background(face), contentAlignment = Alignment.Center) { content() }
+    }
 }

@@ -483,6 +483,7 @@ internal class IosAssignPage(private val models: BudgetModels, private val host:
             doneEnabled = state != null,
             doneLabel = if (state?.isLast == true) "Скрыть клавиатуру" else "Дальше",
             doneSymbol = if (state?.isLast == true) "keyboard_hide" else "arrow_downward",
+            doneSaves = false,
         )
     }
 }

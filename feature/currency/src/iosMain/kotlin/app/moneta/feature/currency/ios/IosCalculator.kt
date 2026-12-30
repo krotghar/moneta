@@ -81,10 +81,11 @@ class IosCalculatorScreen(koin: Koin) : IosScreen() {
     private fun Amount(state: CalculatorState) {
         // A note stands in place of the number after a division by zero.
         val number = state.valueText.any { it.isDigit() }
-        val text = if (number && state.sourceSign.isNotEmpty()) "${state.valueText}\u00a0${state.sourceSign}" else state.valueText
+        val sign = state.sourceSign.takeIf { number && it.isNotEmpty() }
+        val spoken = listOfNotNull(state.valueText, sign).joinToString("\u00a0")
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             IosText(state.sourceLabel, IosTheme.type.subheadline.copy(textAlign = TextAlign.Center), IosTheme.colors.secondary)
-            TypedAmountLine(text, state.valueText == "0" && state.expressionText == null, listOfNotNull(spokenAmount(text), state.expressionText?.let(::spokenAmount)).joinToString(", "), least = 40f)
+            TypedAmountLine(state.valueText, sign, state.valueText == "0" && state.expressionText == null, listOfNotNull(spokenAmount(spoken), state.expressionText?.let(::spokenAmount)).joinToString(", "), least = 40f)
             // The line keeps its place: the list does not jump at the first sign.
             if (state.expressionText != null || !IosTheme.type.huge) IosText(
                 state.expressionText ?: " ",

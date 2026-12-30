@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -26,6 +25,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -33,6 +35,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
@@ -43,12 +46,18 @@ import kotlinx.coroutines.delay
 
 private const val BLINK_MILLIS = 500L
 
+private val CaretGap = 2.dp
+private val CaretWidth = 2.dp
+
+/** The height of the caret, in the sizes of the text. */
+private const val CARET_PART = 0.82f
+
 /** The least part of its size a sum is shown with. */
 private const val SMALLEST = 0.6f
 
 /** A sum that says the most on the screen: as large as [least], or as the text around it if that is larger; it gets smaller only when the width does not take it. */
 @Composable
-fun BigAmount(text: String, color: Color, modifier: Modifier = Modifier, least: Float = 34f, symbol: String? = null) {
+fun BigAmount(text: String, color: Color, modifier: Modifier = Modifier, least: Float = 34f, symbol: String? = null, onLayout: ((TextLayoutResult) -> Unit)? = null) {
     val size = maxOf(least, IosTheme.type.body.fontSize.value)
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
         if (symbol != null) MtIcon(symbol, size = (size * 0.8f).dp, tint = color)
@@ -56,6 +65,7 @@ fun BigAmount(text: String, color: Color, modifier: Modifier = Modifier, least: 
             text,
             Modifier.weight(1f, fill = false),
             style = TextStyle(fontWeight = FontWeight.Bold, letterSpacing = 0.2.sp, lineHeight = (size * 1.2f).sp, color = color).tabular(),
+            onTextLayout = onLayout,
             maxLines = 1,
             softWrap = false,
             autoSize = TextAutoSize.StepBased(minFontSize = minOf(17f, size * SMALLEST).sp, maxFontSize = size.sp, stepSize = 0.5.sp),
@@ -63,27 +73,37 @@ fun BigAmount(text: String, color: Color, modifier: Modifier = Modifier, least: 
     }
 }
 
-/** The amount typed on the keypad, in the middle, with a caret. [spoken] — what VoiceOver reads. */
+/** The amount typed on the keypad, in the middle: the caret stands after [value], the currency after the caret. [spoken] — what VoiceOver reads. */
 @Composable
-fun TypedAmountLine(text: String, empty: Boolean, spoken: String, modifier: Modifier = Modifier, least: Float = 46f) {
+fun TypedAmountLine(value: String, symbol: String?, empty: Boolean, spoken: String, modifier: Modifier = Modifier, least: Float = 46f) {
     val size = maxOf(least, IosTheme.type.body.fontSize.value)
     val colors = IosTheme.colors
     var caret by remember { mutableStateOf(true) }
+    var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
     // The caret is solid while something is typed.
-    LaunchedEffect(text) {
+    LaunchedEffect(value) {
         caret = true
         while (true) {
             delay(BLINK_MILLIS)
             caret = !caret
         }
     }
-    Row(
-        modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = spoken },
-        horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        BigAmount(text, if (empty) colors.tertiary else colors.label, Modifier.weight(1f, fill = false), size)
-        Box(Modifier.size(2.dp, (size * 0.82f).dp).background(if (caret) colors.tint else Color.Transparent))
+    Box(modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = spoken }, contentAlignment = Alignment.Center) {
+        BigAmount(
+            if (symbol == null) value else "$value\u00A0$symbol",
+            if (empty) colors.tertiary else colors.label,
+            // The caret does not go past the edge of a sum without a currency.
+            Modifier.padding(horizontal = CaretGap + CaretWidth).drawWithContent {
+                drawContent()
+                val text = layout ?: return@drawWithContent
+                if (!caret) return@drawWithContent
+                val height = text.layoutInput.style.fontSize.toPx() * CARET_PART
+                val x = text.getHorizontalPosition(value.length.coerceAtMost(text.layoutInput.text.length), true) + CaretGap.toPx()
+                drawRect(colors.tint, Offset(x, (this.size.height - height) / 2), Size(CaretWidth.toPx(), height))
+            },
+            size,
+            onLayout = { layout = it },
+        )
     }
 }
 
@@ -126,9 +146,9 @@ val ScrollLink.bars: Float get() = topInset + bottomInset
 /**
  * Moves the list of [LinkedList] so that the item at [index] is seen whole, [margin] points away from the bars; does nothing
  * when it is. [fromTop] — nobody has scrolled the list yet: it stands at its top if the item is seen there. The heights of the
- * rows above may be estimates, so the place is right to a row.
+ * rows above may be estimates, so the place is right to a row. [onEdge] — the bar at the bottom cuts no item.
  */
-fun ScrollLink.reveal(index: Int, state: LazyListState, density: Density, fromTop: Boolean = false, margin: Float = 8f) {
+fun ScrollLink.reveal(index: Int, state: LazyListState, density: Density, fromTop: Boolean = false, margin: Float = 8f, onEdge: Boolean = false) {
     if (index !in 0 until heights.size) return
     val viewport = state.layoutInfo.viewportSize.height / density.density
     if (viewport <= 0f) return
@@ -142,8 +162,15 @@ fun ScrollLink.reveal(index: Int, state: LazyListState, density: Density, fromTo
         else -> now
     }
     val end = (heights.total - room).coerceAtLeast(0.0).toFloat()
-    val place = target.coerceIn(0f, end)
+    val near = target.coerceIn(0f, end)
+    val place = if (onEdge) heights.placeOnEdge(index, room, near) else near
     if (place != offset) onScrollRequest(place.toDouble(), !fromTop)
+}
+
+/** See [HeightIndex.growth]; the room is what the bars leave of the list. */
+fun ScrollLink.growth(state: LazyListState, density: Density, now: Float, limits: ClosedFloatingPointRange<Float>, grows: (Int) -> Boolean): Float? {
+    val viewport = state.layoutInfo.viewportSize.height / density.density
+    return if (viewport <= 0f) null else heights.growth(viewport - bars, now, limits, grows)
 }
 
 /** The five largest sizes of the system: a row has no room for anything beside its text. */
