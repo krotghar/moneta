@@ -6,8 +6,10 @@ import app.moneta.core.model.account.LoanPaymentKind
 import app.moneta.core.model.account.plan.LoanSchedule
 import app.moneta.core.model.account.plan.nextIndex
 import app.moneta.core.model.account.plan.schedule
+import app.moneta.core.model.money.Money
 import app.moneta.feature.accounts.card.CardPlanMapper
 import app.moneta.feature.accounts.card.LoanRowState
+import app.moneta.feature.accounts.logic.approx
 import app.moneta.feature.accounts.logic.approxPlain
 import app.moneta.feature.accounts.logic.loanPlanOf
 import kotlinx.datetime.LocalDate
@@ -21,6 +23,9 @@ data class LoanFullRowUi(
     val state: LoanRowState,
 )
 
+/** The payments still ahead: [payment] is the nearest one, [left] counts it too; [even] — all of them but the last are equal. */
+data class LoanAheadUi(val payment: Money, val day: Int, val left: Int, val even: Boolean)
+
 /** [rows] are the whole schedule, [firstVisible] the row to scroll to; without rows [note] says why. */
 data class LoanScheduleUi(
     val title: String,
@@ -28,6 +33,8 @@ data class LoanScheduleUi(
     val rows: List<LoanFullRowUi>,
     val firstVisible: Int,
     val note: String?,
+    /** `null` when everything is paid or there is no schedule. */
+    val ahead: LoanAheadUi? = null,
 )
 
 internal object LoanScheduleMapper {
@@ -65,7 +72,14 @@ internal object LoanScheduleMapper {
                         },
                     )
                 }
-                LoanScheduleUi(title, summary, rows, maxOf(0, (next ?: rows.size) - ROWS_BEFORE_NEXT), null)
+                LoanScheduleUi(title, summary, rows, maxOf(0, (next ?: rows.size) - ROWS_BEFORE_NEXT), null, ahead = next?.let { index ->
+                    LoanAheadUi(
+                        payment = approx(built.rows[index].paymentMinor, account.currency),
+                        day = terms.startDate.day,
+                        left = built.rows.size - index,
+                        even = plan.kind == LoanPaymentKind.ANNUITY || plan.manualPaymentMinor != null,
+                    )
+                })
             }
         }
     }

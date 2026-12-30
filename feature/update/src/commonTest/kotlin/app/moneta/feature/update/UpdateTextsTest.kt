@@ -337,7 +337,7 @@ class UpdateTextsTest {
     }
 
     @Test
-    fun `WHEN blocking meta built EXPECT new version, size and date`() {
+    fun `WHEN blocking meta built EXPECT new version size and date`() {
         // Prepare
         val expected = "Новая версия 0.2.1 · 18,4 МБ · от 3 декабря"
 

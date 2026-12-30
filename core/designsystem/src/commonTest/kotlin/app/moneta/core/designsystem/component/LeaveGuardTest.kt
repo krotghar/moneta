@@ -64,7 +64,7 @@ class LeaveGuardTest {
     }
 
     @Test
-    fun `WHEN answered to save EXPECT the move only after the form is saved, instead of showing the result`() {
+    fun `WHEN answered to save EXPECT the move only after the form is saved instead of showing the result`() {
         // Prepare
         val form = attached()
         guard.leave(move)
@@ -96,7 +96,7 @@ class LeaveGuardTest {
     }
 
     @Test
-    fun `WHEN answered to stay EXPECT no move, even after a later save`() {
+    fun `WHEN answered to stay EXPECT no move even after a later save`() {
         // Prepare
         val form = attached()
         guard.leave(move)

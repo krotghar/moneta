@@ -127,7 +127,7 @@ class FreeSummaryTest {
     }
 
     @Test
-    fun `WHEN month has incomes, a past minus and later allocations EXPECT a part for each`() {
+    fun `WHEN month has incomes a past minus and later allocations EXPECT a part for each`() {
         // Prepare
         val expected = listOf(
             FreeKind.Previous, FreeKind.Income, FreeKind.FromSavings, FreeKind.TransfersOut, FreeKind.Overspending, FreeKind.Allocated, FreeKind.SetAside,

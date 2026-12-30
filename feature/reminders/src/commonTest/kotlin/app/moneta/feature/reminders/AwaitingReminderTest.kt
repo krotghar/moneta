@@ -73,7 +73,7 @@ class AwaitingReminderTest {
     }
 
     @Test
-    fun `WHEN the same set was already shown today EXPECT no repeat, but a new set or a new day is shown`() {
+    fun `WHEN the same set was already shown today EXPECT no repeat but a new set or a new day is shown`() {
         // Prepare
         val shown = AwaitingReminder.stamp(today, awaitingOne)
         val expected = listOf(false, true, true)
@@ -90,7 +90,7 @@ class AwaitingReminderTest {
     }
 
     @Test
-    fun `WHEN four operations wait EXPECT count in the title, three lines and the rest`() {
+    fun `WHEN four operations wait EXPECT count in the title three lines and the rest`() {
         // Prepare
         val expected = ReminderText(
             title = "Ждут подтверждения: 4",
@@ -126,7 +126,7 @@ class AwaitingReminderTest {
     }
 
     @Test
-    fun `WHEN next reminder time is counted in Yerevan EXPECT the coming 10 00, tomorrow once it passed, across the year end`() {
+    fun `WHEN next reminder time is counted in Yerevan EXPECT the coming 10 00 tomorrow once it passed across the year end`() {
         // Prepare
         val expected = listOf(1.hours, 24.hours, 18.hours + 30.minutes, 10.hours + 1.minutes)
 
@@ -143,7 +143,7 @@ class AwaitingReminderTest {
     }
 
     @Test
-    fun `WHEN permission moment is checked EXPECT yes for awaited or future one-time, no for nothing or already posted ahead`() {
+    fun `WHEN permission moment is checked EXPECT yes for awaited or future one-time no for nothing or already posted ahead`() {
         // Prepare
         val future = groceries.copy(rule = OneTimePlan.rule(tomorrow))
         val postedAhead = setOf(OccurrenceKey(future.id, tomorrow))

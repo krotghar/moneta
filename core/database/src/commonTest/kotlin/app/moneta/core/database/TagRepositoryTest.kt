@@ -120,7 +120,7 @@ class TagRepositoryTest {
         database.syncQueries.allTags().executeAsList() + database.changeLogQueries.selectAll().executeAsList()
 
     @Test
-    fun `WHEN deleted tag restored EXPECT it observed with same id, meta and import key and the change logged`() = runTest(dispatcher) {
+    fun `WHEN deleted tag restored EXPECT it observed with same id meta and import key and the change logged`() = runTest(dispatcher) {
         // Prepare
         val id = repository.create(trip, tripRef)
         val expected = repository.observeTags().first() to listOf("CREATE", "DELETE", "UPDATE")

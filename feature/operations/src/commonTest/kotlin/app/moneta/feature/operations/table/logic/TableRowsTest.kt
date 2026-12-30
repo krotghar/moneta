@@ -25,7 +25,7 @@ class TableRowsTest {
     private fun row(operation: Operation, refs: TableRefs = refsWith()): TableRow = TableRowMapper.map(listOf(operation), refs, emptySet()).rows.single()
 
     @Test
-    fun `WHEN operation has a payee, a person, two accounts, only a category or nothing EXPECT the title by the first of them`() {
+    fun `WHEN operation has a payee a person two accounts only a category or nothing EXPECT the title by the first of them`() {
         // Prepare
         val noPayee = expense.copy(details = OperationDetails.Expense(cardId, 100, cafeId, null))
         val bare = expense.copy(details = OperationDetails.Expense(cardId, 100, null, null))
@@ -81,7 +81,7 @@ class TableRowsTest {
     }
 
     @Test
-    fun `WHEN account is in dollars EXPECT its amount in the main currency too, none without a rate`() {
+    fun `WHEN account is in dollars EXPECT its amount in the main currency too none without a rate`() {
         // Prepare
         val dollars = expense.copy(details = OperationDetails.Expense(usdCardId, 1_000, null, null))
         val expected = listOf<Long?>(500_000, 390_000, null)
@@ -94,7 +94,7 @@ class TableRowsTest {
     }
 
     @Test
-    fun `WHEN texts are asked EXPECT date, sign by the kind, tags by name and the author`() {
+    fun `WHEN texts are asked EXPECT date sign by the kind tags by name and the author`() {
         // Prepare
         val expected = listOf(
             "28 ноя", formatAmount(Money(500_000, AMD), AmountSign.Minus), formatAmount(Money(500_000, AMD), AmountSign.Plus),
@@ -147,7 +147,7 @@ class TableRowsTest {
     }
 
     @Test
-    fun `WHEN occurrences are mapped EXPECT planned rows, the past one overdue, one of an unknown account left out`() {
+    fun `WHEN occurrences are mapped EXPECT planned rows the past one overdue one of an unknown account left out`() {
         // Prepare
         val occurrences = listOf(
             PlannedOccurrence(monthlyRule, LocalDate(2026, 11, 28)),

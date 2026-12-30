@@ -100,7 +100,9 @@ internal class SyncViewModel(
     }
 
     fun join(input: JoinInput) = run(SyncAction.Join, closeForm = true) {
-        engine.join(input.server, normalizeInviteCode(input.code), input.memberName.trim(), input.deviceName.trim())
+        engine.join(input.server, normalizeInviteCode(input.code), input.memberName.trim(), input.deviceName.trim()) { count ->
+            local.update { it.copy(received = count) }
+        }
     }
 
     fun sync() = run(SyncAction.Sync) { engine.sync() }
@@ -128,7 +130,7 @@ internal class SyncViewModel(
 
     private fun run(action: SyncAction, closeForm: Boolean = false, block: suspend () -> Unit) {
         if (local.value.busy) return
-        local.update { it.copy(busy = true, error = null) }
+        local.update { it.copy(busy = true, error = null, received = null) }
         viewModelScope.launch {
             try {
                 block()

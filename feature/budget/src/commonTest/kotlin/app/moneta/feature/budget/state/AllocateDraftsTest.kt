@@ -102,7 +102,7 @@ class AllocateDraftsTest {
     }
 
     @Test
-    fun `WHEN value typed, written and snapshot shows the base EXPECT draft stays`() {
+    fun `WHEN value typed written and snapshot shows the base EXPECT draft stays`() {
         // Prepare
         val expected = mapOf(food to Draft(amd(500), setOf(amd(0)), written = true))
 

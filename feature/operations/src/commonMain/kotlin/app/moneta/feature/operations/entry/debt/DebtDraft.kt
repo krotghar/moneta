@@ -91,6 +91,6 @@ internal data class DebtDraft(
         val direction = kind.direction(iOwe)
         val envelope = categoryId.takeIf { direction == DebtDirection.GIVEN && account.inBudget }
         val details = OperationDetails.Debt(account.id, minor, direction, counterparty, envelope)
-        return OperationInput(date, details, comment, tagIds)
+        return OperationInput(date, details, comment?.trim()?.ifEmpty { null }, tagIds)
     }
 }

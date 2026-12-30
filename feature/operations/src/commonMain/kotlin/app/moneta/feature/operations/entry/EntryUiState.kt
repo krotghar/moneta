@@ -5,6 +5,7 @@ import app.moneta.core.designsystem.component.CategoryPickerItem
 import app.moneta.core.designsystem.component.TagLabel
 import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.category.CategoryId
+import app.moneta.core.model.money.Money
 import app.moneta.feature.operations.entry.debt.DebtEntryTarget
 import app.moneta.core.model.tag.TagId
 import app.moneta.feature.operations.entry.logic.AmountSlot
@@ -128,6 +129,8 @@ internal sealed interface EntryUiState {
         val envelopeSpec: EnvelopeSpec? = null,
         /** «В цель» / «Из цели» when the account of the operation has goals (8.7). */
         val goalRow: GoalRowUi? = null,
+        /** What is left in the envelopes with the draft counted in, by the key of the grid tile. */
+        val envelopes: Map<String, Money> = emptyMap(),
     ) : EntryUiState {
 
         fun withEnvelope(line: EnvelopeLineUi?): Ready = when (envelopeSpec?.slot) {

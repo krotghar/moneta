@@ -263,7 +263,7 @@ class OverviewTextsTest {
     }
 
     @Test
-    fun `WHEN total grew against the base EXPECT lowercased label, sum and percent`() {
+    fun `WHEN total grew against the base EXPECT lowercased label sum and percent`() {
         // Prepare
         val delta = Delta(amd(341_700), amd(368_200), amd(26_500), 26_500.0 / 341_700, isNew = false)
         val expected = "к 18 октября +26${T}500${NB}֏ (+8\u00A0%)"
@@ -302,7 +302,7 @@ class OverviewTextsTest {
     }
 
     @Test
-    fun `WHEN the period month is running EXPECT usual by the day, change and share`() {
+    fun `WHEN the period month is running EXPECT usual by the day change and share`() {
         // Prepare
         val delta = Delta(amd(21_600), amd(28_900), amd(7_300), 7_300.0 / 21_600, isNew = false)
         val expected = "обычно к 18-му 21${T}600${NB}֏ · +7${T}300${NB}֏ (+34\u00A0%) · 8\u00A0% всех расходов"

@@ -1,9 +1,17 @@
+import org.jetbrains.kotlin.gradle.plugin.mpp.NativeBuildType
+import org.jetbrains.kotlin.gradle.targets.native.tasks.KotlinNativeSimulatorTest
+
 plugins {
     alias(libs.plugins.moneta.kmp.library)
     alias(libs.plugins.kotlin.serialization)
 }
 
 kotlin {
+    // The Keychain refuses a process without entitlements; on the simulator they are a section of the binary.
+    iosSimulatorArm64().binaries.getTest(NativeBuildType.DEBUG).linkerOpts(
+        "-sectcreate", "__TEXT", "__entitlements", file("src/iosTest/keychain.entitlements").path,
+    )
+
     sourceSets {
         commonMain.dependencies {
             api(projects.core.database)
@@ -18,14 +26,19 @@ kotlin {
             implementation(libs.ktor.client.okhttp)
             implementation(libs.androidx.work.runtime)
         }
+        iosMain.dependencies {
+            implementation(libs.ktor.client.darwin)
+        }
         wasmJsMain.dependencies {
             implementation(libs.ktor.client.js)
         }
         getByName("desktopMain").dependencies {
             implementation(libs.ktor.client.okhttp)
         }
-        getByName("desktopTest").dependencies {
+        commonTest.dependencies {
             implementation(libs.kotlinx.coroutines.test)
+        }
+        getByName("desktopTest").dependencies {
             implementation(libs.sqldelight.sqlite.driver)
             implementation(projects.core.budget)
             implementation(projects.core.analytics)
@@ -41,8 +54,11 @@ kotlin {
     }
 }
 
-tasks.withType<Test>().configureEach {
-    listOf("moneta.live.url", "moneta.live.secret").forEach { key ->
-        providers.gradleProperty(key).orNull?.let { systemProperty(key, it) }
-    }
+// The Keychain answers only on a booted simulator, see `moneta.ios.simulator` in the convention plugin.
+if (!providers.gradleProperty("moneta.ios.simulator").isPresent) {
+    tasks.withType<KotlinNativeSimulatorTest>().configureEach { filter.excludeTestsMatching("*.KeychainSyncTokenStoreTest") }
 }
+
+val liveServer = listOf("moneta.live.url", "moneta.live.secret").mapNotNull { key -> providers.gradleProperty(key).orNull?.let { key to it } }
+tasks.withType<Test>().configureEach { liveServer.forEach { (key, value) -> systemProperty(key, value) } }
+tasks.withType<KotlinNativeSimulatorTest>().configureEach { liveServer.forEach { (key, value) -> environment("SIMCTL_CHILD_$key", value) } }

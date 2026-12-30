@@ -177,7 +177,7 @@ class MenuTest {
     }
 
     @Test
-    fun `WHEN items match in different ways EXPECT the start, then a word, then a part, then the group`() {
+    fun `WHEN items match in different ways EXPECT the start then a word then a part then the group`() {
         // Prepare
         fun item(text: String, group: String = "") = MtMenuEntry.Item(text, keywords = group) {}
         val ranked = listOf(item("Каршеринг"), item("Новая карта"), item("Чекарня"), item("Обед", "Карманные"))
@@ -194,7 +194,7 @@ class MenuTest {
     }
 
     @Test
-    fun `WHEN an item is named exactly by the query EXPECT it, above its group and the hint above the list`() {
+    fun `WHEN an item is named exactly by the query EXPECT it above its group and the hint above the list`() {
         // Prepare
         fun item(text: String, group: String = "") = MtMenuEntry.Item(text, keywords = group) {}
         val items = listOf(
@@ -212,7 +212,7 @@ class MenuTest {
     }
 
     @Test
-    fun `WHEN the query is the name of a group with money of its own EXPECT it, above a longer name that comes first`() {
+    fun `WHEN the query is the name of a group with money of its own EXPECT it above a longer name that comes first`() {
         // Prepare
         val items = listOf("Еда в поездке", "Еда, без подкатегории").map { MtMenuEntry.Item(it, keywords = "Еда") {} }
         val expected = "Еда, без подкатегории"

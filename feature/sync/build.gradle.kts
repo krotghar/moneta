@@ -8,5 +8,8 @@ kotlin {
             implementation(projects.sync.client)
             implementation(libs.androidx.navigationevent.compose)
         }
+        commonTest.dependencies {
+            implementation(libs.kotlinx.coroutines.test)
+        }
     }
 }

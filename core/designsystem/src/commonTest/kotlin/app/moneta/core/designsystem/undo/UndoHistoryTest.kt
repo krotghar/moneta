@@ -32,6 +32,24 @@ class UndoHistoryTest {
     }
 
     @Test
+    fun `WHEN undone EXPECT done said by the notice whatever its text and not by a failed one`() = runTest {
+        // Prepare
+        val history = UndoHistory()
+        history.record("удаление") { throw UndoRefused("Поздно", partial = true) }
+        history.record("скрытие", undone = "Счёт снова в списке") {}
+        val expected = listOf("Счёт снова в списке" to true, "Поздно" to false)
+
+        // Do
+        val actual = List(2) {
+            history.undoLast()
+            history.notice.value?.let { it.text to it.done }
+        }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN an edit is made while another is undone EXPECT its own message kept`() = runTest {
         // Prepare
         val history = UndoHistory()
@@ -100,7 +118,7 @@ class UndoHistoryTest {
     }
 
     @Test
-    fun `WHEN an older message is undone EXPECT that edit and not the last one, and not again`() = runTest {
+    fun `WHEN an older message is undone EXPECT that edit and not the last one and not again`() = runTest {
         // Prepare
         val history = UndoHistory()
         val undone = mutableListOf<String>()

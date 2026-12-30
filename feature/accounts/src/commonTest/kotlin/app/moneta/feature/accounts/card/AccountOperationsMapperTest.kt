@@ -12,6 +12,8 @@ import app.moneta.core.model.operation.OperationDetails
 import app.moneta.core.model.operation.OperationId
 import app.moneta.core.model.common.PeriodUnit
 import app.moneta.core.model.money.Money
+import app.moneta.core.model.payee.Payee
+import app.moneta.core.model.payee.PayeeId
 import app.moneta.core.model.recurring.PlannedOccurrence
 import app.moneta.core.model.recurring.RecurrenceRule
 import app.moneta.core.model.recurring.RecurringOperation
@@ -102,6 +104,53 @@ class AccountOperationsMapperTest {
             today = today,
         )!!
         val actual = block.rows.map { if (it is AccountPlannedRow.Recurring) "occurrence" else "operation" } to block.total
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a transfer is seen from both accounts EXPECT minus and the target on the source and plus and the source on the target`() {
+        // Prepare
+        val transfer = internetExpense.copy(details = OperationDetails.Transfer(cashAmd.id, 50_000, savingsAmdOffBudget.id, 50_000, null))
+        val expected = listOf(Money(-50_000, AMD) to "Копилка", Money(50_000, AMD) to "Наличные")
+
+        // Do
+        val actual = listOf(cashAmd.id, savingsAmdOffBudget.id).map { id ->
+            AccountOperationsMapper.map(listOf(transfer), id, accountsById, categoriesById, today).single().rows.single().let { it.effect to it.party }
+        }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a day has expenses and a transfer out and an income EXPECT only the expenses in its spending`() {
+        // Prepare
+        val transfer = OperationDetails.Transfer(cashAmd.id, 50_000, savingsAmdOffBudget.id, 50_000, null)
+        val income = OperationDetails.Income(cashAmd.id, 7_000, null, null)
+        val expected = Money(2_000, AMD)
+
+        // Do
+        val actual = AccountOperationsMapper.map(
+            listOf(internetExpense, internetExpense, internetExpense.copy(details = transfer), internetExpense.copy(details = income)),
+            cashAmd.id, accountsById, categoriesById, today,
+        ).single().spent
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN an expense has a payee EXPECT the row with his name and the amount taken from the account`() {
+        // Prepare
+        val payee = Payee(PayeeId(Uuid.parse("00000000-0000-0000-0000-000000000301")), "Провайдер", null, categoryMeta)
+        val paid = internetExpense.copy(details = OperationDetails.Expense(cashAmd.id, 1_000, internetId, payee.id))
+        val expected = Money(-1_000, AMD) to "Провайдер"
+
+        // Do
+        val actual = AccountOperationsMapper.map(listOf(paid), cashAmd.id, accountsById, categoriesById, today, mapOf(payee.id to payee))
+            .single().rows.single().let { it.effect to it.party }
 
         // Check
         assertEquals(expected, actual)

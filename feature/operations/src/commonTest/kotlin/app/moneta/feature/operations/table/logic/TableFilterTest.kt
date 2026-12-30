@@ -66,7 +66,7 @@ class TableFilterTest {
     }
 
     @Test
-    fun `WHEN uncategorized view is on EXPECT the operations the budget named, of all time`() {
+    fun `WHEN uncategorized view is on EXPECT the operations the budget named of all time`() {
         // Prepare
         val expected = listOf(octoberUncategorized) to emptyList<PlannedOccurrence>()
         val filter = TableFilter(november, view = TableView.Uncategorized)
@@ -79,7 +79,7 @@ class TableFilterTest {
     }
 
     @Test
-    fun `WHEN awaiting view is on EXPECT only occurrences whose day has come, of all time`() {
+    fun `WHEN awaiting view is on EXPECT only occurrences whose day has come of all time`() {
         // Prepare
         val expected = emptyList<Any>() to listOf(overdue, waiting)
         val filter = TableFilter(december, view = TableView.Awaiting)
@@ -156,7 +156,7 @@ class TableFilterTest {
     }
 
     @Test
-    fun `WHEN past, coming month or all time is shown EXPECT none, its own and every occurrence`() {
+    fun `WHEN past coming month or all time is shown EXPECT none its own and every occurrence`() {
         // Prepare
         val expected = listOf(emptyList(), listOf(coming), occurrences)
 
@@ -168,7 +168,7 @@ class TableFilterTest {
     }
 
     @Test
-    fun `WHEN search or tag is on or another account, category or kind is chosen EXPECT no occurrences`() {
+    fun `WHEN search or tag is on or another account category or kind is chosen EXPECT no occurrences`() {
         // Prepare
         val expected = List(5) { emptyList<PlannedOccurrence>() }
 

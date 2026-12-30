@@ -34,8 +34,11 @@ import org.koin.dsl.onClose
 internal val syncHttpClientQualifier = named("syncHttpClient")
 
 /** Needs `databaseModule` and `ratesModule`; the platform part binds `SyncTokenStore` and `PlatformSync`. */
-val syncModule: Module = module {
-    includes(syncPlatformModule)
+val syncModule: Module = newSyncModule()
+
+/** A new [Module] on each call: Koin keeps a singleton inside its module, so graphs living side by side need their own. */
+fun newSyncModule(): Module = module {
+    includes(syncPlatformModule())
     single(syncHttpClientQualifier) {
         syncHttpClient()
     } onClose { it?.close() }
@@ -69,4 +72,4 @@ val syncModule: Module = module {
     single<ConnectorSignIn> { SyncConnectorSignIn(get(), get(), get()) }
 }
 
-internal expect val syncPlatformModule: Module
+internal expect fun syncPlatformModule(): Module

@@ -1,3 +1,5 @@
+import org.jetbrains.kotlin.gradle.targets.native.tasks.KotlinNativeSimulatorTest
+
 plugins {
     alias(libs.plugins.moneta.kmp.feature)
 }
@@ -17,4 +19,9 @@ kotlin {
             implementation(compose.desktop.currentOs)
         }
     }
+}
+
+// The names of the icons are read from the sources: a process of the simulator reads the files of the Mac.
+tasks.withType<KotlinNativeSimulatorTest>().configureEach {
+    environment("SIMCTL_CHILD_MONETA_ROOT", rootProject.projectDir.path)
 }

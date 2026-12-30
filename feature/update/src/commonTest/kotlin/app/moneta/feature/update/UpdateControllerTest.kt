@@ -336,7 +336,7 @@ class UpdateControllerTest {
     }
 
     @Test
-    fun `WHEN return check finds new version EXPECT auto Available, dot and nudge`() = runTest {
+    fun `WHEN return check finds new version EXPECT auto Available dot and nudge`() = runTest {
         // Prepare
         var now = NOW
         val clock = object : Clock {
@@ -400,7 +400,7 @@ class UpdateControllerTest {
     }
 
     @Test
-    fun `WHEN start check is due and version is newer EXPECT auto Available, check time and cache saved, manifest requested`() = runTest {
+    fun `WHEN start check is due and version is newer EXPECT auto Available check time and cache saved manifest requested`() = runTest {
         // Prepare
         val rig = Rig(this, StubStore(), StubPlatform(), SERVER)
         val expected = listOf<Any?>(UpdateState.Available(newerInfo, true), listOf(NOW), newerInfo, listOf(MANIFEST_URL))
@@ -689,7 +689,7 @@ class UpdateControllerTest {
     }
 
     @Test
-    fun `WHEN later pressed EXPECT reminder postponed, sheet closed and dot kept`() = runTest {
+    fun `WHEN later pressed EXPECT reminder postponed sheet closed and dot kept`() = runTest {
         // Prepare
         val rig = Rig(this, StubStore(), StubPlatform(), SERVER)
         rig.controller.checkNow()
@@ -799,7 +799,7 @@ class UpdateControllerTest {
     }
 
     @Test
-    fun `WHEN download cancelled by user EXPECT Available, file deleted and sheet kept`() = runTest {
+    fun `WHEN download cancelled by user EXPECT Available file deleted and sheet kept`() = runTest {
         // Prepare
         val gate = CompletableDeferred<Unit>()
         val rig = Rig(this, StubStore(), StubPlatform(), SERVER, apkGate = gate)
@@ -1005,7 +1005,7 @@ class UpdateControllerTest {
     }
 
     @Test
-    fun `WHEN user goes to settings EXPECT waiting flag saved, and it is cleared when the sheet is hidden`() = runTest {
+    fun `WHEN user goes to settings EXPECT waiting flag saved and it is cleared when the sheet is hidden`() = runTest {
         // Prepare
         val rig = Rig(this, StubStore(), StubPlatform(canInstallFlag = false), SERVER)
         rig.controller.checkNow()
@@ -1309,7 +1309,7 @@ class UpdateControllerTest {
     }
 
     @Test
-    fun `WHEN blocked, permission granted and app resumed EXPECT installer started without the sheet`() = runTest {
+    fun `WHEN blocked permission granted and app resumed EXPECT installer started without the sheet`() = runTest {
         // Prepare
         val platform = StubPlatform(downloaded = mapOf(APK_PATH to apkBytes))
         val rig = Rig(this, StubStore(NOW - MINUTE, cached = requiredInfo), platform, null)

@@ -183,7 +183,7 @@ class LineDraftTest {
     }
 
     @Test
-    fun `WHEN the line is saved EXPECT the kind, the date and the accounts to stay`() {
+    fun `WHEN the line is saved EXPECT the kind the date and the accounts to stay`() {
         // Prepare
         val expected = LineDraft(EntryKind.Transfer, today, cardId, depositId)
 
@@ -195,7 +195,7 @@ class LineDraftTest {
     }
 
     @Test
-    fun `WHEN the day changes EXPECT a chosen date kept and the line's own moved, after a save too`() {
+    fun `WHEN the day changes EXPECT a chosen date kept and the line's own moved after a save too`() {
         // Prepare
         val tomorrow = today.plus(1, DateTimeUnit.DAY)
         val chosen = coffee.copy(dateChosen = true)

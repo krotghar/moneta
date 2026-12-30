@@ -40,7 +40,7 @@ private fun key(n: Long, currency: String) = personRowPrefix(person(n).value.toS
 class AccountsTableRowsTest {
 
     @Test
-    fun `WHEN folded groups are closed EXPECT budget, off budget, debts, folds and the total in order`() {
+    fun `WHEN folded groups are closed EXPECT budget off budget debts folds and the total in order`() {
         // Prepare
         val expected = listOf(
             "g:budget", key(item(cashAmd)),
@@ -57,7 +57,7 @@ class AccountsTableRowsTest {
     }
 
     @Test
-    fun `WHEN folded groups are open EXPECT a settled person once and the hidden account, keys unique`() {
+    fun `WHEN folded groups are open EXPECT a settled person once and the hidden account keys unique`() {
         // Prepare
         val expected = listOf("g:settled", key(2, "AMD"), "g:hidden", key(item(archivedCashAmd)), "g:total")
 
@@ -70,7 +70,7 @@ class AccountsTableRowsTest {
     }
 
     @Test
-    fun `WHEN turnover is loading EXPECT none in the rows, and zero for an account without operations once loaded`() {
+    fun `WHEN turnover is loading EXPECT none in the rows and zero for an account without operations once loaded`() {
         // Prepare
         val expected = null to Turnover(0, 0)
 

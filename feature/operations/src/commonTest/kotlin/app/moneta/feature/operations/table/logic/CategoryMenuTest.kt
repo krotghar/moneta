@@ -40,7 +40,7 @@ class CategoryMenuTest {
     }
 
     @Test
-    fun `WHEN operation is an expense EXPECT groups with their own line, archived, system and income ones hidden`() {
+    fun `WHEN operation is an expense EXPECT groups with their own line archived system and income ones hidden`() {
         // Prepare
         val expected = listOf("Без категории", "Такси", "# Еда", "Еда, без подкатегории", "Кафе")
 
@@ -64,7 +64,7 @@ class CategoryMenuTest {
     }
 
     @Test
-    fun `WHEN envelopes are known EXPECT what is left at the right, below zero in red`() {
+    fun `WHEN envelopes are known EXPECT what is left at the right below zero in red`() {
         // Prepare
         val below = Money(-120_000, AMD)
         val left = Money(500_000, AMD)

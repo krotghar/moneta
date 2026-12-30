@@ -28,7 +28,12 @@ internal class UndoStep(val undone: String, val undo: suspend () -> Unit) {
 }
 
 /** A message to show. Every one is a new instance, so a repeated text is a new message with its own time on screen. */
-class UndoNotice internal constructor(val text: String, internal val step: UndoStep?) {
+class UndoNotice internal constructor(
+    val text: String,
+    internal val step: UndoStep?,
+    /** The edit is taken back: nothing went wrong. */
+    val done: Boolean = false,
+) {
     /** `false` — the message of an undo, done or failed: there is nothing to offer. */
     val canUndo: Boolean get() = step != null
 
@@ -90,7 +95,7 @@ class UndoHistory {
                     step.undo()
                     // An edit made meanwhile keeps its «Вернуть».
                     val shown = _notice.value
-                    if (asked == generation && (shown == null || !shown.canUndo || shown.isRetry)) _notice.value = UndoNotice(step.undone, null)
+                    if (asked == generation && (shown == null || !shown.canUndo || shown.isRetry)) _notice.value = UndoNotice(step.undone, null, done = true)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: UndoRefused) {

@@ -161,7 +161,7 @@ class PayeeStatsTest {
     }
 
     @Test
-    fun `WHEN category chosen EXPECT payees used with it first, then the rest`() {
+    fun `WHEN category chosen EXPECT payees used with it first then the rest`() {
         // Prepare
         val operations = listOf(pizzaCafeExpense, bakeryExpenseNoCategory)
         val expected = listOf("Pizza", "bakery", "Zed")

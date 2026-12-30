@@ -68,6 +68,7 @@ internal sealed interface DebtEntryUiState {
         /** «Придёт в «Свободные для распределения»» for a received debt on a budget account. */
         val freeNote: String?,
         val keypadVisible: Boolean,
+        val comment: String = "",
         /** The debt is dated after today: it will wait for «Провести» (7.6). */
         val futureNote: String? = null,
         /** «Провести» mode; `null` otherwise. The person, the direction and the account are the rule's own. */

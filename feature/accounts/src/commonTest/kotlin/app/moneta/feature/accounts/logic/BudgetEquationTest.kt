@@ -65,6 +65,18 @@ class BudgetEquationTest {
     }
 
     @Test
+    fun `WHEN money is allocated to January EXPECT it told apart from the envelopes of the month`() {
+        // Prepare
+        val expected = Money(20_000, AMD)
+
+        // Do
+        val actual = BudgetEquationBuilder.compute(month, Money(933_558, AMD))!!.later
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN budget accounts equal envelopes plus free EXPECT no gap`() {
         // Prepare
         val budgetAccounts = Money(933_558, AMD)
@@ -142,7 +154,7 @@ class BudgetEquationTest {
         ui.terms.sumOf { if (it.sign == "−") -it.value.amountMinor else it.value.amountMinor }
 
     @Test
-    fun `WHEN money is spent without a category EXPECT it out of envelopes and subtracted, the sides equal`() {
+    fun `WHEN money is spent without a category EXPECT it out of envelopes and subtracted the sides equal`() {
         // Prepare: 7 800 in envelopes without it, 2 000 free of the 1 535,58 and the January money inside envelopes
         val summary = summaryOf(uncategorized = -30_000, accounts = 903_558)
         val expected = listOf<Any>(listOf("=" to 800_000L, "+" to 133_558L, "−" to 30_000L), 903_558L, 903_558L)
@@ -156,7 +168,7 @@ class BudgetEquationTest {
     }
 
     @Test
-    fun `WHEN returns leave money without a category EXPECT it added, the sides equal`() {
+    fun `WHEN returns leave money without a category EXPECT it added the sides equal`() {
         // Prepare
         val summary = summaryOf(uncategorized = 30_000, accounts = 963_558)
         val expected = listOf<Any>(listOf("=" to 800_000L, "+" to 133_558L, "+" to 30_000L), 963_558L, 963_558L)

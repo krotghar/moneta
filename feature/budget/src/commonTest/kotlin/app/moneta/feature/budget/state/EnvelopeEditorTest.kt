@@ -74,7 +74,7 @@ class EnvelopeEditorTest {
     }
 
     @Test
-    fun `WHEN amount lowered while free money is negative EXPECT return, not shortage`() {
+    fun `WHEN amount lowered while free money is negative EXPECT return not shortage`() {
         // Prepare
         val figures = vacation.copy(free = amd(-11_190))
         val expected = FreeEffect.Return(amd(11_190), before = amd(-11_190), after = amd(0))
@@ -111,7 +111,7 @@ class EnvelopeEditorTest {
     }
 
     @Test
-    fun `WHEN formula built for envelope without carryover EXPECT allocation, spending and refunds`() {
+    fun `WHEN formula built for envelope without carryover EXPECT allocation spending and refunds`() {
         // Prepare
         val expected = "распределено 36${SEP}300 − расход 37${SEP}500 + возвраты 1${SEP}200"
 

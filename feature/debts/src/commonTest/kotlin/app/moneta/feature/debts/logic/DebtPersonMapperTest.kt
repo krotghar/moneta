@@ -104,7 +104,7 @@ class DebtPersonMapperTest {
     }
 
     @Test
-    fun `WHEN the person is settled EXPECT title, no balances and the date of the last return`() {
+    fun `WHEN the person is settled EXPECT title no balances and the date of the last return`() {
         // Prepare
         val expected = Triple(DebtPersonMapper.SETTLED_TITLE, emptyList<DebtBalanceUi>(), "последний возврат — 1 декабря")
 
@@ -141,7 +141,7 @@ class DebtPersonMapperTest {
     }
 
     @Test
-    fun `WHEN history has give and return EXPECT titles, second lines and saldo after`() {
+    fun `WHEN history has give and return EXPECT titles second lines and saldo after`() {
         // Prepare
         val expected = listOf(
             DebtHistoryRowUi(

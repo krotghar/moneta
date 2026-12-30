@@ -87,7 +87,7 @@ class PendingEntryTest {
     }
 
     @Test
-    fun `WHEN undone EXPECT the open text dropped first, then the last finished amount with its place kept`() {
+    fun `WHEN undone EXPECT the open text dropped first then the last finished amount with its place kept`() {
         // Prepare
         type("1")
         press(Key.Enter)
@@ -164,7 +164,7 @@ class PendingEntryTest {
     }
 
     @Test
-    fun `WHEN a typed text erased and finished EXPECT zero written, and nothing for an untouched field`() {
+    fun `WHEN a typed text erased and finished EXPECT zero written and nothing for an untouched field`() {
         // Prepare
         type("1")
         press(Key.Backspace)
@@ -212,7 +212,7 @@ class PendingEntryTest {
     }
 
     @Test
-    fun `WHEN the row the typing already stands in is clicked EXPECT one amount, undone as a whole`() {
+    fun `WHEN the row the typing already stands in is clicked EXPECT one amount undone as a whole`() {
         // Prepare
         type("5")
         press(Key.Enter)

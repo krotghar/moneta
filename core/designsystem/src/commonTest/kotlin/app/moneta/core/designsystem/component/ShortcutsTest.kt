@@ -36,7 +36,7 @@ class ShortcutsTest {
     }
 
     @Test
-    fun `WHEN released, with Alt, Esc or a modifier alone EXPECT no shortcut`() {
+    fun `WHEN released with Alt Esc or a modifier alone EXPECT no shortcut`() {
         // Prepare
         val expected = listOf<MtShortcut?>(null, null, null, null)
 

@@ -130,7 +130,7 @@ class KeptPaymentsTest {
     }
 
     @Test
-    fun `WHEN the payment is kept, taken back and kept again EXPECT it waiting once`() = runTest(dispatcher) {
+    fun `WHEN the payment is kept taken back and kept again EXPECT it waiting once`() = runTest(dispatcher) {
         // Prepare
         val id = rent(accounts.create(card))
         val kept = ScheduleChange.keptId(id, past)

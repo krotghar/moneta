@@ -141,7 +141,7 @@ class ReviewSlidesTest {
     }
 
     @Test
-    fun `WHEN period is the current quarter EXPECT the current month, not a later one`() {
+    fun `WHEN period is the current quarter EXPECT the current month not a later one`() {
         // Prepare
         val expected = november
 
@@ -286,7 +286,7 @@ class ReviewSlidesTest {
     }
 
     @Test
-    fun `WHEN year has records EXPECT rows of the months, the best rate, the record day and the days without spending`() {
+    fun `WHEN year has records EXPECT rows of the months the best rate the record day and the days without spending`() {
         // Prepare
         val expected = listOf(
             RecordRow("calendar_month", "Самый дорогой месяц", "30${T}000$NB֏", "Ноябрь · пока"),
@@ -446,7 +446,7 @@ class ReviewSlidesTest {
     }
 
     @Test
-    fun `WHEN year has ended EXPECT no average, it is the rate itself`() {
+    fun `WHEN year has ended EXPECT no average it is the rate itself`() {
         // Prepare
         val expected: String? = null
 

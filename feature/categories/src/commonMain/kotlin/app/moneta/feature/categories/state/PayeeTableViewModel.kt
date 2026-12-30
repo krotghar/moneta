@@ -13,6 +13,7 @@ import app.moneta.feature.categories.logic.CategoryMessages
 import app.moneta.feature.categories.logic.PayeeRowUi
 import app.moneta.feature.categories.logic.PayeeSpending
 import app.moneta.feature.categories.logic.PayeesList
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -22,6 +23,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.datetime.LocalDate
 
 enum class PayeeSort(val key: String) { Count("count"), Name("name"), Last("last") }
@@ -94,7 +96,8 @@ class PayeeTableViewModel(
         writing = true
         viewModelScope.launch {
             try {
-                block()
+                // The write and its undo are one, whatever becomes of the screen.
+                withContext(NonCancellable) { block() }
                 done()
             } catch (error: DomainException) {
                 messageChannel.send(message(error))

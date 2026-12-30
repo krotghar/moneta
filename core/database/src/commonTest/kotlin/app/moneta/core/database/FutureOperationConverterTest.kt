@@ -60,7 +60,7 @@ class FutureOperationConverterTest {
     }
 
     @Test
-    fun `WHEN operations dated before, on and after today EXPECT only the future one becomes a one-time rule`() = runTest(dispatcher) {
+    fun `WHEN operations dated before on and after today EXPECT only the future one becomes a one-time rule`() = runTest(dispatcher) {
         // Prepare
         val account = accounts.create(card)
         val pastOne = operations.create(OperationInput(past, OperationDetails.Expense(account, 1_000, null, null), null, emptySet()))

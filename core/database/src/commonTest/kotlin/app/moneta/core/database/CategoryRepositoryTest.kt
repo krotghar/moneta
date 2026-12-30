@@ -239,7 +239,7 @@ class CategoryRepositoryTest {
         database.syncQueries.allCategories().executeAsList() + database.changeLogQueries.selectAll().executeAsList()
 
     @Test
-    fun `WHEN deleted subcategory restored EXPECT it observed with same id, meta and import key and the change logged`() = runTest(dispatcher) {
+    fun `WHEN deleted subcategory restored EXPECT it observed with same id meta and import key and the change logged`() = runTest(dispatcher) {
         // Prepare
         repository.create(food)
         val id = repository.create(groceries, foodRef)

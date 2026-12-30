@@ -144,7 +144,7 @@ class BreakdownTextTest {
     }
 
     @Test
-    fun `WHEN operation in other currency captioned EXPECT date, account and its own amount`() {
+    fun `WHEN operation in other currency captioned EXPECT date account and its own amount`() {
         // Prepare
         val expected = "15 ноя · Карта USD · 24,80 $"
 
@@ -156,7 +156,7 @@ class BreakdownTextTest {
     }
 
     @Test
-    fun `WHEN open amount edit saved and restored EXPECT the same envelope, month, text and freshness`() {
+    fun `WHEN open amount edit saved and restored EXPECT the same envelope month text and freshness`() {
         // Prepare
         val expected = EnvelopeEdit(CategoryId(Uuid.parse("00000000-0000-0000-0000-000000000041")), YearMonth(2026, 11), "36300+0-500", fresh = false)
         val scope = SaverScope { true }
@@ -170,7 +170,7 @@ class BreakdownTextTest {
     }
 
     @Test
-    fun `WHEN open move saved and restored EXPECT the same month, ends, side, text and freshness`() {
+    fun `WHEN open move saved and restored EXPECT the same month ends side text and freshness`() {
         // Prepare
         val expected = EnvelopeMove(
             YearMonth(2026, 12),

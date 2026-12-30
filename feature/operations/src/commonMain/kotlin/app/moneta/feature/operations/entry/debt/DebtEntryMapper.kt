@@ -136,6 +136,7 @@ internal object DebtEntryMapper {
             envelope = if (budget && direction == DebtDirection.GIVEN) envelope(draft, data) else null,
             freeNote = if (budget && direction == DebtDirection.RECEIVED) FREE_NOTE else null,
             keypadVisible = keypadVisible,
+            comment = draft.comment.orEmpty(),
             futureNote = SaveWay.FUTURE_NOTE_DEBT.takeIf { SaveWay.of(draft.date, today, isEdit, post?.rule, postedOn).waits },
             post = post?.let { postUi(it, typed, currency) },
         )

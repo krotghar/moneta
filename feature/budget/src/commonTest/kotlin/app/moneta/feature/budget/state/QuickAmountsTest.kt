@@ -30,7 +30,7 @@ private val leftFigures = overspentFigures.copy(available = Money(600, AMD))
 class QuickAmountsTest {
 
     @Test
-    fun `WHEN envelope overspent EXPECT cover, last month, spent last month and usual`() {
+    fun `WHEN envelope overspent EXPECT cover last month spent last month and usual`() {
         // Prepare
         val expected = listOf(
             QuickAmount(QuickKind.Cover, "Покрыть из Свободных", Money(300, AMD), AllocationInput.Add(300)),
