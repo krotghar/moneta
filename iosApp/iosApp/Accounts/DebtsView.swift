@@ -14,8 +14,11 @@ struct DebtsView: View {
 
     var body: some View {
         ComposeScreen("Долги", host.screen)
-            .toolbar { UndoItem(shell: shell) }
-            .plus { PlusAction("Новый долг") { shell.newDebt() } }
+            .stepTitle()
+            .toolbar {
+                UndoItem(shell: shell)
+                ToolbarItem { Button("Новый долг", icon: "add") { shell.newDebt() }.tint(.primary) }
+            }
     }
 }
 
@@ -34,10 +37,11 @@ struct PersonView: View {
     var body: some View {
         @Bindable var model = kept.value
         ComposeScreen(model.title, model.host.screen)
+            .stepTitle()
             .toolbar {
                 UndoItem(shell: shell)
                 ToolbarItem {
-                    Menu("Ещё", icon: "more_vert") {
+                    Menu("Ещё", icon: "more_horiz") {
                         Button("Переименовать", icon: "edit") {
                             model.name = model.title
                             model.renames = true
@@ -48,7 +52,6 @@ struct PersonView: View {
                 }
             }
             .leaves(model.exit)
-            .plus { PlusAction("Операция с долгом") { [model] in shell.newDebt(person: id, kind: model.host.screen.defaultKind) } }
             .alert("Имя", isPresented: $model.renames) {
                 TextField("Имя", text: $model.name)
                 Button("Отмена", role: .cancel) {}

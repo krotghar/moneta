@@ -6,6 +6,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 
 internal val LightColors: ColorScheme = lightColorScheme(
     primary = Color(0xFF1E6A5A),
@@ -103,7 +104,7 @@ internal fun ColorScheme.withMonetaFixedRoles(dark: Boolean): ColorScheme {
     )
 }
 
-/** Category avatar backgrounds `cat-1…cat-8`; the icon on them is `onSurface`. */
+/** Category colours `cat-1…cat-8`: the colour of the sign; its circle is the same colour at [CATEGORY_CIRCLE_ALPHA]. */
 enum class CategoryColor { Green, Blue, Ochre, Pink, Lilac, Teal, Graphite, Terracotta }
 
 /** Tag colours `tag-1…tag-6`: text and outline only, never a fill. */
@@ -121,8 +122,11 @@ data class ExtendedColors(
     val budgetWarn: Color,
     val budgetOver: Color,
     val planned: Color,
+    val onPlanned: Color,
     val plannedContainer: Color,
     val onPlannedContainer: Color,
+    /** Behind a found substring of a table cell. */
+    val searchHighlight: Color,
     /** Data marks on the analytics charts: incomes and expenses. */
     val chartIncome: Color,
     val chartExpense: Color,
@@ -133,7 +137,13 @@ data class ExtendedColors(
     private val categories: List<Color>,
     private val tags: List<Color>,
 ) {
+    /** The colour of a category sign. */
     fun category(color: CategoryColor): Color = categories[color.ordinal]
+
+    fun categoryCircle(color: CategoryColor): Color = category(color).copy(alpha = CATEGORY_CIRCLE_ALPHA)
+
+    /** A letter in a circle, darker than a sign: it has thinner strokes. */
+    fun categoryLetter(color: CategoryColor, onSurface: Color): Color = lerp(category(color), onSurface, LETTER_INK)
 
     fun tag(color: TagColor): Color = tags[color.ordinal]
 }
@@ -147,9 +157,11 @@ internal fun extendedColors(scheme: ColorScheme, dark: Boolean): ExtendedColors 
     onBudgetOkContainer = if (dark) Color(0xFFA2F2DC) else Color(0xFF00201A),
     budgetWarn = if (dark) Color(0xFFF3BD4E) else Color(0xFF8A5A00),
     budgetOver = scheme.error,
-    planned = scheme.tertiary,
-    plannedContainer = scheme.tertiaryContainer,
-    onPlannedContainer = scheme.onTertiaryContainer,
+    planned = if (dark) Color(0xFFFFB68A) else Color(0xFF9A4A12),
+    onPlanned = if (dark) Color(0xFF542100) else Color(0xFFFFFFFF),
+    plannedContainer = if (dark) Color(0xFF773200) else Color(0xFFFFDBC8),
+    onPlannedContainer = if (dark) Color(0xFFFFDBC8) else Color(0xFF331200),
+    searchHighlight = if (dark) Color(0xFF53400F) else Color(0xFFF7E2B6),
     chartIncome = if (dark) Color(0xFF4AA863) else Color(0xFF1B6E2F),
     chartExpense = if (dark) Color(0xFF7A88D2) else Color(0xFF4C5FA8),
     chartHeat = if (dark) {
@@ -159,9 +171,9 @@ internal fun extendedColors(scheme: ColorScheme, dark: Boolean): ExtendedColors 
     }.map(::Color),
     onChartStrong = if (dark) Color(0xFF0F1513) else Color(0xFFFFFFFF),
     categories = if (dark) {
-        listOf(0xFF264D30, 0xFF22405F, 0xFF53400F, 0xFF5A2633, 0xFF3D3260, 0xFF1D4A4B, 0xFF38434A, 0xFF5C3318)
+        listOf(0xFF62D186, 0xFF7AB2FF, 0xFFF2BE4B, 0xFFFF8CAB, 0xFFB8A0FF, 0xFF5FD3DC, 0xFFAEB8C0, 0xFFFFA06B)
     } else {
-        listOf(0xFFCDEBD3, 0xFFCFE1F7, 0xFFF7E2B6, 0xFFF5D3DB, 0xFFE2D9F4, 0xFFC8ECEC, 0xFFDDE3E6, 0xFFF8D9C4)
+        listOf(0xFF2B8A4B, 0xFF2F73C9, 0xFF966300, 0xFFCF4570, 0xFF7F5BD0, 0xFF138A93, 0xFF66727C, 0xFFB4531A)
     }.map(::Color),
     tags = if (dark) {
         listOf(0xFF9FD8A8, 0xFFA8C8F0, 0xFFE8C46A, 0xFFF2AABD, 0xFFC9B8F2, 0xFF8FD6D6)
@@ -169,5 +181,8 @@ internal fun extendedColors(scheme: ColorScheme, dark: Boolean): ExtendedColors 
         listOf(0xFF2E6B3A, 0xFF2F5F9E, 0xFF755600, 0xFF9C3A55, 0xFF5D4A9A, 0xFF1F6464)
     }.map(::Color),
 )
+
+const val CATEGORY_CIRCLE_ALPHA = 0.18f
+private const val LETTER_INK = 0.28f
 
 val LocalExtendedColors = staticCompositionLocalOf { extendedColors(LightColors, dark = false) }

@@ -13,10 +13,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import app.moneta.core.designsystem.text.Words
 import app.moneta.core.designsystem.theme.MonetaTheme
 import kotlinx.coroutines.launch
-
-internal const val UNSAVED_QUESTION = "Есть несохранённые правки"
 
 /** «Есть несохранённые правки» with «Остаться» and «Не сохранять». */
 @Composable
@@ -24,9 +23,9 @@ internal fun MtUnsavedDialog(onStay: () -> Unit, onDiscard: () -> Unit) {
     MtOrdinaryKeys()
     AlertDialog(
         onDismissRequest = onStay,
-        title = { Text(UNSAVED_QUESTION, style = MonetaTheme.typography.titleMedium) },
-        confirmButton = { WideButton("Остаться", onStay) },
-        dismissButton = { WideButton("Не сохранять", onDiscard, style = WideButtonStyle.Text) },
+        title = { Text(Words.UNSAVED, style = MonetaTheme.typography.titleMedium) },
+        confirmButton = { WideButton(Words.STAY, onStay) },
+        dismissButton = { WideButton(Words.DISCARD, onDiscard, style = WideButtonStyle.Text) },
     )
 }
 

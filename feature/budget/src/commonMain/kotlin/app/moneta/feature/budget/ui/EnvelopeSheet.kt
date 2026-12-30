@@ -45,9 +45,12 @@ import app.moneta.core.designsystem.component.OperationAvatar
 import app.moneta.core.designsystem.component.OperationRow
 import app.moneta.core.designsystem.component.PlannedOperationRow
 import app.moneta.core.designsystem.format.AmountSign
+import app.moneta.core.designsystem.format.RuDates
 import app.moneta.core.designsystem.format.formatAmount
+import app.moneta.core.designsystem.format.ruCount
 import app.moneta.core.designsystem.icon.MtIcon
 import app.moneta.core.designsystem.icon.MtIcons
+import app.moneta.core.designsystem.text.Words
 import app.moneta.core.designsystem.theme.MtShapes
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.theme.Spacing
@@ -107,7 +110,7 @@ internal fun EnvelopeSheet(
         }
         SheetTitle(envelope, state)
         MtSegmentedButton(
-            options = listOf("Доступно", "Распределено", "Расход"),
+            options = listOf("Доступно", "Распределено", Words.SPENT),
             selectedIndex = tab,
             onSelect = { tab = it },
             modifier = Modifier.padding(start = Spacing.space4, end = Spacing.space4, bottom = Spacing.space3),
@@ -190,7 +193,7 @@ private fun AvailableTab(
         val overspent = overspendingOf(state, envelope.categoryId)
         BreakdownRow(
             icon = "history",
-            title = "Перенос с ${RuDates.genitive(previous)}",
+            title = "Осталось с ${RuDates.genitive(previous)}",
             amount = carry.total,
             caption = overspent?.let {
                 "перерасход ${RuDates.genitive(previous)} (${formatAmount(it.amount, AmountSign.None)}) списан из Свободных ${RuDates.genitive(state.month)}"
@@ -205,9 +208,9 @@ private fun AvailableTab(
     )
     BreakdownRow(
         icon = "receipt_long",
-        title = "Расход",
+        title = Words.SPENT,
         amount = spending.map { it.amount }.sum(main),
-        caption = RuDates.plural(spending.size, "операция", "операции", "операций"),
+        caption = ruCount(spending.size, "операция", "операции", "операций"),
         onClick = onShowSpent,
     )
     if (refunds.isNotEmpty()) RefundsRow(refunds, state)
@@ -303,7 +306,7 @@ internal fun ExpectedRecurringBlock(
             title = envelope.name,
             subtitle = accountId?.let(state.names.accounts::get).orEmpty(),
             icon = envelope.visual.icon,
-            badge = RuDates.shortDate(line.date),
+            badge = RuDates.dayMonthShort(line.date),
             amount = line.original,
             onClick = onPost?.let { post ->
                 { post(line.recurringOperationId, line.date) }
@@ -410,7 +413,7 @@ private fun ColumnScope.SpentTab(envelope: EnvelopeUi, state: BudgetUiState.Read
             )
         }
         if (refunds.isNotEmpty()) item(key = "refunds") { RefundsRow(refunds, state) }
-        item(key = "sum") { BreakdownSum("Расход за ${RuDates.nominative(state.month)}", total) }
+        item(key = "sum") { BreakdownSum("${Words.SPENT} за ${RuDates.nominative(state.month)}", total) }
     }
 }
 
@@ -423,7 +426,7 @@ internal fun RefundsRow(refunds: List<BreakdownLine.OperationLine>, state: Budge
         icon = MtIcons.REFUND,
         title = "Возвраты",
         amount = refunds.map { it.amount }.sum(state.mainCurrency),
-        caption = "${operationTitle(first, state.names, incoming = true, refund = true)}, ${RuDates.shortDate(first.date)}$more · вернули в конверт",
+        caption = "${operationTitle(first, state.names, incoming = true, refund = true)}, ${RuDates.dayMonthShort(first.date)}$more · вернули в конверт",
         amountColor = MonetaTheme.extendedColors.amountIncome,
     )
 }

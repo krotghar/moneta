@@ -7,6 +7,7 @@ import app.moneta.core.designsystem.format.AmountSign
 import app.moneta.core.designsystem.format.RuDates
 import app.moneta.core.designsystem.format.formatAmount
 import app.moneta.core.designsystem.mapping.categoryVisualOf
+import app.moneta.core.designsystem.text.Words
 import app.moneta.core.designsystem.theme.CategoryColor
 import app.moneta.core.model.account.Account
 import app.moneta.core.model.category.Category
@@ -52,7 +53,7 @@ internal data class DebtPostContext(val rule: RecurringOperation, val occurrence
 internal object DebtEntryMapper {
 
     private const val ENVELOPE_SLOTS = 2
-    private const val NO_CATEGORY_NAME = "Без категории"
+    private const val NO_CATEGORY_NAME = Words.NO_CATEGORY
     private const val NO_CATEGORY_ICON = "block"
     const val FREE_NOTE = "Придёт в «Свободные для распределения»"
 

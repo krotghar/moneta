@@ -431,7 +431,7 @@ class MoneyReportTextsTest {
     @Test
     fun `WHEN stable overspending note EXPECT allocation and average`() {
         // Prepare
-        val expected = "Распределено 30\u2006\u2060000, тратится в среднем 33\u2006\u2060300\u00A0֏"
+        val expected = "Распределено 30\u2006\u2060000, тратится в среднем ≈\u00A033\u2006\u2060300\u00A0֏"
         val envelope = EnvelopePlanFact(categoryId, emptyList(), 3, true, Money(3_330_000, amd), Money(3_000_000, amd))
 
         // Do

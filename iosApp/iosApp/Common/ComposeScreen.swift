@@ -33,6 +33,23 @@ struct ComposeScreen: View {
     }
 }
 
+extension View {
+    /// The name of a tab stands large in the row of its buttons; with the largest text — on a line of its own.
+    func tabTitle() -> some View { modifier(BarTitle(inRow: .inlineLarge)) }
+
+    /// A screen deeper in a tab: its name is in the bar, with the largest text — on a line of its own.
+    func stepTitle() -> some View { modifier(BarTitle(inRow: .inline)) }
+}
+
+private struct BarTitle: ViewModifier {
+    let inRow: ToolbarTitleDisplayMode
+    @Environment(\.dynamicTypeSize) private var textSize
+
+    func body(content: Content) -> some View {
+        content.toolbarTitleDisplayMode(textSize.isAccessibilitySize ? .large : inRow)
+    }
+}
+
 /// The arrow of the bar: takes back what was just done on this screen.
 struct UndoItem: ToolbarContent {
     let shell: Shell

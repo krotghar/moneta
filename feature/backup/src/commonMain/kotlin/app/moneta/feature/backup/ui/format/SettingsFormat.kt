@@ -1,6 +1,8 @@
 package app.moneta.feature.backup.ui.format
 
+import app.moneta.core.designsystem.format.RuDates
 import app.moneta.core.designsystem.format.currencySymbol
+import app.moneta.core.designsystem.format.ruCount
 import app.moneta.core.model.money.CurrencyCode
 import app.moneta.feature.backup.settings.ColorSource
 import app.moneta.feature.backup.settings.ThemeMode
@@ -9,35 +11,13 @@ import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import kotlin.time.Instant
 
-private val monthsGenitive = listOf(
-    "января", "февраля", "марта", "апреля", "мая", "июня",
-    "июля", "августа", "сентября", "октября", "ноября", "декабря",
-)
-
 /** «28 ноября, 21:40»; the year is added only when it differs from [today]'s. */
-internal fun formatBackupDate(instant: Instant, timeZone: TimeZone, today: LocalDate): String {
-    val local = instant.toLocalDateTime(timeZone)
-    val month = monthsGenitive[local.month.ordinal]
-    val year = if (local.year == today.year) "" else " ${local.year}"
-    val hour = local.hour.toString().padStart(2, '0')
-    val minute = local.minute.toString().padStart(2, '0')
-    return "${local.day} $month$year, $hour:$minute"
-}
-
-internal fun pluralRu(count: Int, one: String, few: String, many: String): String {
-    val lastTwo = count % 100
-    val last = count % 10
-    return when {
-        lastTwo in 11..14 -> many
-        last == 1 -> one
-        last in 2..4 -> few
-        else -> many
-    }
-}
+internal fun formatBackupDate(instant: Instant, timeZone: TimeZone, today: LocalDate): String =
+    RuDates.dayTime(instant.toLocalDateTime(timeZone), today)
 
 internal fun categoriesSubtitle(categoryCount: Int, tagCount: Int): String {
-    val categories = "$categoryCount ${pluralRu(categoryCount, "категория", "категории", "категорий")}"
-    val tags = "$tagCount ${pluralRu(tagCount, "метка", "метки", "меток")}"
+    val categories = ruCount(categoryCount, "категория", "категории", "категорий")
+    val tags = ruCount(tagCount, "метка", "метки", "меток")
     return "$categories · $tags"
 }
 

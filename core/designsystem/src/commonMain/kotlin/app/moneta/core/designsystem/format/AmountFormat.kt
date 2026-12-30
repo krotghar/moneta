@@ -91,10 +91,33 @@ fun formatAmount(money: Money, sign: AmountSign, wholeUnits: Boolean = false): S
  * `12 350,00`, `−0,50` → `−1,00`). With [formatAmount] `wholeUnits = true` it is the one rounding of every `≈`.
  */
 fun roundToWholeUnits(amountMinor: Long, currency: CurrencyCode): Long {
-    var unit = 1L
-    repeat(CurrencyMinorUnits.of(currency)) { unit *= 10 }
+    val unit = minorInUnit(currency)
     val magnitude = (kotlin.math.abs(amountMinor) + unit / 2) / unit * unit
     return if (amountMinor < 0) -magnitude else magnitude
+}
+
+/** An average or a guess: «≈ 232 700 ֏», rounded the coarser the bigger it is. */
+fun nearAmount(money: Money, sign: AmountSign = AmountSign.Auto): String {
+    val unit = minorInUnit(money.currency)
+    val whole = kotlin.math.abs(roundToWholeUnits(money.amountMinor, money.currency) / unit)
+    val step = when (whole) {
+        in 0 until 100 -> 1L
+        in 100 until 1_000 -> 10L
+        in 1_000 until 100_000 -> 100L
+        in 100_000 until 1_000_000 -> 1_000L
+        else -> 10_000L
+    }
+    val rounded = (whole + step / 2) / step * step * if (money.amountMinor < 0) -1 else 1
+    return "≈$NBSP" + formatAmount(rounded * unit, money.currency, sign, wholeUnits = true)
+}
+
+/** [nearAmount] without the currency sign. */
+fun nearNumber(money: Money, sign: AmountSign = AmountSign.Auto): String = nearAmount(money, sign).substringBeforeLast(NBSP)
+
+private fun minorInUnit(currency: CurrencyCode): Long {
+    var unit = 1L
+    repeat(CurrencyMinorUnits.of(currency)) { unit *= 10 }
+    return unit
 }
 
 /** Groups digits by three with a six-per-em space and word joiner: `1284650` → `1 284 650`. */

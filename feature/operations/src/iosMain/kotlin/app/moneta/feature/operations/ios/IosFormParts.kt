@@ -50,7 +50,6 @@ import app.moneta.core.designsystem.ios.GroupCell
 import app.moneta.core.designsystem.ios.IconFieldRow
 import app.moneta.core.designsystem.ios.IconRow
 import app.moneta.core.designsystem.ios.IosAvatar
-import app.moneta.core.designsystem.ios.IosColors
 import app.moneta.core.designsystem.ios.IosMetrics
 import app.moneta.core.designsystem.ios.IosText
 import app.moneta.core.designsystem.ios.IosTheme
@@ -62,6 +61,7 @@ import app.moneta.core.designsystem.ios.ValueRow
 import app.moneta.core.designsystem.ios.spokenAmount
 import app.moneta.core.designsystem.ios.spokenRow
 import app.moneta.core.designsystem.ios.tabular
+import app.moneta.core.designsystem.theme.CATEGORY_CIRCLE_ALPHA
 import app.moneta.core.designsystem.theme.CategoryColor
 import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.category.CategoryId
@@ -277,7 +277,7 @@ internal fun TagsField(tags: List<TagLabel>, onClick: () -> Unit) {
         Row(Modifier.weight(1f).clipToBounds(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             tags.forEach { tag ->
                 val color = colors.category(CategoryColor.valueOf(tag.color.name))
-                TagPill(color.copy(alpha = IosColors.CIRCLE_ALPHA)) { IosText("#${tag.name}", IosTheme.type.subheadline, color, maxLines = 1) }
+                TagPill(color.copy(alpha = CATEGORY_CIRCLE_ALPHA)) { IosText("#${tag.name}", IosTheme.type.subheadline, color, maxLines = 1) }
             }
             TagPill(colors.fill) {
                 MtIcon("add", size = 16.dp, tint = colors.secondary)
@@ -303,8 +303,8 @@ internal fun FutureLine(day: String) {
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        MtIcon(MtIcons.PLANNED, size = 18.dp, tint = IosTheme.colors.orange)
-        IosText("$day: будет ждать «Провести»", IosTheme.type.subheadline, IosTheme.colors.orange)
+        MtIcon(MtIcons.PLANNED, size = 18.dp, tint = IosTheme.colors.planned)
+        IosText("$day: будет ждать «Провести»", IosTheme.type.subheadline, IosTheme.colors.planned)
     }
 }
 

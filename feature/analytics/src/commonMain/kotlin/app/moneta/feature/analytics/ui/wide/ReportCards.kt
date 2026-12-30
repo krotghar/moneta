@@ -57,7 +57,9 @@ import app.moneta.core.designsystem.component.WideButton
 import app.moneta.core.designsystem.component.WideButtonStyle
 import app.moneta.core.designsystem.component.denseHeight
 import app.moneta.core.designsystem.format.AmountSign
+import app.moneta.core.designsystem.format.RuDates
 import app.moneta.core.designsystem.format.formatAmount
+import app.moneta.core.designsystem.format.nearAmount
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.theme.MtShapes
 import app.moneta.core.model.category.CategoryId
@@ -67,12 +69,10 @@ import app.moneta.core.model.operation.OperationDetails
 import app.moneta.core.model.repository.OperationRepository
 import app.moneta.feature.analytics.navigation.reportViewModel
 import app.moneta.feature.analytics.state.AnalyticsRefs
-import app.moneta.feature.analytics.state.RuMonths
 import app.moneta.feature.analytics.state.label
 import app.moneta.feature.analytics.ui.DayTransfersViewModel
 import app.moneta.feature.analytics.ui.OpsParams
 import app.moneta.feature.analytics.ui.PatternContent
-import app.moneta.feature.analytics.ui.dayTitle
 import app.moneta.feature.analytics.ui.dayTransfers
 import app.moneta.feature.analytics.ui.makeRegularRoute
 import app.moneta.feature.analytics.ui.opsSummary
@@ -128,7 +128,7 @@ internal fun payeeCard(book: AnalyticsBook, period: AnalyticsPeriod, item: CardI
 
 /** «5 операций в ноябре», «5 операций за IV квартал 2026». */
 internal fun operationsIn(count: Int, period: AnalyticsPeriod, today: LocalDate): String = when (period) {
-    is AnalyticsPeriod.Month -> "${opsSummary(count, dayMode = false)} в ${RuMonths.prepositional(period.month)}" +
+    is AnalyticsPeriod.Month -> "${opsSummary(count, dayMode = false)} в ${RuDates.prepositional(period.month)}" +
         if (period.month.year == today.year) "" else " ${period.month.year}"
     else -> "${opsSummary(count, dayMode = false)} за ${period.label()}"
 }
@@ -182,7 +182,7 @@ internal fun PayeeReportCard(item: CardItem.Payee, actions: CardActions) {
                 emptyText = if (item.kind == TopKind.INCOMES) "Доходов за этот период нет" else "Расходов за этот период нет",
             ) {
                 val refunds = card.selection.flows.count { it.type == FlowType.REFUND }
-                val average = card.payee?.averageTicket?.let { ", в среднем ${it.text()}" }.orEmpty()
+                val average = card.payee?.averageTicket?.let { ", в среднем ${nearAmount(it)}" }.orEmpty()
                 CardFigure(
                     signedFlowsText(card.selection.flows, data.book.mainCurrency),
                     operationsIn(card.selection.count - refunds, card.period, data.today) + average + if (refunds > 0) ", возвратов: $refunds" else "",
@@ -204,7 +204,7 @@ internal fun DayReportCard(item: CardItem.Day, actions: CardActions) {
         val flows = data.report.flows
         val shownTransfers = dayTransfers(transfers, OpsParams(date = item.date), data.refs)
         Column(Modifier.fillMaxSize()) {
-            MtCardHeader(dayTitle(item.date, data.today), actions.close)
+            MtCardHeader(RuDates.dayFull(item.date, data.today), actions.close)
             OperationsList(
                 flows = flows,
                 refs = data.refs,
@@ -289,7 +289,7 @@ private fun MonthBars(
         verticalAlignment = Alignment.Bottom,
     ) {
         months.forEach { month ->
-            val text = "${RuMonths.nominative(month.month)}: ${month.amount.text()}"
+            val text = "${RuDates.monthName(month.month, month.month.year)}: ${month.amount.text()}"
             Column(
                 Modifier
                     .weight(1f)
@@ -317,7 +317,7 @@ private fun MonthBars(
                         .background(color),
                 )
                 Text(
-                    RuMonths.short(month.month),
+                    RuDates.monthShort(month.month),
                     style = MonetaTheme.typography.bodySmall,
                     color = if (month.month == current) colors.onSurface else colors.onSurfaceVariant,
                     maxLines = 1,
@@ -377,7 +377,7 @@ private fun OperationsList(
 
 /** «18 ноя», «18 ноя 25» for another year. */
 private fun shortDate(date: LocalDate, today: LocalDate): String =
-    if (date.year == today.year) RuMonths.shortDay(date) else "${RuMonths.shortDay(date)} ${(date.year % 100).toString().padStart(2, '0')}"
+    if (date.year == today.year) RuDates.dayMonthShort(date) else "${RuDates.dayMonthShort(date)} ${(date.year % 100).toString().padStart(2, '0')}"
 
 @Composable
 private fun CardOperationRow(

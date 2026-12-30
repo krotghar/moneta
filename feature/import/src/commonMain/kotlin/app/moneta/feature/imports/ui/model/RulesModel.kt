@@ -2,16 +2,16 @@ package app.moneta.feature.imports.ui.model
 
 import app.moneta.core.designsystem.component.AmountKind
 import app.moneta.core.designsystem.format.RecurrenceText
+import app.moneta.core.designsystem.format.RuDates
+import app.moneta.core.designsystem.format.ruCount
 import app.moneta.core.model.common.PeriodUnit
 import app.moneta.core.model.money.Money
 import app.moneta.core.model.operation.OperationKind
 import app.moneta.core.model.recurring.RecurrenceRule
 import app.moneta.feature.imports.ui.text.ImportTexts
-import app.moneta.feature.imports.ui.text.pluralRu
 import app.moneta.imports.zenmoney.model.RecurringCandidate
 import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.LocalDate
-import kotlinx.datetime.Month
 
 internal data class RuleRow(
     val zenId: String,
@@ -73,7 +73,7 @@ internal fun schedule(
     }
     PeriodUnit.MONTH -> if (step == 1) "каждое ${startDate.day}-е" else "раз в $step мес., ${startDate.day}-го"
     PeriodUnit.YEAR -> {
-        val date = "${startDate.day} ${monthGenitive(startDate.month)}"
+        val date = RuDates.dayMonth(startDate)
         if (step == 1) "каждый год, $date" else "раз в $step г., $date"
     }
 }
@@ -104,23 +104,8 @@ private fun weekdayDative(day: DayOfWeek): String = when (day) {
     DayOfWeek.SUNDAY -> "воскресеньям"
 }
 
-private fun monthGenitive(month: Month): String = when (month) {
-    Month.JANUARY -> "января"
-    Month.FEBRUARY -> "февраля"
-    Month.MARCH -> "марта"
-    Month.APRIL -> "апреля"
-    Month.MAY -> "мая"
-    Month.JUNE -> "июня"
-    Month.JULY -> "июля"
-    Month.AUGUST -> "августа"
-    Month.SEPTEMBER -> "сентября"
-    Month.OCTOBER -> "октября"
-    Month.NOVEMBER -> "ноября"
-    Month.DECEMBER -> "декабря"
-}
-
 internal fun rulesHeader(total: Int): String =
-    "Найдено $total ${pluralRu(total, "правило", "правила", "правил")}"
+    "Найдено ${ruCount(total, "правило", "правила", "правил")}"
 
 internal fun selectAllLabel(selected: Int, total: Int): String =
     if (total > 0 && selected == total) ImportTexts.CLEAR_ALL else ImportTexts.SELECT_ALL

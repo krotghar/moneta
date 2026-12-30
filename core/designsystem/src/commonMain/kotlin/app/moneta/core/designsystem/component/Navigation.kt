@@ -192,7 +192,7 @@ private fun NavItemColumn(item: NavItem, selected: Boolean, onClick: () -> Unit,
                     Text(
                         if (item.plannedCount > 99) "99+" else item.plannedCount.toString(),
                         style = MonetaTheme.typography.labelSmall,
-                        color = colors.onTertiary,
+                        color = MonetaTheme.extendedColors.onPlanned,
                     )
                 }
             } else if (item.badge != NavBadge.None) {

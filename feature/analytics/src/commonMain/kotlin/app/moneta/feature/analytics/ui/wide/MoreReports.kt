@@ -46,7 +46,10 @@ import app.moneta.core.designsystem.component.MtFilterChip
 import app.moneta.core.designsystem.component.WideButton
 import app.moneta.core.designsystem.component.WideButtonStyle
 import app.moneta.core.designsystem.format.AmountSign
+import app.moneta.core.designsystem.format.RuDates
 import app.moneta.core.designsystem.format.formatAmount
+import app.moneta.core.designsystem.format.nearAmount
+import app.moneta.core.designsystem.format.nearNumber
 import app.moneta.core.designsystem.icon.MtIcon
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.model.category.CategoryId
@@ -54,7 +57,6 @@ import app.moneta.core.model.money.Money
 import app.moneta.feature.analytics.navigation.reportViewModel
 import app.moneta.feature.analytics.state.AnalyticsRefs
 import app.moneta.feature.analytics.state.ReportData
-import app.moneta.feature.analytics.state.RuMonths
 import app.moneta.feature.analytics.ui.OverviewProgress
 import app.moneta.feature.analytics.ui.TopParams
 import app.moneta.feature.analytics.ui.baseLabel
@@ -232,7 +234,7 @@ internal fun TrendsTable(host: WideHost) {
         Column(Modifier.fillMaxSize()) {
             RatePlate(data, data.book.warnings, host, Modifier.padding(start = WideSide, end = WideSide, bottom = 8.dp))
             WideNote(
-                "По полным месяцам: ${RuMonths.range(report.window.first(), last)}. Растёт — расход рос минимум в четырёх месяцах из пяти.",
+                "По полным месяцам: ${RuDates.range(report.window.first(), last)}. Растёт — расход рос минимум в четырёх месяцах из пяти.",
                 Modifier.padding(start = WideSide, end = WideSide, bottom = 6.dp),
             )
             LinesTable(
@@ -242,11 +244,11 @@ internal fun TrendsTable(host: WideHost) {
                 columns = listOf(
                     nameColumn("Категория", 1f) { CategoryName(it.categoryId, data.refs) },
                     GridColumn("Полгода", 130.dp) { line -> line.value?.let { TrendLineCell(it) } },
-                    column("В среднем", 96.dp) { GridText(it.average.number(), color = muted) },
-                    column("За месяц", 96.dp) { GridText(it.slopePerMonth.number(AmountSign.Explicit), bold = true) },
+                    column("В среднем", 96.dp) { GridText(nearNumber(it.average), color = muted) },
+                    column("За месяц", 96.dp) { GridText(nearNumber(it.slopePerMonth, AmountSign.Explicit), bold = true) },
                     column("К среднему", 84.dp) { GridText(signedPercentText(it.slopeToAverage), color = muted) },
                 ),
-                describe = { "${data.refs.categoryName(it.categoryId)}: ${it.slopePerMonth.text(AmountSign.Explicit)} за месяц" },
+                describe = { "${data.refs.categoryName(it.categoryId)}: ${nearAmount(it.slopePerMonth, AmountSign.Explicit)} за месяц" },
                 isOpen = { host.shown == CardItem.Category(it.categoryId, last) },
                 onOpen = { host.show(CardItem.Category(it.categoryId, last)) },
                 rowHeight = 42.dp,
@@ -287,7 +289,7 @@ internal fun PlanFactTable(host: WideHost) {
         fun itemOf(envelope: EnvelopePlanFact, month: YearMonth) = CardItem.Category(envelope.categoryId, month, ownOnly = true)
         Column(Modifier.fillMaxSize()) {
             RatePlate(data, data.book.warnings, host, Modifier.padding(start = WideSide, end = WideSide, bottom = 8.dp))
-            val partial = report.totals.lastOrNull()?.takeIf { it.isPartial }?.let { " ${RuMonths.nominative(it.month)} — ${throughDayText(data.today)}." }.orEmpty()
+            val partial = report.totals.lastOrNull()?.takeIf { it.isPartial }?.let { " ${RuDates.monthName(it.month, it.month.year)} — ${throughDayText(data.today)}." }.orEmpty()
             WideNote("Какую часть распределённого потратили. Больше 100 % — перерасход.$partial", Modifier.padding(start = WideSide, end = WideSide, bottom = 6.dp))
             if (lines.isEmpty()) {
                 WideEmpty("fact_check", "Сравнивать пока нечего", "За эти месяцы в конвертах не было ни денег, ни трат.")
@@ -308,7 +310,7 @@ internal fun PlanFactTable(host: WideHost) {
                 description = { line ->
                     line.value?.let { envelope ->
                         "${refs.categoryName(envelope.categoryId)}: " +
-                            envelope.cells.joinToString(", ") { "${RuMonths.lowerNominative(it.month)} ${matrixCell(it)?.text ?: "не распределено"}" }
+                            envelope.cells.joinToString(", ") { "${RuDates.nominative(it.month)} ${matrixCell(it)?.text ?: "не распределено"}" }
                     } ?: line.title
                 },
                 isOpen = { line, column -> column != null && line.value != null && host.shown == itemOf(line.value, report.months[column - 1]) },
@@ -377,7 +379,7 @@ internal fun RecurringTable(host: WideHost) {
                             val about = if (pattern.amountVaries) "≈ " else ""
                             GridText(about + formatAmount(if (pattern.amountVaries) pattern.typicalAmount else pattern.lastAmount, AmountSign.None, wholeUnits = pattern.amountVaries))
                         },
-                        column("В год", 130.dp, showTotal = true) { GridText(it.annualCost?.let { cost -> "≈ ${cost.text()}" } ?: "нет курса", color = muted) },
+                        column("В год", 130.dp, showTotal = true) { GridText(it.annualCost?.let { cost -> nearAmount(cost) } ?: "нет курса", color = muted) },
                         column<RecurringPattern>("Подорожал", 86.dp) { GridText(it.priceChange?.let { change -> signedPercentText(change.ratio) }.orEmpty(), bold = true) }
                             .takeIf { wide },
                         column<RecurringPattern>("", 218.dp) { pattern ->
@@ -429,7 +431,7 @@ internal fun TopTable(host: WideHost) {
                 key = { it.flow.operationId.value.toString() },
                 columns = listOf(
                     GridColumn("", 24.dp) { GridText("${it.rank}", color = muted) },
-                    GridColumn("Дата", 56.dp) { GridText(RuMonths.shortDay(it.flow.date), color = muted) },
+                    GridColumn("Дата", 56.dp) { GridText(RuDates.dayMonthShort(it.flow.date), color = muted) },
                     GridColumn("Получатель", weight = 1.2f) { TopName(it, data) },
                     GridColumn("Категория", weight = 1.2f) { CategoryName(it.flow.categoryId, data.refs) },
                     GridColumn("Сумма", 130.dp, end = true) { row ->

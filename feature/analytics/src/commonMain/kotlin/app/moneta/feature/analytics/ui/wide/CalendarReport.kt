@@ -51,11 +51,10 @@ import app.moneta.core.designsystem.chart.HeatMonth
 import app.moneta.core.designsystem.component.LocalWindowLayout
 import app.moneta.core.designsystem.component.MtShortcuts
 import app.moneta.core.designsystem.format.AmountSign
+import app.moneta.core.designsystem.format.RuDates
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.feature.analytics.navigation.reportViewModel
-import app.moneta.feature.analytics.state.RuMonths
 import app.moneta.feature.analytics.ui.WeekdaysBlock
-import app.moneta.feature.analytics.ui.dayTitle
 import app.moneta.feature.analytics.ui.number
 import app.moneta.feature.analytics.ui.text
 import app.moneta.feature.analytics.ui.toChart
@@ -63,8 +62,6 @@ import app.moneta.feature.analytics.ui.whole
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.plus
-
-private val weekdayNames = listOf("пн", "вт", "ср", "чт", "пт", "сб", "вс")
 
 /** [records] — of the shown month, for the same count of free days as in «Итоги». */
 private class CalendarData(val month: CalendarMonth?, val records: PeriodRecords?, val year: CalendarYear?, val weekdays: WeekdayReport)
@@ -84,7 +81,7 @@ internal fun CalendarMonthGrid(host: WideHost) {
         WideScroll {
             RatePlate(data, data.book.warnings, host)
             if (month != null) {
-                if (data.period !is AnalyticsPeriod.Month) WideNote("${RuMonths.nominative(month.month)} ${month.month.year}", color = MonetaTheme.colors.onSurface)
+                if (data.period !is AnalyticsPeriod.Month) WideNote("${RuDates.title(month.month)}", color = MonetaTheme.colors.onSurface)
                 MonthDays(month, data.today, host)
                 WideNote(noSpendText(data.report.records) + "Чем насыщеннее цвет, тем дороже день.")
             }
@@ -93,7 +90,7 @@ internal fun CalendarMonthGrid(host: WideHost) {
                     CalendarYearHeatmap(
                         months = year.months.map { item ->
                             HeatMonth(
-                                name = RuMonths.nominative(item.month),
+                                name = RuDates.monthName(item.month, item.month.year),
                                 levels = item.days.map { it.level.toChart() },
                                 leadingBlanks = item.month.firstDay.dayOfWeek.ordinal,
                                 futureFromDay = item.days.firstOrNull { it.isFuture }?.date?.day,
@@ -164,7 +161,7 @@ private fun MonthDays(month: CalendarMonth, today: LocalDate, host: WideHost) {
         verticalArrangement = Arrangement.spacedBy(5.dp),
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-            weekdayNames.forEach { WideNote(it, Modifier.weight(1f).padding(horizontal = 9.dp)) }
+            RuDates.weekdaysShort.forEach { WideNote(it, Modifier.weight(1f).padding(horizontal = 9.dp)) }
         }
         val cells: List<CalendarDay?> = List(month.month.firstDay.dayOfWeek.ordinal) { null } + month.days
         cells.chunked(7).forEach { week ->
@@ -217,7 +214,7 @@ private fun DayCell(day: CalendarDay, today: LocalDate, chosen: Boolean, marked:
             .focusProperties { canFocus = false }
             .then(if (day.isFuture) Modifier else Modifier.clickable(role = Role.Button, onClick = onClick))
             .semantics {
-                contentDescription = "${dayTitle(day.date, today)}: ${if (spent) day.amount.text() else "без трат"}"
+                contentDescription = "${RuDates.dayFull(day.date, today)}: ${if (spent) day.amount.text() else "без трат"}"
                 selected = chosen
             }
             .padding(horizontal = 9.dp, vertical = 7.dp),

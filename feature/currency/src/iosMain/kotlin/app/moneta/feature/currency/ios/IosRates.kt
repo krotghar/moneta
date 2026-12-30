@@ -23,6 +23,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.moneta.core.designsystem.format.RuDates
 import app.moneta.core.designsystem.format.currencySymbol
 import app.moneta.core.designsystem.icon.MtIcon
 import app.moneta.core.designsystem.ios.ActionRow
@@ -35,7 +36,6 @@ import app.moneta.core.designsystem.ios.FormGroup
 import app.moneta.core.designsystem.ios.GroupCell
 import app.moneta.core.designsystem.ios.GroupHeader
 import app.moneta.core.designsystem.ios.Haptics
-import app.moneta.core.designsystem.ios.IosColors
 import app.moneta.core.designsystem.ios.IosFormPage
 import app.moneta.core.designsystem.ios.IosHero
 import app.moneta.core.designsystem.ios.IosListRow
@@ -52,7 +52,7 @@ import app.moneta.core.designsystem.ios.PressableRow
 import app.moneta.core.designsystem.ios.RowPlace
 import app.moneta.core.designsystem.ios.ValueRow
 import app.moneta.core.designsystem.ios.WordsText
-import app.moneta.core.designsystem.ios.iosDayTitle
+import app.moneta.core.designsystem.theme.CATEGORY_CIRCLE_ALPHA
 import app.moneta.core.designsystem.theme.CategoryColor
 import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.rate.ExchangeRate
@@ -139,14 +139,14 @@ internal fun rateItems(state: CurrencyRatesState): List<RateItem> = buildList {
 /** The hero, the year as a line and the days one by one. */
 internal fun historyItems(state: CurrencyCardState): List<RateItem> = buildList {
     val newest = state.rates.firstOrNull() ?: return listOf(RateItem.Empty("Курса ещё нет"))
-    add(RateItem.Hero(iosDayTitle(newest.date, state.today).replaceFirstChar { it.lowercase() }, drams(newest)))
+    add(RateItem.Hero(RuDates.dayHeader(newest.date, state.today).replaceFirstChar { it.lowercase() }, drams(newest)))
     if (state.rates.size > 1) {
         val (low, high) = state.rates.minBy { it.rate } to state.rates.maxBy { it.rate }
         add(RateItem.Chart(state.rates.asReversed(), "График. Самый низкий ${formatRate(low.rate)}, ${formatDate(low.date, state.today)}. Самый высокий ${formatRate(high.rate)}, ${formatDate(high.date, state.today)}"))
     }
     add(RateItem.Title("По дням", null))
     state.rates.forEachIndexed { index, rate ->
-        add(RateItem.Day(rate.date, iosDayTitle(rate.date, state.today), drams(rate), sourceLabel(rate.source, short = true), RowPlace.of(index, state.rates.size)))
+        add(RateItem.Day(rate.date, RuDates.dayHeader(rate.date, state.today), drams(rate), sourceLabel(rate.source, short = true), RowPlace.of(index, state.rates.size)))
     }
     add(RateItem.End)
 }
@@ -219,7 +219,7 @@ internal fun CurrencySign(currency: CurrencyCode) {
     if (IosTheme.type.huge) return
     val ink = IosTheme.colors.category(CategoryColor.entries[SIGN_COLOR])
     val sign = currencySymbol(currency)
-    Box(Modifier.size(IosMetrics.Avatar).background(ink.copy(alpha = IosColors.CIRCLE_ALPHA), CircleShape), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(IosMetrics.Avatar).background(ink.copy(alpha = CATEGORY_CIRCLE_ALPHA), CircleShape), contentAlignment = Alignment.Center) {
         IosText(sign, TextStyle(fontSize = if (sign.length > 1) 10.sp else 15.sp, fontWeight = FontWeight.SemiBold), ink)
     }
 }
@@ -263,7 +263,7 @@ class IosRatePage(koin: Koin, code: String, day: String?, host: IosPageHost) : I
         FormColumn(link) {
             FormGroup(
                 {
-                    ValueRow("Дата", iosDayTitle(date, state.today), {
+                    ValueRow("Дата", RuDates.dayHeader(date, state.today), {
                         host.openPageDate(IosPageDate("Дата", date.toString(), state.today.toString()) { model.pick(LocalDate.parse(it)) })
                     }, chevron = false)
                 },

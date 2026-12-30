@@ -92,10 +92,7 @@ struct EditSheet: View {
                         Button("Закрыть", icon: "close") { model.leave() }
                             .tint(.primary)
                             .disabled(model.bar?.saving ?? false)
-                            .confirmationDialog("Изменения не записаны", isPresented: $model.leaving, titleVisibility: .visible) {
-                                Button("Не сохранять", role: .destructive, action: model.discard)
-                                Button("Продолжить", role: .cancel) {}
-                            }
+                            .asksToLeave(isPresented: $model.leaving, discard: model.discard)
                     }
                     ToolbarItem(placement: .confirmationAction) {
                         Button("Сохранить", icon: "check", role: .confirm, action: save)

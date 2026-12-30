@@ -21,6 +21,7 @@ import app.moneta.core.analytics.report.ComparisonBase
 import app.moneta.core.analytics.report.categories
 import app.moneta.core.designsystem.component.MtFilterChip
 import app.moneta.core.designsystem.component.ShareBarRow
+import app.moneta.core.designsystem.text.ReportName
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.theme.withCurrencyGlyphs
 import app.moneta.core.model.tag.TagId
@@ -39,7 +40,7 @@ internal fun CategoriesScreen(nav: ReportNav) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val params by viewModel.params.collectAsStateWithLifecycle()
     ReportScaffold(
-        title = "Расходы по категориям",
+        title = ReportName.Categories.title,
         state = state,
         onBack = nav.back,
         onPeriodChange = viewModel::setPeriod,

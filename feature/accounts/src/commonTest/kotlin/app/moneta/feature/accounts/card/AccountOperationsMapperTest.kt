@@ -7,6 +7,7 @@ import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.category.CategoryKind
 import app.moneta.core.model.common.AuthorId
 import app.moneta.core.model.common.RecordMeta
+import app.moneta.core.model.operation.DebtDirection
 import app.moneta.core.model.operation.Operation
 import app.moneta.core.model.operation.OperationDetails
 import app.moneta.core.model.operation.OperationId
@@ -151,6 +152,45 @@ class AccountOperationsMapperTest {
         // Do
         val actual = AccountOperationsMapper.map(listOf(paid), cashAmd.id, accountsById, categoriesById, today, mapOf(payee.id to payee))
             .single().rows.single().let { it.effect to it.party }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN an expense has no category EXPECT the uncategorized flag`() {
+        // Prepare
+        val operation = internetExpense.copy(details = OperationDetails.Expense(cashAmd.id, 1_000, null, null))
+        val expected = true
+
+        // Do
+        val actual = AccountOperationsMapper.map(listOf(operation), cashAmd.id, mapOf(cashAmd.id to cashAmd), categoriesById, today).single().rows.single().isUncategorized
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN an income has no category EXPECT no uncategorized flag`() {
+        // Prepare
+        val operation = internetExpense.copy(details = OperationDetails.Income(cashAmd.id, 1_000, null, null))
+        val expected = false
+
+        // Do
+        val actual = AccountOperationsMapper.map(listOf(operation), cashAmd.id, mapOf(cashAmd.id to cashAmd), categoriesById, today).single().rows.single().isUncategorized
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a debt is on the account EXPECT the debt flag`() {
+        // Prepare
+        val operation = internetExpense.copy(details = OperationDetails.Debt(cashAmd.id, 1_000, DebtDirection.GIVEN, PayeeId(Uuid.parse("00000000-0000-0000-0000-000000000301"))))
+        val expected = true
+
+        // Do
+        val actual = AccountOperationsMapper.map(listOf(operation), cashAmd.id, mapOf(cashAmd.id to cashAmd), categoriesById, today).single().rows.single().isDebt
 
         // Check
         assertEquals(expected, actual)

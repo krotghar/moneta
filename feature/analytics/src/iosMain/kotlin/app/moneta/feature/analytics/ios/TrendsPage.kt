@@ -7,7 +7,8 @@ import app.moneta.core.analytics.report.TrendDirection
 import app.moneta.core.analytics.report.TrendsReport
 import app.moneta.core.analytics.report.trends
 import app.moneta.core.designsystem.format.AmountSign
-import app.moneta.feature.analytics.state.RuMonths
+import app.moneta.core.designsystem.format.RuDates
+import app.moneta.core.designsystem.format.nearAmount
 import app.moneta.feature.analytics.ui.abs
 import app.moneta.feature.analytics.ui.text
 import app.moneta.feature.analytics.ui.whole
@@ -24,17 +25,17 @@ internal fun trendsPage(koin: Koin, navigator: IosAnalyticsNavigator) = ReportPa
         is TrendsReport.Ready -> report
     }
     fun open(id: String) = { navigator.openReport(IosReport(IosReportKind.Category, id)) }
-    +ReportItem.Note("window", RuMonths.range(report.window.first(), report.window.last()).replaceFirstChar { it.uppercase() } + ", полные месяцы")
+    +ReportItem.Note("window", RuDates.range(report.window.first(), report.window.last()).replaceFirstChar { it.uppercase() } + ", полные месяцы")
     gap("window-gap", 8f)
     (report.rising + report.falling).forEach { trend ->
         +ReportItem.Card("trend-${trend.categoryId.value}", 210f, data.refs.categoryName(trend.categoryId), open(trend.categoryId.text())) {
             Quiet(trendText(trend))
             BarsChart(
                 groups = trend.series.map { listOf(it.amount.whole()) },
-                labels = trend.series.map { RuMonths.short(it.month) },
+                labels = trend.series.map { RuDates.monthShort(it.month) },
                 colors = listOf(ChartColors.expense),
                 selected = null,
-                spoken = trend.series.joinToString(", ") { "${RuMonths.lowerNominative(it.month)} ${it.amount.text()}" },
+                spoken = trend.series.joinToString(", ") { "${RuDates.nominative(it.month)} ${it.amount.text()}" },
                 height = 120.dp,
             )
         }
@@ -50,5 +51,5 @@ internal fun trendsPage(koin: Koin, navigator: IosAnalyticsNavigator) = ReportPa
 private fun trendText(trend: CategoryTrend): String {
     val word = if (trend.direction == TrendDirection.RISING) "Растёт" else "Падает"
     val streak = if (trend.streakMonths >= 2) " · ${trend.streakMonths} мес. подряд" else ""
-    return "$word на ${trend.slopePerMonth.abs().near(AmountSign.None)} в месяц$streak"
+    return "$word на ${nearAmount(trend.slopePerMonth.abs(), AmountSign.None)} в месяц$streak"
 }

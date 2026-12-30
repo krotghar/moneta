@@ -19,15 +19,17 @@ struct AccountView: View {
     var body: some View {
         @Bindable var model = kept.value
         ComposeScreen(model.bar?.title ?? "\u{00A0}", model.host.screen)
+            .stepTitle()
             .toolbar {
                 UndoItem(shell: shell)
                 ToolbarItem { actions }
             }
-            .plus(id: model.bar?.takesTransfers) {
-                model.bar?.takesTransfers ?? false
-                    ? PlusAction("Перевод на счёт") { shell.newOperation(.transfer, to: id) }
-                    : PlusAction("Операция по счёту") { shell.newOperation(.expense, account: id) }
+            .onAppear {
+                let card = kept.value
+                shell.card = (id, { [weak card] in card?.bar?.takesTransfers ?? false })
             }
+            // Another card may have appeared before this one goes.
+            .onDisappear { if shell.card?.id == id { shell.card = nil } }
             .deletesAccount($model.deletion, delete: model.host.screen.delete) { model.host.screen.setArchived(archived: true) }
             .leaves(model.exit)
             .sheet(item: $model.sheet, onDismiss: model.sheetClosed) { sheet in
@@ -40,7 +42,10 @@ struct AccountView: View {
     }
 
     private var actions: some View {
-        Menu("Ещё", icon: "more_vert") {
+        Menu("Ещё", icon: "more_horiz") {
+            Button("Перевод", icon: "swap_horiz") {
+                if model.bar?.takesTransfers ?? false { shell.newOperation(.transfer, to: id) } else { shell.newOperation(.transfer, account: id) }
+            }
             Button("Изменить счёт", icon: "edit") { model.sheet = .form }
             if let bar = model.bar {
                 if bar.archived {

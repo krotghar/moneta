@@ -42,11 +42,12 @@ import app.moneta.core.designsystem.component.LocalWindowLayout
 import app.moneta.core.designsystem.component.WideIconButton
 import app.moneta.core.designsystem.component.WideSize
 import app.moneta.core.designsystem.format.AmountSign
+import app.moneta.core.designsystem.format.RuDates
+import app.moneta.core.designsystem.format.nearNumber
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.model.money.Money
 import app.moneta.feature.analytics.navigation.reportViewModel
 import app.moneta.feature.analytics.state.AnalyticsRefs
-import app.moneta.feature.analytics.state.RuMonths
 import app.moneta.feature.analytics.ui.monthsWord
 import app.moneta.feature.analytics.ui.number
 import app.moneta.feature.analytics.ui.payeeName
@@ -136,7 +137,7 @@ internal fun CategoryMonthsTable(host: WideHost) {
                     }
                 } + listOfNotNull(
                     GridColumn<CategoryRow>("в среднем", weight = 1f, end = true) { row ->
-                        GridText(row.months.average?.number(AmountSign.Auto) ?: "—", color = MonetaTheme.colors.onSurfaceVariant)
+                        GridText(row.months.average?.let { nearNumber(it) } ?: "—", color = MonetaTheme.colors.onSurfaceVariant)
                     }.takeIf { withAverage },
                 )
                 ReportGrid(
@@ -144,7 +145,7 @@ internal fun CategoryMonthsTable(host: WideHost) {
                     key = { it.key },
                     columns = columns,
                     kind = { if (it.parent) GridRowKind.Group else GridRowKind.Row },
-                    description = { row -> "${nameOf(row)}: " + row.months.cells.joinToString(", ") { "${RuMonths.lowerNominative(it.month)} ${it.amount.text()}" } },
+                    description = { row -> "${nameOf(row)}: " + row.months.cells.joinToString(", ") { "${RuDates.nominative(it.month)} ${it.amount.text()}" } },
                     isOpen = { row, column -> column != null && host.shown == itemOf(row, report.months[column - 1]) },
                     onOpen = { row, column ->
                         val month = if (column != null) report.months[column - 1] else current.takeIf { it in report.months } ?: report.months.last()
@@ -264,7 +265,7 @@ internal fun PayeesTable(host: WideHost) {
                     },
                     GridColumn(if (kind == TopKind.INCOMES) "Получено" else "Потрачено", number, end = true) { GridText(it.amount.number(AmountSign.Auto), bold = true) },
                     GridColumn<PayeeShare>("Средний чек", number, end = true) { row ->
-                        GridText(row.averageTicket?.number() ?: "—", color = MonetaTheme.colors.onSurfaceVariant)
+                        GridText(row.averageTicket?.let { nearNumber(it) } ?: "—", color = MonetaTheme.colors.onSurfaceVariant)
                     }.takeIf { !narrow },
                     GridColumn<PayeeShare>(previousTitle(data.period), number, end = true) { row ->
                         GridText(changeText(row.delta?.toDeltaValue()), color = MonetaTheme.colors.onSurfaceVariant)
@@ -285,7 +286,7 @@ internal fun PayeesTable(host: WideHost) {
 
 /** «К октябрю», «К прошлому периоду». */
 private fun previousTitle(period: AnalyticsPeriod): String =
-    if (period is AnalyticsPeriod.Month) "К ${RuMonths.short(period.month.shiftedBy(-1))}" else "К прошлому"
+    if (period is AnalyticsPeriod.Month) "К ${RuDates.monthShort(period.month.shiftedBy(-1))}" else "К прошлому"
 
 private class CapitalData(val report: CapitalReport, val parts: List<Pair<CapitalPoint, CapitalComposition>>)
 
@@ -305,18 +306,18 @@ internal fun CapitalTable(host: WideHost) {
             WideCard("Все счета и долги сейчас") {
                 WideFigure(report.total.text(AmountSign.Auto))
                 WideNote(
-                    "${report.changeSinceMonthStart.text(AmountSign.Explicit)} с начала ${RuMonths.genitive(report.asOf.yearMonth)}, " +
+                    "${report.changeSinceMonthStart.text(AmountSign.Explicit)} с начала ${RuDates.genitive(report.asOf.yearMonth)}, " +
                         "${report.changeOverWindow.text(AmountSign.Explicit)} за ${points.size} ${monthsWord(points.size)}",
                     Modifier.padding(bottom = 8.dp),
                 )
                 val values = points.map { it.total.whole() }
                 val pad = maxOf((values.max() - values.min()) / 8, 1L)
                 fun lines(index: Int) = listOf(points[index].total.text(AmountSign.Auto), "${points[index].change.text(AmountSign.Explicit)} за месяц")
-                fun title(index: Int) = "${RuMonths.day(points[index].date)} ${points[index].date.year}"
+                fun title(index: Int) = "${RuDates.dayMonth(points[index].date)} ${points[index].date.year}"
                 LineChart(
                     series = listOf(LineSeries(values, MonetaTheme.colors.primary, fill = true)),
                     contentDescription = "Капитал по месяцам: от ${points.first().total.text(AmountSign.Auto)} до ${points.last().total.text(AmountSign.Auto)}",
-                    xLabels = points.indices.map { AxisLabel(it, RuMonths.short(points[it].month)) },
+                    xLabels = points.indices.map { AxisLabel(it, RuDates.monthShort(points[it].month)) },
                     height = chartHeight(),
                     todayIndex = points.lastIndex,
                     yMin = if (values.min() >= 0) maxOf(0L, values.min() - pad) else values.min() - pad,

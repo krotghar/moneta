@@ -19,13 +19,13 @@ import app.moneta.core.analytics.report.CategoryDetail
 import app.moneta.core.analytics.report.ComparisonBase
 import app.moneta.core.analytics.report.category
 import app.moneta.core.designsystem.component.ListHeader
+import app.moneta.core.designsystem.format.RuDates
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.tag.TagId
 import app.moneta.core.navigation.OperationEditorRoute
 import app.moneta.feature.analytics.navigation.ReportNav
 import app.moneta.feature.analytics.state.ReportData
-import app.moneta.feature.analytics.state.RuMonths
 
 /**
  * The filters of the category screen: the route's tag, and the subcategory picked under the chart in [pickedIn].
@@ -64,7 +64,7 @@ internal fun categoryReport(book: AnalyticsBook, categoryId: CategoryId, period:
 
 /** «В ноябре трат в «Кафе» не было»; another period — «За период …»; [ownOnly] — «… в «Кафе» без подкатегории …». */
 internal fun noCategoryOpsText(period: AnalyticsPeriod, name: String, ownOnly: Boolean = false): String {
-    val head = (period as? AnalyticsPeriod.Month)?.let { "В ${RuMonths.prepositional(it.month)}" } ?: "За период"
+    val head = (period as? AnalyticsPeriod.Month)?.let { "В ${RuDates.prepositional(it.month)}" } ?: "За период"
     return "$head трат в «$name»${if (ownOnly) " без подкатегории" else ""} не было"
 }
 
@@ -118,7 +118,7 @@ internal fun LazyListScope.categoryOps(
         return
     }
     groupByDay(selection.flows).forEach { (date, flows) ->
-        item(key = "day-$date") { ListHeader(dayTitle(date, data.today), trailing = signedFlowsText(flows, currency)) }
+        item(key = "day-$date") { ListHeader(RuDates.dayHeader(date, data.today), trailing = signedFlowsText(flows, currency)) }
         items(flows, key = { "op-${it.operationId.value}" }) { flow ->
             FlowRow(flow, data.refs, title = data.refs.categoryName(flow.categoryId)) {
                 nav.open(OperationEditorRoute(flow.operationId.value.toString()))

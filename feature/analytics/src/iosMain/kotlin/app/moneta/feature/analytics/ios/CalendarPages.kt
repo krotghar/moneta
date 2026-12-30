@@ -40,6 +40,8 @@ import app.moneta.core.analytics.report.calendarMonth
 import app.moneta.core.analytics.report.calendarYear
 import app.moneta.core.analytics.report.weekdays
 import app.moneta.core.designsystem.chart.compactAmountLabel
+import app.moneta.core.designsystem.format.RuDates
+import app.moneta.core.designsystem.format.nearAmount
 import app.moneta.core.designsystem.ios.FittedText
 import app.moneta.core.designsystem.ios.IosBar
 import app.moneta.core.designsystem.ios.IosText
@@ -48,7 +50,6 @@ import app.moneta.core.designsystem.ios.spokenAmount
 import app.moneta.core.designsystem.ios.tabular
 import app.moneta.core.model.money.Money
 import app.moneta.feature.analytics.state.ReportData
-import app.moneta.feature.analytics.state.RuMonths
 import app.moneta.feature.analytics.ui.dayText
 import app.moneta.feature.analytics.ui.defaultDay
 import app.moneta.feature.analytics.ui.signedFlowsText
@@ -61,7 +62,6 @@ import org.koin.core.Koin
 
 private const val WEEK = 7
 private const val LARGEST_DAY = 22f
-private val weekdayNames = listOf("пн", "вт", "ср", "чт", "пт", "сб", "вс")
 
 /** [year] — instead of the days of [month] when the period is a year. */
 internal class CalendarData(val month: CalendarMonth, val day: LocalDate?, val operations: FlowSelection?, val weekdays: WeekdayReport, val year: CalendarYear?)
@@ -90,7 +90,7 @@ internal fun calendarPage(koin: Koin, navigator: IosAnalyticsNavigator) = Report
     val day = report.day
     val operations = report.operations
     if (day != null && operations != null) {
-        header("day", RuMonths.day(day), if (operations.count > 0) signedFlowsText(operations.flows, data.book.mainCurrency) else null)
+        header("day", RuDates.dayMonth(day), if (operations.count > 0) signedFlowsText(operations.flows, data.book.mainCurrency) else null)
         if (operations.count == 0) +ReportItem.Note("no-operations", "Трат нет")
         operationRows(operations.flows, data.refs, data.book.mainCurrency, navigator) { data.refs.categoryName(it.categoryId) }
     }
@@ -110,7 +110,7 @@ private fun ReportLines.yearRows(year: CalendarYear, data: ReportData<*>, onOpen
         months.map { (month, spent) ->
             RowUi(
                 key = "month-$month",
-                title = RuMonths.nominative(month),
+                title = RuDates.monthName(month, month.year),
                 amount = Money(spent, data.book.mainCurrency).text(),
                 fraction = (spent / most).coerceIn(0f, 1f),
                 chevron = true,
@@ -146,7 +146,7 @@ private fun MonthGrid(month: CalendarMonth, selected: LocalDate?, onSelect: (Loc
     val cells: List<CalendarDay?> = List(month.month.firstDay.dayOfWeek.ordinal) { null } + month.days
     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-            weekdayNames.forEach { FittedText(it, labelStyle().copy(textAlign = TextAlign.Center), colors.secondary, Modifier.weight(1f).clearAndSetSemantics {}) }
+            RuDates.weekdaysShort.forEach { FittedText(it, labelStyle().copy(textAlign = TextAlign.Center), colors.secondary, Modifier.weight(1f).clearAndSetSemantics {}) }
         }
         cells.chunked(WEEK).forEach { week ->
             Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -186,7 +186,7 @@ private fun DayCell(day: CalendarDay, picked: Boolean, onSelect: (LocalDate) -> 
             .heightIn(min = 44.dp)
             .padding(horizontal = 2.dp, vertical = 4.dp)
             .clearAndSetSemantics {
-                contentDescription = "${RuMonths.day(day.date)}, ${if (spent) spokenAmount(day.amount.text()) else "без трат"}"
+                contentDescription = "${RuDates.dayMonth(day.date)}, ${if (spent) spokenAmount(day.amount.text()) else "без трат"}"
                 selected = picked
                 if (!day.isFuture) {
                     role = Role.Button
@@ -210,13 +210,13 @@ private fun Weekdays(report: WeekdayReport) {
     val most = report.days.maxOf { it.average.amountMinor }.coerceAtLeast(1).toFloat()
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         report.days.forEach { day ->
-            val amount = day.average.near()
+            val amount = nearAmount(day.average)
             Row(
-                Modifier.clearAndSetSemantics { contentDescription = "${weekdayNames[day.dayOfWeek.ordinal]}, ${spokenAmount(amount)}" },
+                Modifier.clearAndSetSemantics { contentDescription = "${RuDates.weekdayShort(day.dayOfWeek)}, ${spokenAmount(amount)}" },
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                FittedText(weekdayNames[day.dayOfWeek.ordinal], type.subheadline, IosTheme.colors.label, Modifier.widthIn(min = if (type.large) 40.dp else 24.dp))
+                FittedText(RuDates.weekdayShort(day.dayOfWeek), type.subheadline, IosTheme.colors.label, Modifier.widthIn(min = if (type.large) 40.dp else 24.dp))
                 IosBar((day.average.amountMinor / most).coerceAtLeast(0f), Modifier.weight(1f))
                 FittedText(amount, type.subheadline.tabular().copy(textAlign = TextAlign.End), IosTheme.colors.label, Modifier.widthIn(min = if (type.large) 130.dp else 88.dp))
             }

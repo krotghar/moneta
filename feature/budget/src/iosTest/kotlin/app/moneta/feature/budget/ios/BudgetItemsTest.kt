@@ -115,7 +115,7 @@ class BudgetItemsTest {
         val expected = "8 000 ֏"
 
         // Do
-        val actual = monthItems(state, december, quietOpen = false, month).filterIsInstance<BudgetItem.Totals>().single().totals.toMap()["Расход"]
+        val actual = monthItems(state, december, quietOpen = false, month).filterIsInstance<BudgetItem.Totals>().single().totals.toMap()["Потрачено"]
 
         // Check
         assertEquals(expected, actual?.replace("\u2006\u2060", " ")?.replace('\u00A0', ' '))
@@ -153,7 +153,7 @@ class BudgetItemsTest {
     fun `WHEN several envelopes are over EXPECT their number and sum in one row`() {
         // Prepare
         val state = month(1_000, envelope(cat, 50, 80), envelope(books, 0, 5))
-        val expected = "Перерасход: 2, 35 драмов"
+        val expected = "Перерасход · 2 конверта, 35 драмов"
 
         // Do
         val actual = monthItems(state, december, quietOpen = false, month).filterIsInstance<BudgetItem.Line>().first { it.key == "over" }.ui.spoken.replace('\u00A0', ' ')
@@ -187,7 +187,7 @@ class BudgetItemsTest {
         // Prepare
         val expected = listOf(
             "Осталось на декабрь 540 ֏", "[Перевести] [Изменить сумму]", "Кафе 40 ֏",
-            "# Свои деньги группы 500 ֏", "Перенос 0 ֏", "Распределено +500 ֏", "Расход 0 ֏", "# Операции", "Кафе −60 ֏",
+            "# Свои деньги группы 500 ֏", "Осталось с ноября 0 ֏", "Распределено +500 ֏", "Потрачено 0 ֏", "# Операции", "Кафе −60 ֏",
         )
 
         // Do
@@ -215,7 +215,7 @@ class BudgetItemsTest {
         // Prepare
         val state = month(1_000, envelope(cat, 50, 80))
         val inSheet = DetailsActions(inSheet = true, opened::add, {}, { _, _ -> }, {})
-        val expected = listOf("Перерасход 30 ֏", "Перенос 0 ֏", "Распределено +50 ֏", "Расход −80 ֏", "# Операции", "Кот −80 ֏") to emptyList<String>()
+        val expected = listOf("Перерасход 30 ֏", "Осталось с ноября 0 ֏", "Распределено +50 ֏", "Потрачено −80 ֏", "# Операции", "Кот −80 ֏") to emptyList<String>()
 
         // Do
         val items = detailsItems(state, cat, december, inSheet)

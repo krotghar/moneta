@@ -1,6 +1,7 @@
 package app.moneta.feature.operations.entry.logic
 
 import app.moneta.core.designsystem.format.AmountSign
+import app.moneta.core.designsystem.format.RuDates
 import app.moneta.core.designsystem.format.currencySymbol
 import app.moneta.core.designsystem.format.formatAmount
 import app.moneta.core.designsystem.format.formatRate
@@ -26,11 +27,6 @@ private const val SMALL_RATE_DECIMALS = 4
 
 private val USD = CurrencyCode("USD")
 private val AMD = CurrencyCode("AMD")
-private val monthsGenitive = listOf(
-    "января", "февраля", "марта", "апреля", "мая", "июня",
-    "июля", "августа", "сентября", "октября", "ноября", "декабря",
-)
-
 /**
  * The line under the original amount: where the amount in the account currency came from. [rateAm] — the line ends with
  * the link «по данным rate.am». [resetText] — the clickable «вернуть …» after the text.
@@ -55,7 +51,7 @@ internal object ConversionText {
 
     fun sourceLine(prefill: Prefill, original: Money, account: Account, opDate: LocalDate, today: LocalDate, direction: PrefillDirection): SourceLine {
         val rate = rateText(original, prefill.amount)
-        val date = dayMonth(prefill.rateDate)
+        val date = RuDates.dayMonth(prefill.rateDate)
         val bank = prefill.bank
         if (bank != null) {
             val (kind, kindDative) = when (prefill.bankRateType) {
@@ -97,7 +93,7 @@ internal object ConversionText {
     /** An untouched saved operation: the rate is read back from its two amounts. */
     fun storedLine(original: Money, accountAmount: Money, source: ConversionSource, opDate: LocalDate, rateBank: Bank? = null): SourceLine {
         val rate = rateText(original, accountAmount)
-        val date = dayMonth(opDate)
+        val date = RuDates.dayMonth(opDate)
         return when (source) {
             ConversionSource.MANUAL -> manualLine(null)
             ConversionSource.IMPORT -> SourceLine("download", join(rate, "суммы из выписки, без пересчёта"))
@@ -109,7 +105,7 @@ internal object ConversionText {
     }
 
     fun missingRateLine(currency: CurrencyCode, date: LocalDate): SourceLine =
-        SourceLine("sync_problem", "Курса ${currencySymbol(currency)} на ${dayMonth(date)} нет — введите сумму в валюте счёта")
+        SourceLine("sync_problem", "Курса ${currencySymbol(currency)} на ${RuDates.dayMonth(date)} нет — введите сумму в валюте счёта")
 
     fun failedLine(): SourceLine = SourceLine("sync_problem", "Не удалось получить курс — введите сумму в валюте счёта")
 
@@ -118,8 +114,6 @@ internal object ConversionText {
     private fun rateAm(bank: Bank?): Boolean = bank != null && usesRateAm(bank)
 
     private fun join(rate: String?, tail: String): String = if (rate == null) tail else "$rate · $tail"
-
-    private fun dayMonth(date: LocalDate): String = "${date.day} ${monthsGenitive[date.month.ordinal]}"
 
     private fun pow10(power: Int): Long {
         var result = 1L

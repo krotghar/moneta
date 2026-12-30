@@ -56,6 +56,8 @@ import app.moneta.core.budget.BreakdownLine
 import app.moneta.core.budget.BudgetWarning
 import app.moneta.core.designsystem.component.MtAdaptiveSheet
 import app.moneta.core.designsystem.component.MtFormSheet
+import app.moneta.core.designsystem.component.MtSkeleton
+import app.moneta.core.designsystem.component.SkeletonKind
 import app.moneta.core.designsystem.component.rememberMtCardState
 import app.moneta.core.designsystem.component.SheetWideStyle
 import app.moneta.core.designsystem.component.isWideLayout
@@ -70,9 +72,12 @@ import app.moneta.core.designsystem.component.MtButton
 import app.moneta.core.designsystem.component.MtFullScreenDialog
 import app.moneta.core.designsystem.component.ToAssign
 import app.moneta.core.designsystem.format.AmountSign
+import app.moneta.core.designsystem.format.RuDates
 import app.moneta.core.designsystem.format.formatAmount
+import app.moneta.core.designsystem.format.ruCount
 import app.moneta.core.designsystem.icon.MtIcon
 import app.moneta.core.designsystem.icon.MtIcons
+import app.moneta.core.designsystem.text.Words
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.theme.MtShapes
 import app.moneta.core.designsystem.theme.Spacing
@@ -105,6 +110,7 @@ import app.moneta.feature.budget.state.MoveEnd
 import app.moneta.feature.budget.state.lastMonth
 import app.moneta.feature.budget.state.monthSpent
 import app.moneta.feature.budget.state.rowsOf
+import app.moneta.feature.budget.wide.BudgetHeader
 import app.moneta.feature.budget.wide.WideBudget
 import kotlinx.datetime.YearMonth
 import kotlinx.datetime.minusMonth
@@ -285,7 +291,16 @@ internal fun BudgetScreen(
     }
     Box(Modifier.fillMaxSize().background(MonetaTheme.colors.surface)) {
         when (val current = state) {
-            BudgetUiState.Loading -> Unit
+            BudgetUiState.Loading -> Column(Modifier.fillMaxSize()) {
+                // The header stands where it will stand over the month: nothing jumps when the month comes.
+                val month by viewModel.selectedMonth.collectAsStateWithLifecycle()
+                if (tables != null) {
+                    BudgetHeader(month, null, onBack, viewModel::showPreviousMonth, viewModel::showNextMonth, {}, onNewCategory, onEditCategories)
+                } else {
+                    MonthHeader(month, onBack, viewModel::showPreviousMonth, viewModel::showNextMonth)
+                }
+                MtSkeleton(SkeletonKind.Envelopes)
+            }
             is BudgetUiState.NotConfigured -> NotConfiguredContent(current, currentMonth, viewModel::startBudget)
             is BudgetUiState.Ready -> if (tables != null) {
                 val toggle = { id: CategoryId ->
@@ -460,7 +475,10 @@ private fun AllocateDialog(
     }
     MtFullScreenDialog(onDismissRequest = close) {
         when (val current = state) {
-            AllocateUiState.Loading -> Unit
+            AllocateUiState.Loading -> Column(Modifier.fillMaxSize()) {
+                AllocateHeader(budget.month, close)
+                MtSkeleton(SkeletonKind.Envelopes)
+            }
             AllocateUiState.Unavailable -> LaunchedEffect(Unit) { close() }
             is AllocateUiState.Ready -> AllocateScreen(
                 state = current,
@@ -799,7 +817,7 @@ private fun Totals(envelopes: List<EnvelopeUi>, main: app.moneta.core.model.mone
     val available = envelopes.mapNotNull { it.available?.total }.sum(main)
     Column(Modifier.fillMaxWidth().padding(start = Spacing.space4, end = Spacing.space4, top = Spacing.space3, bottom = Spacing.space1)) {
         TotalRow("Распределено", allocated)
-        TotalRow("Расход", spent)
+        TotalRow(Words.SPENT, spent)
         if (!beforeStart) TotalRow("Доступно", available)
     }
 }
@@ -822,7 +840,7 @@ private fun TotalRow(label: String, amount: Money) {
 internal fun WarningsPlate(warnings: List<BudgetWarning>) {
     val currencies = warnings.map { it.currency.value }.distinct().joinToString(", ")
     InfoPlate(
-        "Нет курса $currencies к основной валюте — ${RuDates.plural(warnings.size, "сумма не учтена", "суммы не учтены", "сумм не учтено")} в бюджете. " +
+        "Нет курса $currencies к основной валюте — ${ruCount(warnings.size, "сумма не учтена", "суммы не учтены", "сумм не учтено")} в бюджете. " +
             "Добавьте курс в разделе валют.",
         icon = MtIcons.WARNING,
         inset = 0.dp,

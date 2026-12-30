@@ -2,6 +2,8 @@ package app.moneta.feature.categories.logic
 
 import app.moneta.core.designsystem.mapping.CategoryVisual
 import app.moneta.core.designsystem.mapping.categoryVisualOf
+import app.moneta.core.designsystem.text.Words
+import app.moneta.core.designsystem.text.countLabel
 import app.moneta.core.model.budget.BudgetAllocation
 import app.moneta.core.model.category.Category
 import app.moneta.core.model.category.CategoryKind
@@ -114,7 +116,7 @@ object DirectoryRows {
                 }
             }
             if (archived.isNotEmpty()) {
-                add(DirectoryRow.Header(ARCHIVE_KEY, "Архив · ${archived.size}", open = archiveOpen))
+                add(DirectoryRow.Header(ARCHIVE_KEY, countLabel(Words.ARCHIVE, archived.size), open = archiveOpen))
                 if (archiveOpen) archived.forEach { add(item(it, isSubcategory = false)) }
             }
         }

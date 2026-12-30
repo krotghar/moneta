@@ -327,7 +327,7 @@ class SummaryBudgetTest {
     @Test
     fun `WHEN period has no income yet EXPECT the average savings rate`() {
         // Prepare
-        val expected = "в среднем 38${NB}%"
+        val expected = "в среднем ≈${NB}38${NB}%"
 
         // Do
         val actual = incomeLineValue(incomeNoSalaryYet)
@@ -360,7 +360,7 @@ class SummaryBudgetTest {
     @Test
     fun `WHEN month goes EXPECT spending per passed day`() {
         // Prepare
-        val expected = "в среднем 15${T}823${NB}֏ в день"
+        val expected = "в среднем ≈${NB}15${T}800${NB}֏ в день"
 
         // Do
         val actual = perDayLineValue(paceWithinPlan)

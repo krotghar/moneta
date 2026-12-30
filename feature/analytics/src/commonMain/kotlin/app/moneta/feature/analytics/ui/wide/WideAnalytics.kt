@@ -42,7 +42,9 @@ import app.moneta.core.designsystem.component.MtFilterChip
 import app.moneta.core.designsystem.component.MtMenuEntry
 import app.moneta.core.designsystem.component.MtShortcut
 import app.moneta.core.designsystem.component.MtShortcuts
+import app.moneta.core.designsystem.component.MtSkeleton
 import app.moneta.core.designsystem.component.PeriodSheet
+import app.moneta.core.designsystem.component.SkeletonKind
 import app.moneta.core.designsystem.component.WideButton
 import app.moneta.core.designsystem.component.WideIconButton
 import app.moneta.core.designsystem.component.WideLayoutMinWidth
@@ -162,7 +164,7 @@ internal fun WideAnalytics(nav: ReportNav, initial: WideReport = WideReport.Over
                     Column(Modifier.fillMaxSize()) {
                         WideHeader(report, ready, ::openReport, frame::setPeriod)
                         when (val now = state) {
-                            ReportState.Loading -> Unit
+                            ReportState.Loading -> MtSkeleton(SkeletonKind.Charts)
                             ReportState.NotConfigured -> WideEmpty(
                                 "currency_exchange",
                                 "Не выбрана основная валюта",

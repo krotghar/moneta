@@ -35,6 +35,8 @@ import app.moneta.core.designsystem.component.MtAnchoredMenu
 import app.moneta.core.designsystem.component.MtCardState
 import app.moneta.core.designsystem.component.MtMenuEntry
 import app.moneta.core.designsystem.component.MtShortcuts
+import app.moneta.core.designsystem.component.MtSkeleton
+import app.moneta.core.designsystem.component.SkeletonKind
 import app.moneta.core.designsystem.component.WideButton
 import app.moneta.core.designsystem.component.WideButtonStyle
 import app.moneta.core.designsystem.component.WideSize
@@ -72,7 +74,11 @@ internal fun AccountsTable(
 ) {
     Column(modifier.fillMaxSize()) {
         Title(card, navigator)
-        val content = state as? AccountsUiState.Content ?: return@Column
+        val content = state as? AccountsUiState.Content
+        if (content == null) {
+            MtSkeleton(SkeletonKind.Cards)
+            return@Column
+        }
         val summary = content.summary
         if (summary.inBudget.items.isEmpty() && summary.offBudget.items.isEmpty() && summary.hidden.isEmpty() && summary.debts == null) {
             NoAccounts { card.show(AccountsDetail.New()) }

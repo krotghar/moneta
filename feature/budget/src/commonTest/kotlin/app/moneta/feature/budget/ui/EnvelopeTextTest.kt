@@ -202,18 +202,6 @@ class EnvelopeTextTest {
     }
 
     @Test
-    fun `WHEN counts pluralised EXPECT russian forms for one few and many`() {
-        // Prepare
-        val expected = listOf("1 операция", "3 операции", "11 операций", "22 операции", "25 операций")
-
-        // Do
-        val actual = listOf(1, 3, 11, 22, 25).map { RuDates.plural(it, "операция", "операции", "операций") }
-
-        // Check
-        assertEquals(expected, actual)
-    }
-
-    @Test
     fun `WHEN subcategory overspending is partly covered EXPECT overspent note with what was covered`() {
         // Prepare
         val envelope = overspent.copy(

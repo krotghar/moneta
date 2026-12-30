@@ -9,11 +9,12 @@ import app.moneta.core.analytics.report.PaceBase
 import app.moneta.core.analytics.report.PaceReport
 import app.moneta.core.analytics.report.envelopePace
 import app.moneta.core.analytics.report.pace
+import app.moneta.core.designsystem.format.RuDates
 import app.moneta.core.designsystem.ios.IosTheme
 import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.money.Money
-import app.moneta.feature.analytics.state.RuMonths
 import app.moneta.feature.analytics.ui.abs
+import app.moneta.feature.analytics.ui.comparisonBaseOptions
 import app.moneta.feature.analytics.ui.dayOfMonth
 import app.moneta.feature.analytics.ui.monthDayTicks
 import app.moneta.feature.analytics.ui.number
@@ -27,7 +28,7 @@ import org.koin.core.Koin
 
 /** The pace is of a month whatever the period is. */
 private fun <T> bases(report: PaceReport, base: PaceBase, page: ReportPage<PaceBase, T>) =
-    ReportItem.Segments("base", comparisonTitles(AnalyticsPeriod.Month(report.month)), base.ordinal) { index -> page.update { PaceBase.entries[index] } }
+    ReportItem.Segments("base", comparisonBaseOptions(AnalyticsPeriod.Month(report.month), short = true), base.ordinal) { index -> page.update { PaceBase.entries[index] } }
 
 internal fun pacePage(koin: Koin, navigator: IosAnalyticsNavigator) = ReportPage(
     koin, PaceBase.PREVIOUS_MONTH, navigator, { book, period, base -> book.pace(period, base) },
@@ -65,10 +66,10 @@ internal fun pacePage(koin: Koin, navigator: IosAnalyticsNavigator) = ReportPage
 
 /** A longer period does not say of which month the pace is. */
 private fun spentCaption(report: PaceReport, period: AnalyticsPeriod): String =
-    "Потрачено " + if (period is AnalyticsPeriod.Month) spanText(report.cumulative.size, report.isPartial) else "с 1 по ${RuMonths.day(report.through)}"
+    "Потрачено " + if (period is AnalyticsPeriod.Month) spanText(report.cumulative.size, report.isPartial) else "с 1 по ${RuDates.dayMonth(report.through)}"
 
 private fun paceChart(report: PaceReport, spent: List<Money>, base: List<Money>, budget: Money? = null): ReportItem {
-    val name = RuMonths.lowerNominative(report.month)
+    val name = RuDates.nominative(report.month)
     val baseName = paceBaseName(report.month, report.base, report.baseMonthsUsed)
     return ReportItem.Card("chart", 222f) {
         LinesChart(
@@ -85,7 +86,7 @@ private fun paceChart(report: PaceReport, spent: List<Money>, base: List<Money>,
             ),
             point = { day ->
                 listOfNotNull(
-                    RuMonths.day(dayOfMonth(report.month, day)),
+                    RuDates.dayMonth(dayOfMonth(report.month, day)),
                     spent.getOrNull(day)?.text(),
                     base.getOrNull(day)?.let { "${if (report.base == PaceBase.AVERAGE_3) "обычно" else baseName} ${it.text()}" },
                 ).joinToString(" · ")

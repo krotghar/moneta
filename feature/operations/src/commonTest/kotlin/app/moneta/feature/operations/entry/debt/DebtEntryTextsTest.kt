@@ -13,7 +13,7 @@ class DebtEntryTextsTest {
     @Test
     fun `WHEN others owe EXPECT meta says they owe`() {
         // Prepare
-        val expected = "Вам должны 50${SEP}000$DRAM"
+        val expected = "Мне должны 50${SEP}000$DRAM"
 
         // Do
         val actual = DebtEntryTexts.meta(5_000_000, AMD)
@@ -25,7 +25,7 @@ class DebtEntryTextsTest {
     @Test
     fun `WHEN the user owes EXPECT meta says the user owes`() {
         // Prepare
-        val expected = "Вы должны 20${SEP}000$DRAM"
+        val expected = "Я должен 20${SEP}000$DRAM"
 
         // Do
         val actual = DebtEntryTexts.meta(-2_000_000, AMD)
@@ -49,7 +49,7 @@ class DebtEntryTextsTest {
     @Test
     fun `WHEN give increases what others owe EXPECT new saldo hint`() {
         // Prepare
-        val expected = "Станет: вам должны 70${SEP}000$DRAM"
+        val expected = "Станет: мне должны 70${SEP}000$DRAM"
 
         // Do
         val actual = DebtEntryTexts.hint(DebtEntryKind.GIVE, 5_000_000, 2_000_000, AMD, iOwe = false)
@@ -61,7 +61,7 @@ class DebtEntryTextsTest {
     @Test
     fun `WHEN take offsets what others owe EXPECT offset hint`() {
         // Prepare
-        val expected = "Взаимозачёт: станет вам должны 30${SEP}000$DRAM"
+        val expected = "Взаимозачёт: мне должны 30${SEP}000$DRAM"
 
         // Do
         val actual = DebtEntryTexts.hint(DebtEntryKind.TAKE, 5_000_000, 2_000_000, AMD, iOwe = false)
@@ -109,7 +109,7 @@ class DebtEntryTextsTest {
     @Test
     fun `WHEN take from a stranger EXPECT the user owes hint`() {
         // Prepare
-        val expected = "Станет: вы должны 20${SEP}000$DRAM"
+        val expected = "Станет: я должен 20${SEP}000$DRAM"
 
         // Do
         val actual = DebtEntryTexts.hint(DebtEntryKind.TAKE, 0, 2_000_000, AMD, iOwe = false)
@@ -121,7 +121,7 @@ class DebtEntryTextsTest {
     @Test
     fun `WHEN give exceeds own debt EXPECT offset hint with the other side`() {
         // Prepare
-        val expected = "Взаимозачёт: станет вам должны 20${SEP}000$DRAM"
+        val expected = "Взаимозачёт: мне должны 20${SEP}000$DRAM"
 
         // Do
         val actual = DebtEntryTexts.hint(DebtEntryKind.GIVE, -1_000_000, 3_000_000, AMD, iOwe = true)
@@ -145,7 +145,7 @@ class DebtEntryTextsTest {
     @Test
     fun `WHEN edit leads to a saldo EXPECT hint with it`() {
         // Prepare
-        val expected = "Станет: вы должны 20${SEP}000$DRAM"
+        val expected = "Станет: я должен 20${SEP}000$DRAM"
 
         // Do
         val actual = DebtEntryTexts.editHint(-2_000_000, AMD)
@@ -169,7 +169,7 @@ class DebtEntryTextsTest {
     @Test
     fun `WHEN the user returns in a currency without a debt EXPECT hint that the person will owe`() {
         // Prepare
-        val expected = "Станет: вам должны 20${SEP}000$DRAM"
+        val expected = "Станет: мне должны 20${SEP}000$DRAM"
 
         // Do
         val actual = DebtEntryTexts.hint(DebtEntryKind.RETURN, 0, 2_000_000, AMD, iOwe = true)
@@ -181,7 +181,7 @@ class DebtEntryTextsTest {
     @Test
     fun `WHEN return goes against the debt of the account EXPECT hint with the grown debt`() {
         // Prepare
-        val expected = "Станет: вы должны 50${SEP}000$DRAM"
+        val expected = "Станет: я должен 50${SEP}000$DRAM"
 
         // Do
         val actual = DebtEntryTexts.hint(DebtEntryKind.RETURN, -3_000_000, 2_000_000, AMD, iOwe = false)

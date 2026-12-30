@@ -4,6 +4,7 @@ import app.moneta.core.analytics.AnalyticsPeriod
 import app.moneta.core.analytics.clip
 import app.moneta.core.analytics.report.ComparisonBase
 import app.moneta.core.designsystem.format.AmountSign
+import app.moneta.core.designsystem.format.nearAmount
 import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.money.Money
 import kotlinx.datetime.LocalDate
@@ -21,7 +22,7 @@ class ReportWordsTest {
 
     @Test
     fun `an average is rounded by its size and keeps the sign`() {
-        fun near(drams: Long) = Money(drams * 100, amd).near(AmountSign.Explicit).plain()
+        fun near(drams: Long) = nearAmount(Money(drams * 100, amd), AmountSign.Explicit).plain()
         assertEquals("≈ +232 000 ֏", near(232_499))
         assertEquals("≈ −4 300 ֏", near(-4_250))
         assertEquals("≈ +1 230 000 ֏", near(1_234_000))

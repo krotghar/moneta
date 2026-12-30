@@ -29,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import app.moneta.core.designsystem.text.SectionName
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.theme.Spacing
 import app.moneta.core.model.account.AccountId
@@ -181,19 +182,19 @@ internal fun SettingsContent(
             SectionCaption("Бюджет", first = pinnedUpdate == null)
             SettingsRow(
                 icon = "category",
-                title = "Категории и группы",
+                title = SectionName.Categories.title,
                 subtitle = loaded?.let { categoriesSubtitle(it.categoryCount, it.tagCount) },
                 onClick = onOpenCategories,
             )
             SettingsRow(
                 icon = "event_repeat",
-                title = "Регулярные платежи",
+                title = SectionName.Recurring.title,
                 subtitle = lines.recurring,
                 onClick = onOpenRecurring,
             )
             SettingsRow(
                 icon = "storefront",
-                title = "Получатели",
+                title = SectionName.Payees.title,
                 subtitle = lines.payees,
                 onClick = onOpenPayees,
             )
@@ -206,7 +207,7 @@ internal fun SettingsContent(
             )
             SettingsRow(
                 icon = "sync",
-                title = "Курсы валют",
+                title = SectionName.Rates.title,
                 subtitle = loaded?.let { ratesSubtitle(it.ratesUpdatedAt, timeZone, today) },
                 onClick = onOpenCurrencies,
             )

@@ -261,7 +261,7 @@ class DebtEntryCardTest {
         // Do
         screen.type(GIVE_LABEL, "100+50")
         val total = formatAmount(Money(15_000, CurrencyCode("AMD")), AmountSign.None)
-        val actual = screen.has("= $total · Станет: вам должны $total")
+        val actual = screen.has("= $total · Станет: мне должны $total")
 
         // Check
         assertEquals(true, actual)

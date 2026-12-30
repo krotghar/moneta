@@ -1,9 +1,9 @@
 package app.moneta.feature.budget.state
 
+import app.moneta.core.designsystem.format.RuDates
 import app.moneta.core.model.money.CurrencyMinorUnits
 import app.moneta.core.model.money.Money
 import app.moneta.core.model.money.sum
-import app.moneta.feature.budget.ui.RuDates
 import kotlinx.datetime.YearMonth
 
 /** Figures of one envelope the amount edit sheet starts from; all in the main currency. */

@@ -9,20 +9,21 @@ import app.moneta.core.analytics.report.ComparisonBase
 import app.moneta.core.analytics.report.TrendDirection
 import app.moneta.core.analytics.report.categories
 import app.moneta.core.designsystem.format.AmountSign
+import app.moneta.core.designsystem.format.RuDates
 import app.moneta.core.designsystem.format.formatAmount
+import app.moneta.core.designsystem.format.nearAmount
 import app.moneta.core.designsystem.ios.MenuChoice
 import app.moneta.core.designsystem.ios.RowPlace
-import app.moneta.core.designsystem.ios.iosDayTitle
 import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.tag.TagId
 import app.moneta.feature.analytics.state.AnalyticsRefs
 import app.moneta.feature.analytics.state.ReportData
-import app.moneta.feature.analytics.state.RuMonths
 import app.moneta.feature.analytics.ui.CategoriesParams
 import app.moneta.feature.analytics.ui.CategoryParams
 import app.moneta.feature.analytics.ui.CategoryReport
 import app.moneta.feature.analytics.ui.categoryReport
+import app.moneta.feature.analytics.ui.comparisonBaseOptions
 import app.moneta.feature.analytics.ui.groupByDay
 import app.moneta.feature.analytics.ui.percentText
 import app.moneta.feature.analytics.ui.signedFlowsText
@@ -44,7 +45,7 @@ internal fun categoriesPage(koin: Koin, navigator: IosAnalyticsNavigator) = Repo
     val report = data.report
     val base = params.base
     val average = base == ComparisonBase.AVERAGE_3
-    +ReportItem.Segments("base", comparisonTitles(data.period), base.ordinal) { index -> page.update { it.copy(base = ComparisonBase.entries[index]) } }
+    +ReportItem.Segments("base", comparisonBaseOptions(data.period, short = true), base.ordinal) { index -> page.update { it.copy(base = ComparisonBase.entries[index]) } }
     tagChip(data.refs, params.tagId) { tag -> page.choose { it.copy(tagId = tag) } }
     +ReportItem.Hero("Всего ${spanText(report.clip)}", report.total.text(), listOfNotNull(deltaNote(report.totalDelta, average, againstText(base, report.clip, data.today))))
     if (report.rows.isEmpty()) {
@@ -97,10 +98,10 @@ internal fun categoryPage(koin: Koin, id: String, tag: String?, navigator: IosAn
         +ReportItem.Card("chart", 202f) {
             BarsChart(
                 groups = months.map { listOf(it.amount.whole()) },
-                labels = months.map { RuMonths.short(it.month) },
+                labels = months.map { RuDates.monthShort(it.month) },
                 colors = listOf(ChartColors.expense),
                 selected = chosen,
-                spoken = months.joinToString(", ") { "${RuMonths.lowerNominative(it.month)} ${it.amount.text()}" },
+                spoken = months.joinToString(", ") { "${RuDates.nominative(it.month)} ${it.amount.text()}" },
                 onSelect = { index -> page.choose { shown -> shown.copy(month = months[index].month.takeIf { it != shown.month }) } },
             )
         }
@@ -111,7 +112,7 @@ internal fun categoryPage(koin: Koin, id: String, tag: String?, navigator: IosAn
                     RowUi(
                         key = "trend",
                         title = trendPlateTitle(trend.direction, trend.streakMonths).orEmpty(),
-                        subtitle = "${trend.slopePerMonth.near(AmountSign.Explicit)} в месяц · почему выросло",
+                        subtitle = "${nearAmount(trend.slopePerMonth, AmountSign.Explicit)} в месяц · почему выросло",
                         chevron = true,
                         onClick = { navigator.openReport(IosReport(IosReportKind.Why, id)) },
                     ),
@@ -146,7 +147,7 @@ internal fun categoryPage(koin: Koin, id: String, tag: String?, navigator: IosAn
 }
 
 private fun categoryHero(data: ReportData<CategoryReport>, detail: CategoryDetail, month: YearMonth?): ReportItem {
-    val usual = detail.average3?.let { "обычно за месяц ${it.near()}" }
+    val usual = detail.average3?.let { "обычно за месяц ${nearAmount(it)}" }
     if (month == null || data.period == AnalyticsPeriod.Month(month)) return ReportItem.Hero("Потрачено ${spanText(detail.clip)}", detail.amount.text(), listOfNotNull(usual))
     val amount = detail.months.first { it.month == month }.amount
     return ReportItem.Hero(monthLabel(month, data.period.lastMonth), amount.text(), listOfNotNull(usual))
@@ -159,7 +160,7 @@ internal fun ReportLines.operations(selection: FlowSelection, data: ReportData<*
         return
     }
     groupByDay(selection.flows).forEach { (date, flows) ->
-        header("day-$date", iosDayTitle(date, data.today), signedFlowsText(flows, data.book.mainCurrency))
+        header("day-$date", RuDates.dayHeader(date, data.today), signedFlowsText(flows, data.book.mainCurrency))
         operationRows(flows, data.refs, data.book.mainCurrency, navigator, place)
     }
 }

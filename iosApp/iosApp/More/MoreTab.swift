@@ -36,7 +36,7 @@ private struct SectionsView: View {
                 openURL(link)
                 model.link = nil
             }
-            .plus { nil }
+            .tabTitle()
             .asks($model.question)
             .sheet(item: $model.signIn) { SignInSheet(kind: $0) }
             .sheet(isPresented: $model.calculates) { CalculatorSheet(shell: shell) }

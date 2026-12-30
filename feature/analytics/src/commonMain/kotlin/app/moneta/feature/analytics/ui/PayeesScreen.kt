@@ -42,7 +42,10 @@ import app.moneta.core.designsystem.component.CategoryAvatar
 import app.moneta.core.designsystem.component.DeltaLabel
 import app.moneta.core.designsystem.component.ListHeader
 import app.moneta.core.designsystem.component.MtSegmentedButton
+import app.moneta.core.designsystem.format.RuDates
+import app.moneta.core.designsystem.format.nearAmount
 import app.moneta.core.designsystem.format.ruPlural
+import app.moneta.core.designsystem.text.ReportName
 import app.moneta.core.designsystem.theme.CategoryColor
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.theme.MtShapes
@@ -53,7 +56,6 @@ import app.moneta.feature.analytics.navigation.reportViewModel
 import app.moneta.feature.analytics.state.AnalyticsRefs
 import app.moneta.feature.analytics.state.ReportData
 import app.moneta.feature.analytics.state.ReportState
-import app.moneta.feature.analytics.state.RuMonths
 import app.moneta.feature.analytics.state.label
 
 /** The picked row: [payeeId] null — «Без получателя». */
@@ -114,7 +116,7 @@ internal fun payeeRowSubtitle(row: PayeeShare): String =
     if (row.operationCount == 0) {
         "только возвраты"
     } else {
-        listOfNotNull(operationsCount(row.operationCount), row.averageTicket?.let { "в среднем ${it.text()}" }).joinToString(" · ")
+        listOfNotNull(operationsCount(row.operationCount), row.averageTicket?.let { "в среднем ${nearAmount(it)}" }).joinToString(" · ")
     }
 
 /** «Получатель указан у 12 операций из 40». */
@@ -151,7 +153,7 @@ internal fun PayeesScreen(nav: ReportNav) {
         if (scroll) listState.animateScrollToItem(opsHeadIndex)
     }
     ReportScaffold(
-        title = "Получатели",
+        title = ReportName.Payees.title,
         state = state,
         onBack = nav.back,
         onPeriodChange = viewModel::setPeriod,
@@ -193,7 +195,7 @@ internal fun PayeesScreen(nav: ReportNav) {
             }
         }
         if (data.report.pick != null) {
-            val periodName = (data.period as? AnalyticsPeriod.Month)?.let { RuMonths.lowerNominative(it.month) } ?: data.period.label()
+            val periodName = (data.period as? AnalyticsPeriod.Month)?.let { RuDates.nominative(it.month) } ?: data.period.label()
             payeeOps(data, periodName, onRemovePick = { viewModel.updateParams { it.withoutPick() } }, nav = nav)
         }
     }
@@ -259,7 +261,7 @@ private fun LazyListScope.payeeOps(data: ReportData<PayeesData>, periodName: Str
         }
     }
     groupByDay(selection.flows).forEach { (date, flows) ->
-        item(key = "day-$date") { ListHeader(dayTitle(date, data.today), trailing = signedFlowsText(flows, currency)) }
+        item(key = "day-$date") { ListHeader(RuDates.dayHeader(date, data.today), trailing = signedFlowsText(flows, currency)) }
         items(flows, key = { "op-${it.operationId.value}" }) { flow ->
             FlowRow(flow, data.refs, title = data.refs.categoryPathName(flow.categoryId)) {
                 nav.open(OperationEditorRoute(flow.operationId.value.toString()))

@@ -18,6 +18,7 @@ import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.moneta.core.designsystem.format.RuDates
 import app.moneta.core.designsystem.ios.IosTheme
 import app.moneta.core.model.rate.ExchangeRate
 import kotlinx.datetime.LocalDate
@@ -28,8 +29,8 @@ import kotlin.math.floor
 import kotlin.math.log10
 import kotlin.math.pow
 import kotlin.math.round
+import kotlinx.datetime.yearMonth
 
-private val monthsShort = listOf("янв", "фев", "мар", "апр", "май", "июн", "июл", "авг", "сен", "окт", "ноя", "дек")
 private const val MOST_STEPS = 4
 
 /** Round marks around [low]..[high], two to five of them; [decimals] — how many places the step has. */
@@ -66,7 +67,7 @@ internal class RateScale(low: Double, high: Double) {
 /** The days under the line: the first, the one in the middle and the last. */
 internal fun chartMonths(first: LocalDate, last: LocalDate): List<Pair<Float, String>> {
     val days = first.daysUntil(last)
-    fun name(day: LocalDate) = monthsShort[day.month.ordinal]
+    fun name(day: LocalDate) = RuDates.monthShort(day.yearMonth)
     val middle = LocalDate.fromEpochDays(first.toEpochDays() + days / 2)
     val names = listOf(0f to name(first), 0.5f to name(middle), 1f to name(last))
     // Within a month the names say nothing: the days do.

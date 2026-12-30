@@ -32,7 +32,7 @@ struct RootView: View {
     }
 
     private func stack(_ section: Section, @ViewBuilder _ content: @escaping () -> some View) -> some View {
-        NavigationStack(path: shell.path(section)) { content() }.environment(\.section, section)
+        NavigationStack(path: shell.path(section)) { content() }
     }
 
     /// The tab on the screen touched again goes back to its root.

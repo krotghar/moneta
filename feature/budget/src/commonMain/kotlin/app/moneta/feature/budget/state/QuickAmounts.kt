@@ -1,8 +1,8 @@
 package app.moneta.feature.budget.state
 
+import app.moneta.core.designsystem.format.RuDates
 import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.money.Money
-import app.moneta.feature.budget.ui.RuDates
 import kotlinx.datetime.YearMonth
 import kotlinx.datetime.minusMonth
 

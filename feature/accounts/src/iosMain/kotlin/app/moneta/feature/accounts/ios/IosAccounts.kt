@@ -4,6 +4,7 @@ import app.moneta.core.designsystem.format.AmountSign
 import app.moneta.core.designsystem.format.formatAmount
 import app.moneta.core.designsystem.ios.LinkedItem
 import app.moneta.core.designsystem.ios.RowPlace
+import app.moneta.core.designsystem.text.Words
 import app.moneta.core.model.money.Money
 import app.moneta.feature.accounts.list.equationUi
 import app.moneta.feature.accounts.list.missingRatesText
@@ -80,7 +81,7 @@ private fun MutableList<IosAccountsItem>.addBudget(summary: AccountsSummary, gap
             ),
             part("envelopes", "В конвертах", budget.inEnvelopes - budget.uncategorized - budget.later),
             part("later", "Отложено на следующие месяцы", budget.later).takeIf { budget.later.amountMinor != 0L },
-            part("uncategorized", "Без категории", budget.uncategorized).takeIf { budget.uncategorized.amountMinor != 0L },
+            part("uncategorized", Words.NO_CATEGORY, budget.uncategorized).takeIf { budget.uncategorized.amountMinor != 0L },
             gap?.let { part("gap", "Разница курсов", it) },
         )
     }.orEmpty()
@@ -102,8 +103,8 @@ private fun MutableList<IosAccountsItem>.addDebts(summary: AccountsSummary) {
     add(IosAccountsItem.Header("debts", "Долги", null))
     val rows = listOfNotNull(
         // The names and not the sums: a debt without a rate is still a debt.
-        Triple("Мне должны", debts.namesOwedToMe, debts.owedToMe).takeIf { debts.namesOwedToMe.isNotEmpty() },
-        Triple("Я должен", debts.namesIOwe, debts.iOwe).takeIf { debts.namesIOwe.isNotEmpty() },
+        Triple(Words.OWED_TO_ME, debts.namesOwedToMe, debts.owedToMe).takeIf { debts.namesOwedToMe.isNotEmpty() },
+        Triple(Words.I_OWE, debts.namesIOwe, debts.iOwe).takeIf { debts.namesIOwe.isNotEmpty() },
     )
     if (rows.isEmpty()) add(IosAccountsItem.Debts("settled", "Все рассчитались", null, null, RowPlace.Single))
     rows.forEachIndexed { index, (title, names, sum) ->

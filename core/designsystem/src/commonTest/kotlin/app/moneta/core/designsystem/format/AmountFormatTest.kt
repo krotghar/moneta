@@ -273,4 +273,29 @@ class AmountFormatTest {
         // Check
         assertEquals(expected, actual)
     }
+
+    @Test
+    fun `WHEN an estimate crosses the rounding bounds EXPECT a coarser step above each`() {
+        // Prepare
+        val expected = listOf("≈ 99", "≈ 100", "≈ 1 000", "≈ 100 000", "≈ 1 000 000", "≈ 1 010 000")
+
+        // Do
+        val actual = listOf(99L, 104L, 1_049L, 100_499L, 1_004_999L, 1_005_000L)
+            .map { nearNumber(Money(it * 100, CurrencyCode("AMD"))).replace("\u00A0", " ").replace(THOUSANDS_SEPARATOR, " ") }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a negative estimate is formatted EXPECT the sign after ≈ and the currency`() {
+        // Prepare
+        val expected = "≈\u00A0−12\u00A0300\u00A0֏".replace("12\u00A0", "12$THOUSANDS_SEPARATOR")
+
+        // Do
+        val actual = nearAmount(Money(-1_234_500, CurrencyCode("AMD")))
+
+        // Check
+        assertEquals(expected, actual)
+    }
 }

@@ -2,13 +2,13 @@ package app.moneta.feature.budget.state
 
 import app.moneta.core.designsystem.component.KeypadKey
 import app.moneta.core.designsystem.format.AmountSign
+import app.moneta.core.designsystem.format.RuDates
 import app.moneta.core.designsystem.format.formatAmount
 import app.moneta.core.designsystem.format.groupThousands
 import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.money.CurrencyMinorUnits
 import app.moneta.core.model.money.Money
 import app.moneta.feature.budget.ui.AmountExpression
-import app.moneta.feature.budget.ui.RuDates
 import kotlinx.datetime.YearMonth
 
 /** Result of the keypad's done key in «Распределить». */

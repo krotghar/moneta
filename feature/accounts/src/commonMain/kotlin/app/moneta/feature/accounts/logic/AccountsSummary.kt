@@ -3,6 +3,7 @@ package app.moneta.feature.accounts.logic
 import app.moneta.core.budget.BreakdownLine
 import app.moneta.core.budget.BudgetMonth
 import app.moneta.core.designsystem.component.iconName
+import app.moneta.core.designsystem.format.RuDates
 import app.moneta.core.designsystem.format.currencySymbol
 import app.moneta.core.designsystem.format.formatRate
 import app.moneta.core.model.account.Account
@@ -260,7 +261,7 @@ internal object AccountsSummaryBuilder {
     private fun ratesCaption(used: List<ExchangeRate>, today: LocalDate): String? {
         if (used.isEmpty()) return null
         val source = if (used.all { it.source == RateSource.CBA }) "Курсы ЦБ Армении" else "Курсы"
-        val date = longDate(used.maxOf { it.date }, today)
+        val date = RuDates.dayMonthLong(used.maxOf { it.date }, today)
         val rates = used.joinToString(" · ") {
             "1\u00A0${currencySymbol(it.base)} = ${formatRate(it.rate)}\u00A0${currencySymbol(it.quote)}"
         }

@@ -7,10 +7,10 @@ import app.moneta.core.analytics.report.payeeFlows
 import app.moneta.core.analytics.report.payees
 import app.moneta.core.analytics.report.top
 import app.moneta.core.designsystem.format.AmountSign
+import app.moneta.core.designsystem.format.RuDates
 import app.moneta.core.designsystem.ios.RowPlace
 import app.moneta.core.designsystem.theme.CategoryColor
 import app.moneta.core.model.payee.PayeeId
-import app.moneta.feature.analytics.state.RuMonths
 import app.moneta.feature.analytics.ui.TopParams
 import app.moneta.feature.analytics.ui.noun
 import app.moneta.feature.analytics.ui.operationsCount
@@ -34,7 +34,7 @@ internal fun topPage(koin: Koin, navigator: IosAnalyticsNavigator) = ReportPage(
     gap("regular-gap")
     val flows = data.report.rows.map { it.flow }
     if (flows.isEmpty()) +nothingOf(params.kind)
-    operationRows(flows, data.refs, data.book.mainCurrency, navigator) { flow -> RuMonths.day(flow.date) }
+    operationRows(flows, data.refs, data.book.mainCurrency, navigator) { flow -> RuDates.dayMonth(flow.date) }
 }
 
 internal val payeeSign = SignUi("storefront", CategoryColor.Graphite)

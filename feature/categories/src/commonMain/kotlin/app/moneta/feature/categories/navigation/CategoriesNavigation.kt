@@ -7,6 +7,7 @@ import androidx.navigation.toRoute
 import app.moneta.core.designsystem.component.MtSectionHeader
 import app.moneta.core.designsystem.component.MtSectionHeaderSlot
 import app.moneta.core.designsystem.component.isWideLayout
+import app.moneta.core.designsystem.text.SectionName
 import app.moneta.core.model.category.CategoryId
 import app.moneta.core.navigation.CategoriesRoute
 import app.moneta.core.navigation.CategoryEditorRoute
@@ -44,7 +45,7 @@ fun NavGraphBuilder.categoriesGraph(navigator: Navigator) {
     }
 }
 
-private const val CATEGORIES_TITLE = "Категории и метки"
+private val CATEGORIES_TITLE = SectionName.Categories.title
 
 @Composable
 private fun Categories(navigator: Navigator, segment: CategorySegment) {

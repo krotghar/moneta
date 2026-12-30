@@ -19,7 +19,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import app.moneta.core.designsystem.format.ruPlural
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -34,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import app.moneta.core.designsystem.component.CategoryAvatar
 import app.moneta.core.designsystem.component.MtButton
 import app.moneta.core.designsystem.component.MtSegmentedButton
+import app.moneta.core.designsystem.format.ruPlural
 import app.moneta.core.designsystem.icon.MtIcon
 import app.moneta.core.designsystem.mapping.categoryVisualOf
 import app.moneta.core.designsystem.theme.CategoryColor
@@ -118,7 +118,9 @@ internal fun CategoryFormContent(
                             .semantics { contentDescription = "Цвет ${index + 1}" },
                         contentAlignment = Alignment.Center,
                     ) {
-                        CategoryAvatar("check".takeIf { chosen } ?: "", color, size = 36.dp, iconSize = 18.dp)
+                        Box(Modifier.size(36.dp).clip(MtShapes.full).background(MonetaTheme.extendedColors.category(color)), contentAlignment = Alignment.Center) {
+                            if (chosen) MtIcon("check", size = 18.dp, tint = colors.surface)
+                        }
                         if (chosen) Box(Modifier.size(36.dp).border(BorderStroke(2.dp, colors.primary), MtShapes.full))
                     }
                 }

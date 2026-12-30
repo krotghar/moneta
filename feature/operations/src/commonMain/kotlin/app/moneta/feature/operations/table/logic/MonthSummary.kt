@@ -1,5 +1,6 @@
 package app.moneta.feature.operations.table.logic
 
+import app.moneta.core.designsystem.text.Words
 import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.money.Money
 import app.moneta.core.model.operation.Operation
@@ -36,7 +37,7 @@ internal data class MonthSummary(
             val expense = refs.sums.total(spending.map { it.second })
             val top = spending.groupBy({ it.first }, { it.second })
                 .mapNotNull { (id, own) ->
-                    refs.sums.total(own)?.let { Line(id, id?.let(refs.names.categories::get)?.name ?: "Без категории", it) }
+                    refs.sums.total(own)?.let { Line(id, id?.let(refs.names.categories::get)?.name ?: Words.NO_CATEGORY, it) }
                 }
                 .sortedByDescending { it.total.money.amountMinor }
                 .take(limit)

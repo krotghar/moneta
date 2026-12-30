@@ -44,12 +44,16 @@ import app.moneta.core.designsystem.component.MtButton
 import app.moneta.core.designsystem.component.MtAdaptiveSheet
 import app.moneta.core.designsystem.component.MtFabMenu
 import app.moneta.core.designsystem.component.MtCardLayout
+import app.moneta.core.designsystem.component.MtSkeleton
+import app.moneta.core.designsystem.component.SkeletonKind
 import app.moneta.core.designsystem.component.isWideLayout
 import app.moneta.core.designsystem.component.rememberMtCardState
 import app.moneta.core.designsystem.format.AmountSign
 import app.moneta.core.designsystem.format.currencySymbol
 import app.moneta.core.designsystem.format.formatAmount
 import app.moneta.core.designsystem.icon.MtIcon
+import app.moneta.core.designsystem.text.Words
+import app.moneta.core.designsystem.text.countLabel
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.theme.MtShapes
 import app.moneta.core.designsystem.theme.Spacing
@@ -76,8 +80,8 @@ import kotlinx.coroutines.delay
 import org.koin.compose.viewmodel.koinViewModel
 
 internal const val OFF_BUDGET_LABEL = "вне бюджета"
-internal const val OWED_TO_ME_TITLE = "Мне должны"
-internal const val I_OWE_TITLE = "Я должен"
+internal const val OWED_TO_ME_TITLE = Words.OWED_TO_ME
+internal const val I_OWE_TITLE = Words.I_OWE
 internal const val ALL_SETTLED_TITLE = "Все рассчитались"
 internal const val BUDGET_MONEY_TITLE = "Деньги бюджета"
 internal const val OFF_BUDGET_GROUP_TITLE = "Учёт, вне бюджета"
@@ -165,7 +169,7 @@ private fun AccountsContent(
             Text("Счета", style = MonetaTheme.typography.headlineSmall, color = colors.onSurface, modifier = Modifier.weight(1f))
         }
         when (state) {
-            AccountsUiState.Loading -> Unit
+            AccountsUiState.Loading -> MtSkeleton(SkeletonKind.Cards)
             is AccountsUiState.Content -> AccountsList(state, onAdd, onOpen, onOpenDebts, onOpenBudget)
         }
     }
@@ -203,7 +207,7 @@ private fun AccountsList(
         if (summary.hidden.isNotEmpty()) {
             item {
                 MtButton(
-                    "Скрытые и закрытые · ${summary.hidden.size}",
+                    countLabel(Words.HIDDEN_ACCOUNTS, summary.hidden.size),
                     { hiddenExpanded = !hiddenExpanded },
                     modifier = Modifier.padding(horizontal = Spacing.space2, vertical = Spacing.space2),
                     variant = ButtonVariant.Text,

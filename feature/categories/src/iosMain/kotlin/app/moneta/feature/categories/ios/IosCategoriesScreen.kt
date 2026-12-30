@@ -36,6 +36,8 @@ import app.moneta.core.designsystem.ios.RowAvatar
 import app.moneta.core.designsystem.ios.RowPlace
 import app.moneta.core.designsystem.ios.WordsText
 import app.moneta.core.designsystem.mapping.CategoryVisual
+import app.moneta.core.designsystem.text.Words
+import app.moneta.core.designsystem.text.countLabel
 import app.moneta.core.model.category.Category
 import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.tag.TagId
@@ -48,8 +50,6 @@ import app.moneta.feature.categories.state.DirectoryState
 import app.moneta.feature.categories.state.DirectoryViewModel
 import app.moneta.feature.categories.state.TagEntry
 import app.moneta.feature.categories.ui.recurringArchiveWarning
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import org.koin.core.Koin
 import org.koin.core.parameter.parametersOf
@@ -68,12 +68,9 @@ interface IosCategoriesNavigator {
     fun showMessage(text: String)
 
     fun ask(question: IosPageQuestion)
-
-    /** «+» adds a tag here, or a category. */
-    fun showTags(shown: Boolean)
 }
 
-/** «Категории и группы»: expenses, incomes and tags. */
+/** «Категории и метки»: expenses, incomes and tags. */
 class IosCategoriesScreen(koin: Koin, private val navigator: IosCategoriesNavigator) : IosScreen() {
     private val model: CategoriesViewModel = keep("categories", koin.get { parametersOf(CategorySegment.Expenses) })
 
@@ -83,14 +80,12 @@ class IosCategoriesScreen(koin: Koin, private val navigator: IosCategoriesNaviga
     init {
         scope.launch { model.messages.collect(navigator::showMessage) }
         scope.launch { directory.messages.collect(navigator::showMessage) }
-        scope.launch { model.state.map { it.segment == CategorySegment.Tags }.distinctUntilChanged().collect(navigator::showTags) }
     }
 
-    /** «+» of the strip. */
-    fun add() = when (val segment = model.state.value.segment) {
-        CategorySegment.Tags -> navigator.openTag(null)
-        else -> navigator.addCategory(null, income = segment == CategorySegment.Incomes)
-    }
+    /** «+» of the bar: a category of the incomes while they are shown, of the expenses otherwise. */
+    fun addCategory() = navigator.addCategory(null, income = model.state.value.segment == CategorySegment.Incomes)
+
+    fun addTag() = navigator.openTag(null)
 
     private val actions = CategoryActions(
         open = { navigator.openCategory(it.text) },
@@ -208,7 +203,7 @@ private fun tagItems(tags: List<TagEntry>, archiveOpen: Boolean, actions: Catego
     return buildList {
         add(CategoryItem.Gap("gap-tags", 16f))
         addAll(rows(shown))
-        addAll(archive("Скрытые", hidden.size, archiveOpen, actions.toggleArchive) { rows(hidden) })
+        addAll(archive(Words.HIDDEN, hidden.size, archiveOpen, actions.toggleArchive) { rows(hidden) })
     }
 }
 
@@ -246,12 +241,12 @@ private fun groupItems(state: CategoriesState, usage: DirectoryState, actions: C
         }
     }
     flush()
-    addAll(archive("Архив", state.archived.size, state.archiveOpen, actions.toggleArchive) { rows(state.archived.map { it.category to it.visual }) })
+    addAll(archive(Words.ARCHIVE, state.archived.size, state.archiveOpen, actions.toggleArchive) { rows(state.archived.map { it.category to it.visual }) })
 }
 
 private fun archive(title: String, count: Int, open: Boolean, toggle: () -> Unit, rows: () -> List<CategoryItem>): List<CategoryItem> {
     if (count == 0) return emptyList()
-    val row = CategoryItem.Row("archive", if (open) "$title: свернуть" else "$title: $count", RowPlace.Single, null, null, emptyList(), toggle)
+    val row = CategoryItem.Row("archive", if (open) "$title: свернуть" else countLabel(title, count), RowPlace.Single, null, null, emptyList(), toggle)
     return listOf(CategoryItem.Gap("gap-archive", 22f), row) + if (open) listOf(CategoryItem.Gap("gap-archived", 12f)) + rows() else emptyList()
 }
 

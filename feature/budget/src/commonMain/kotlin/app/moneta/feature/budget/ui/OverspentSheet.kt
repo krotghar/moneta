@@ -13,8 +13,10 @@ import app.moneta.core.designsystem.component.BreakdownSheet
 import app.moneta.core.designsystem.component.EnvelopeRow
 import app.moneta.core.designsystem.component.MtButton
 import app.moneta.core.designsystem.format.AmountSign
+import app.moneta.core.designsystem.format.RuDates
 import app.moneta.core.designsystem.format.formatAmount
-import app.moneta.core.designsystem.format.uncategorizedTitle
+import app.moneta.core.designsystem.text.overspentTitle as sharedOverspentTitle
+import app.moneta.core.designsystem.text.uncategorizedTitle
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.theme.Spacing
 import app.moneta.core.designsystem.theme.withCurrencyGlyphs
@@ -41,8 +43,7 @@ internal fun overspentName(envelope: EnvelopeUi): String =
 /** «Перерасход · 2 конверта · 3 120 ֏». */
 internal fun overspentTitle(overspent: List<EnvelopeUi>, currency: CurrencyCode): String {
     val total = overspent.map { minusOf(it, currency) }.sum(currency)
-    val count = RuDates.plural(overspent.size, "конверт", "конверта", "конвертов")
-    return "Перерасход · $count · ${formatAmount(total, AmountSign.None)}"
+    return sharedOverspentTitle(overspent.size, total)
 }
 
 /** One envelope: what to do with it; several: their names. */

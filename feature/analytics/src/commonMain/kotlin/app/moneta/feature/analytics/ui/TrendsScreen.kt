@@ -38,6 +38,8 @@ import app.moneta.core.designsystem.component.CategoryAvatar
 import app.moneta.core.designsystem.component.MtButton
 import app.moneta.core.designsystem.component.MtFilterChip
 import app.moneta.core.designsystem.format.AmountSign
+import app.moneta.core.designsystem.format.RuDates
+import app.moneta.core.designsystem.format.nearAmount
 import app.moneta.core.designsystem.icon.MtIcon
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.theme.withCurrencyGlyphs
@@ -47,7 +49,6 @@ import app.moneta.core.navigation.AnalyticsCompareRoute
 import app.moneta.feature.analytics.navigation.ReportNav
 import app.moneta.feature.analytics.navigation.reportViewModel
 import app.moneta.feature.analytics.state.AnalyticsRefs
-import app.moneta.feature.analytics.state.RuMonths
 
 private const val LONG_SPAN = 12
 
@@ -87,7 +88,7 @@ internal fun TrendsScreen(nav: ReportNav) {
                 val shown = onlyCategory?.let { id -> all.filter { it.categoryId.value.toString() == id } } ?: all
                 item("controls") {
                     TrendsControls(
-                        window = "По полным месяцам: ${RuMonths.range(report.window.first(), report.window.last())}",
+                        window = "По полным месяцам: ${RuDates.range(report.window.first(), report.window.last())}",
                         span = span,
                         onToggleSpan = { viewModel.updateParams { if (it == LONG_SPAN) TREND_MONTHS else LONG_SPAN } },
                         categories = all.map { it.categoryId.value.toString() to data.refs.categoryName(it.categoryId) },
@@ -196,7 +197,7 @@ private fun TrendRow(trend: CategoryTrend, span: Int, refs: AnalyticsRefs, onCli
             )
             Text(
                 buildAnnotatedString {
-                    append(withCurrencyGlyphs("${trend.slopePerMonth.text(AmountSign.Explicit)} в месяц · "))
+                    append(withCurrencyGlyphs("${nearAmount(trend.slopePerMonth, AmountSign.Explicit)} в месяц · "))
                     withStyle(SpanStyle(color = colors.onSurface)) {
                         append("${signedPercentText(trend.slopeToAverage)} к среднему")
                     }

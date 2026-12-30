@@ -6,6 +6,7 @@ import app.moneta.core.designsystem.component.TagLabel
 import app.moneta.core.designsystem.format.AmountSign
 import app.moneta.core.designsystem.format.RuDates
 import app.moneta.core.designsystem.format.formatAmount
+import app.moneta.core.designsystem.icon.MtIcons
 import app.moneta.core.designsystem.mapping.categoryVisualOf
 import app.moneta.core.designsystem.mapping.tagColorOf
 import app.moneta.core.designsystem.theme.CategoryColor
@@ -207,7 +208,7 @@ internal object TableRowMapper {
             title = person ?: category?.name ?: "Без получателя",
             payee = person.orEmpty(),
             category = category?.name ?: NO_CATEGORY_TITLE,
-            visual = visual(category, refs) ?: OperationAvatar.Category("help", CategoryColor.Graphite),
+            visual = visual(category, refs) ?: OperationAvatar.Category(MtIcons.UNCATEGORIZED, CategoryColor.Graphite),
             accountName = accountName(accountId),
             amount = money(accountId, minor),
             kind = kind,
@@ -235,7 +236,7 @@ internal object TableRowMapper {
                 title = if (person == null) "Долг" else "Долг: $person",
                 payee = "",
                 category = category?.name ?: noCategory ?: "Долг",
-                visual = visual(category, refs) ?: OperationAvatar.Category("handshake", CategoryColor.Graphite),
+                visual = visual(category, refs) ?: OperationAvatar.Category(MtIcons.DEBT, CategoryColor.Graphite),
                 accountName = accountName(details.accountId),
                 amount = money(details.accountId, details.amountMinor),
                 kind = if (details.direction == DebtDirection.GIVEN) AmountKind.Expense else AmountKind.Income,

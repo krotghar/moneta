@@ -35,6 +35,7 @@ import app.moneta.core.designsystem.component.isWideLayout
 import app.moneta.core.designsystem.component.OperationAvatar
 import app.moneta.core.designsystem.icon.MtIcon
 import app.moneta.core.designsystem.icon.MtIcons
+import app.moneta.core.designsystem.text.SectionName
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.theme.MtShapes
 import app.moneta.core.designsystem.theme.Spacing
@@ -57,7 +58,7 @@ private const val HELP = "Регулярные сами не проводятс�
 @Composable
 internal fun RecurringListRoute(navigator: Navigator) {
     if (isWideLayout()) {
-        RecurringSection(header = { actions -> MtSectionHeader("Регулярные", onBack = navigator::navigateBack, actions = actions) })
+        RecurringSection(header = { actions -> MtSectionHeader(SectionName.Recurring.short, onBack = navigator::navigateBack, actions = actions) })
         return
     }
     val viewModel = koinViewModel<RecurringListViewModel>()
@@ -103,7 +104,7 @@ private fun RulesHeader(onBack: () -> Unit) {
             contentAlignment = Alignment.Center,
         ) { MtIcon("arrow_back", contentDescription = "Назад", tint = MonetaTheme.colors.onSurface) }
         Text(
-            "Регулярные",
+            SectionName.Recurring.short,
             style = MonetaTheme.typography.titleLarge,
             color = MonetaTheme.colors.onSurface,
             modifier = Modifier.weight(1f).padding(horizontal = Spacing.space1),
@@ -162,7 +163,7 @@ private fun RuleRow(row: RecurringRowUi, onClick: () -> Unit, modifier: Modifier
         when (val avatar = row.avatar) {
             is OperationAvatar.Category -> CategoryAvatar(avatar.icon, avatar.color)
             OperationAvatar.Transfer -> Box(
-                Modifier.size(40.dp).clip(MtShapes.full).background(colors.surfaceContainerHighest),
+                Modifier.size(40.dp).clip(MtShapes.full).background(colors.surfaceContainerHigh),
                 contentAlignment = Alignment.Center,
             ) { MtIcon(MtIcons.TRANSFER, tint = colors.onSurfaceVariant) }
         }

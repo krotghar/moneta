@@ -16,6 +16,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import app.moneta.core.budget.BreakdownLine
 import app.moneta.core.designsystem.component.MtCardHeader
+import app.moneta.core.designsystem.format.RuDates
+import app.moneta.core.designsystem.format.ruCount
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.model.category.CategoryId
 import app.moneta.feature.budget.state.AllocateEditor
@@ -29,7 +31,6 @@ import app.moneta.feature.budget.state.PartKind
 import app.moneta.feature.budget.state.QuickKind
 import app.moneta.feature.budget.state.envelopeParts
 import app.moneta.feature.budget.state.quickAmountsOf
-import app.moneta.feature.budget.ui.RuDates
 import app.moneta.feature.budget.ui.operationTitle
 import app.moneta.feature.budget.ui.overspendingOf
 import app.moneta.feature.budget.ui.overspentName
@@ -74,7 +75,7 @@ internal fun LazyListScope.plannedOperations(
     items(lines) { (envelope, line) ->
         val note = state.names.recurring[line.recurringOperationId]
         CardOperation(
-            RuDates.shortDate(line.date),
+            RuDates.dayMonthShort(line.date),
             note?.payee ?: note?.comment ?: envelope.name,
             AllocateEditor.plain(line.amount),
             color = MonetaTheme.extendedColors.planned,
@@ -96,7 +97,7 @@ internal fun operationsBlock(
     }
     return {
         if (lines.isNotEmpty()) {
-            val count = RuDates.plural(lines.size, "операция", "операции", "операций")
+            val count = ruCount(lines.size, "операция", "операции", "операций")
             item {
                 CardTitle(
                     "$count в ${RuDates.prepositional(state.month)}",
@@ -108,7 +109,7 @@ internal fun operationsBlock(
             items(lines) { line ->
                 val incoming = line.amount.amountMinor > 0
                 CardOperation(
-                    RuDates.shortDate(line.date),
+                    RuDates.dayMonthShort(line.date),
                     operationTitle(line, state.names, incoming = incoming, refund = incoming),
                     (if (incoming) "+" else "") + AllocateEditor.plain(line.amount),
                 )
@@ -191,7 +192,7 @@ internal fun EnvelopeCard(
                 if (available != null) {
                     HorizontalDivider(Modifier.fillMaxWidth().padding(vertical = 3.dp), color = MonetaTheme.colors.outlineVariant)
                     CardLine(
-                        if (available.amountMinor < 0) "Перерасход" else "Доступно",
+                        "Доступно",
                         AllocateEditor.plain(available),
                         color = if (available.amountMinor < 0) MonetaTheme.extendedColors.budgetOver else Color.Unspecified,
                         total = true,

@@ -109,10 +109,7 @@ struct BudgetSheetView: View {
                         Button("Закрыть", icon: "close") { if model.edited.isEmpty { dismiss() } else { model.leaving = true } }
                             .tint(.primary)
                             .disabled(model.saving)
-                            .confirmationDialog("Суммы не сохранены", isPresented: $model.leaving, titleVisibility: .visible) {
-                                Button("Не сохранять", role: .destructive) { dismiss() }
-                                Button("Продолжить", role: .cancel) {}
-                            }
+                            .asksToLeave(isPresented: $model.leaving) { dismiss() }
                     }
                 }
                 .navigationDestination(for: BudgetStep.self) { PageView(sheet: model, step: $0) }
@@ -176,10 +173,7 @@ private struct PageView: View {
                         Button("Назад", systemImage: "chevron.left") { leaving = true }
                             .tint(.primary)
                             .disabled(sheet.saving)
-                            .confirmationDialog("Перевод не записан", isPresented: $leaving, titleVisibility: .visible) {
-                                Button("Не сохранять", role: .destructive) { sheet.path.removeLast() }
-                                Button("Продолжить", role: .cancel) {}
-                            }
+                            .asksToLeave(isPresented: $leaving) { sheet.path.removeLast() }
                     }
                 }
                 if step.place == .assign {

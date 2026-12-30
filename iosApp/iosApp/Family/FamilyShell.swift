@@ -282,7 +282,7 @@ private struct SyncView: View {
 
     var body: some View {
         ComposeScreen("Синхронизация", host.screen)
-            .plus { nil }
+            .stepTitle()
             .toolbar {
                 if family.state?.place == .inside {
                     ToolbarItem { Button("Синхронизировать", icon: "sync") { family.screens.sync() }.tint(.primary).disabled(family.state?.busy ?? false) }

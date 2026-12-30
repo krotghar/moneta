@@ -20,10 +20,10 @@ import app.moneta.core.designsystem.chart.AxisLabel
 import app.moneta.core.designsystem.chart.LineChart
 import app.moneta.core.designsystem.chart.LineSeries
 import app.moneta.core.designsystem.chart.ScrubTooltip
+import app.moneta.core.designsystem.format.RuDates
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.feature.analytics.navigation.ReportNav
 import app.moneta.feature.analytics.navigation.reportViewModel
-import app.moneta.feature.analytics.state.RuMonths
 
 private const val AGE_MONTHS = 12
 
@@ -91,15 +91,15 @@ internal fun AgeChart(all: List<AgeOfMoneyPoint>, height: Dp = 124.dp) {
         val last = points.last().month
         LineChart(
             series = listOf(LineSeries(values, MonetaTheme.colors.primary)),
-            contentDescription = "Возраст денег в днях с ${RuMonths.lowerNominative(first)} ${first.year} по ${RuMonths.lowerNominative(last)} ${last.year}",
-            xLabels = listOf(AxisLabel(0, "${RuMonths.short(first)} ${first.year}"), AxisLabel(points.lastIndex, RuMonths.short(last))),
+            contentDescription = "Возраст денег в днях с ${RuDates.nominative(first)} ${first.year} по ${RuDates.nominative(last)} ${last.year}",
+            xLabels = listOf(AxisLabel(0, "${RuDates.monthShort(first)} ${first.year}"), AxisLabel(points.lastIndex, RuDates.monthShort(last))),
             height = height,
             todayIndex = points.lastIndex.takeIf { values.last() != null },
             yMin = range.first,
             yMax = range.last,
             yLabel = { "$it дн." },
-            tooltip = { index -> ScrubTooltip(RuMonths.day(points[index].date), listOf(pointText(points[index]))) },
-            pointDescription = { index -> "${RuMonths.day(points[index].date)}, ${pointText(points[index])}" },
+            tooltip = { index -> ScrubTooltip(RuDates.dayMonth(points[index].date), listOf(pointText(points[index]))) },
+            pointDescription = { index -> "${RuDates.dayMonth(points[index].date)}, ${pointText(points[index])}" },
         )
     }
 }

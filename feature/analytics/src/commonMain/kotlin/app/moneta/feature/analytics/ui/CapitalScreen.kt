@@ -31,14 +31,15 @@ import app.moneta.core.designsystem.chart.LineChart
 import app.moneta.core.designsystem.chart.LineSeries
 import app.moneta.core.designsystem.chart.ScrubTooltip
 import app.moneta.core.designsystem.format.AmountSign
+import app.moneta.core.designsystem.format.RuDates
 import app.moneta.core.designsystem.format.formatAmount
+import app.moneta.core.designsystem.text.ReportName
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.theme.withCurrencyGlyphs
 import app.moneta.core.model.money.Money
 import app.moneta.feature.analytics.navigation.ReportNav
 import app.moneta.feature.analytics.navigation.reportViewModel
 import app.moneta.feature.analytics.state.ReportData
-import app.moneta.feature.analytics.state.RuMonths
 import kotlin.math.abs
 import kotlinx.datetime.yearMonth
 
@@ -49,7 +50,7 @@ internal fun CapitalScreen(nav: ReportNav) {
     val viewModel = reportViewModel("capital", Unit) { book, period, _ -> book.capital(period, CAPITAL_MONTHS) }
     val state by viewModel.state.collectAsStateWithLifecycle()
     ReportScaffold(
-        title = "Капитал",
+        title = ReportName.Capital.title,
         state = state,
         onBack = nav.back,
         onPeriodChange = viewModel::setPeriod,
@@ -81,9 +82,9 @@ internal fun CapitalScreen(nav: ReportNav) {
 @Composable
 private fun CapitalHead(data: ReportData<CapitalReport>) {
     val report = data.report
-    val label = if (report.asOf == data.today) "Все счета и долги на сегодня" else "Все счета и долги на ${RuMonths.day(report.asOf)}"
+    val label = if (report.asOf == data.today) "Все счета и долги на сегодня" else "Все счета и долги на ${RuDates.dayMonth(report.asOf)}"
     val months = report.points.size
-    val note = "${report.changeSinceMonthStart.text(AmountSign.Explicit)} с начала ${RuMonths.genitive(report.asOf.yearMonth)} · " +
+    val note = "${report.changeSinceMonthStart.text(AmountSign.Explicit)} с начала ${RuDates.genitive(report.asOf.yearMonth)} · " +
         "${report.changeOverWindow.text(AmountSign.Explicit)} за $months ${monthsWord(months)}"
     MoneyHero(label, report.total.text(AmountSign.Auto), note)
 }
@@ -100,18 +101,18 @@ private fun CapitalChart(report: CapitalReport) {
     Column(Modifier.padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         LineChart(
             series = listOf(LineSeries(values, MonetaTheme.colors.primary, fill = true)),
-            contentDescription = "Капитал с ${RuMonths.lowerNominative(points.first().month)} ${points.first().month.year} " +
-                "по ${RuMonths.lowerNominative(points.last().month)} ${points.last().month.year}: " +
+            contentDescription = "Капитал с ${RuDates.nominative(points.first().month)} ${points.first().month.year} " +
+                "по ${RuDates.nominative(points.last().month)} ${points.last().month.year}: " +
                 "от ${points.first().total.text(AmountSign.Auto)} до ${points.last().total.text(AmountSign.Auto)}",
             xLabels = labelIndices.map { index ->
                 val month = points[index].month
-                AxisLabel(index, if (index == 0) "${RuMonths.short(month)} ${month.year}" else RuMonths.short(month))
+                AxisLabel(index, if (index == 0) "${RuDates.monthShort(month)} ${month.year}" else RuDates.monthShort(month))
             },
             height = 196.dp,
             todayIndex = last,
             yMin = if (low >= 0) maxOf(0L, low - pad) else low - pad,
-            tooltip = { index -> ScrubTooltip(RuMonths.day(points[index].date), pointLines(points[index])) },
-            pointDescription = { index -> (listOf(RuMonths.day(points[index].date)) + pointLines(points[index])).joinToString(", ") },
+            tooltip = { index -> ScrubTooltip(RuDates.dayMonth(points[index].date), pointLines(points[index])) },
+            pointDescription = { index -> (listOf(RuDates.dayMonth(points[index].date)) + pointLines(points[index])).joinToString(", ") },
         )
         Text(
             "Палец на графике — капитал на конец месяца.",

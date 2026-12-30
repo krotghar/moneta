@@ -67,18 +67,6 @@ class SettingsFormatTest {
     }
 
     @Test
-    fun `WHEN plural form chosen for several counts EXPECT russian forms`() {
-        // Prepare
-        val expected = listOf("one", "few", "many", "many", "one", "few", "many", "many")
-
-        // Do
-        val actual = listOf(1, 2, 5, 11, 21, 22, 25, 111).map { pluralRu(it, "one", "few", "many") }
-
-        // Check
-        assertEquals(expected, actual)
-    }
-
-    @Test
     fun `WHEN categories subtitle built for several counts EXPECT agreed forms`() {
         // Prepare
         val expected = listOf("38 категорий · 12 меток", "1 категория · 2 метки", "0 категорий · 0 меток")

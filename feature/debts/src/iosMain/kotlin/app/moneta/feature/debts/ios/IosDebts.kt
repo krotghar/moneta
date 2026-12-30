@@ -5,6 +5,7 @@ import app.moneta.core.designsystem.format.AmountSign
 import app.moneta.core.designsystem.format.formatAmount
 import app.moneta.core.designsystem.ios.LinkedItem
 import app.moneta.core.designsystem.ios.RowPlace
+import app.moneta.core.designsystem.text.Words
 import app.moneta.core.designsystem.theme.CategoryColor
 import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.money.Money
@@ -18,9 +19,6 @@ import app.moneta.feature.debts.logic.DebtRowUi
 import app.moneta.feature.debts.logic.DebtsContent
 import app.moneta.feature.debts.logic.DebtsMapper
 import kotlinx.datetime.LocalDate
-
-private const val OWED = "Мне должны"
-private const val OWE = "Я должен"
 
 /** A row of «Долги» on the iPhone. The heights are estimates at the usual text size. */
 internal sealed interface IosDebtsItem : LinkedItem {
@@ -65,8 +63,8 @@ internal fun iosDebts(state: DebtsUiState.Content, today: LocalDate): List<IosDe
         return@buildList
     }
     val content = state.content
-    group(OWED, content.owedToMe, today)
-    group(OWE, content.iOwe, today)
+    group(Words.OWED_TO_ME, content.owedToMe, today)
+    group(Words.I_OWE, content.iOwe, today)
     if (content.missingRates.isNotEmpty()) {
         add(IosDebtsItem.Note("Нет курса ${content.missingRates.joinToString(", ") { it.value }}: в итог не вошло"))
     }
@@ -139,10 +137,10 @@ internal sealed interface IosPersonItem : LinkedItem {
 /** [everyone] — the list of the debts, which knows the rates. */
 internal fun iosPerson(person: DebtPersonUi, everyone: DebtsContent?): List<IosPersonItem> = buildList {
     person.balances.forEach { balance ->
-        val owed = balance.title == DebtPersonMapper.OWED_TITLE
+        val owed = balance.owedToMe
         val rows = everyone?.let { if (owed) it.owedToMe.rows else it.iOwe.rows }.orEmpty()
         val converted = rows.firstOrNull { it.payeeId == person.payeeId && it.amount?.currency == balance.amount.currency }?.converted
-        add(IosPersonItem.Balance(balance.amount.currency, if (owed) OWED else OWE, amount(balance.amount), converted?.let(::approx)))
+        add(IosPersonItem.Balance(balance.amount.currency, if (owed) Words.OWED_TO_ME else Words.I_OWE, amount(balance.amount), converted?.let(::approx)))
     }
     if (person.settled) {
         val zero = Money(0, person.history.firstOrNull()?.amount?.currency ?: CurrencyCode("AMD"))

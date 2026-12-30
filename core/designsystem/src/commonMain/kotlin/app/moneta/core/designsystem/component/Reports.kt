@@ -48,6 +48,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.moneta.core.designsystem.format.RuDates
 import app.moneta.core.designsystem.icon.MtIcon
 import app.moneta.core.designsystem.theme.CategoryColor
 import app.moneta.core.designsystem.theme.MonetaTheme
@@ -375,7 +376,7 @@ private fun DateBox(label: String, date: LocalDate, focused: Boolean, modifier: 
         verticalArrangement = Arrangement.spacedBy(Spacing.space1),
     ) {
         Text(label, style = MonetaTheme.typography.labelMedium, color = if (focused) colors.primary else colors.onSurfaceVariant)
-        Text(fullDate(date), style = MonetaTheme.typography.bodyLarge, color = colors.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(RuDates.dayMonthYear(date), style = MonetaTheme.typography.bodyLarge, color = colors.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

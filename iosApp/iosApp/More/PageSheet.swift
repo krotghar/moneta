@@ -78,10 +78,7 @@ private struct PageView: View {
                         Button("Закрыть", icon: "close") { if model.bar?.edited ?? false { model.leaving = true } else { model.close() } }
                             .tint(.primary)
                             .disabled(model.bar?.saving ?? false)
-                            .confirmationDialog("Изменения не записаны", isPresented: $model.leaving, titleVisibility: .visible) {
-                                Button("Не сохранять", role: .destructive, action: model.close)
-                                Button("Продолжить", role: .cancel) {}
-                            }
+                            .asksToLeave(isPresented: $model.leaving, discard: model.close)
                     }
                     if !(model.bar?.readOnly ?? false) {
                         ToolbarItem(placement: .confirmationAction) {
@@ -119,11 +116,17 @@ private struct PageView: View {
 }
 
 extension View {
-    /// A question of Kotlin with its answer and «Отмена».
+    /// A question of Kotlin with its answer and the way back.
     func asks(_ question: Binding<PageQuestion?>) -> some View {
         alert(question.wrappedValue?.title ?? "", isPresented: Binding { question.wrappedValue != nil } set: { if !$0 { question.wrappedValue = nil } }, presenting: question.wrappedValue) { asked in
-            Button(asked.confirm, role: asked.destructive ? .destructive : nil) { asked.run() }
-            Button("Отмена", role: .cancel) { asked.cancel() }
+            // «Остаться» is the main one of its question, as the board has it.
+            if asked.cancelTitle == LeaveQuestion.stay {
+                Button(asked.cancelTitle) { asked.cancel() }.keyboardShortcut(.defaultAction)
+                Button(asked.confirm) { asked.run() }
+            } else {
+                Button(asked.confirm, role: asked.destructive ? .destructive : nil) { asked.run() }
+                Button(asked.cancelTitle, role: .cancel) { asked.cancel() }
+            }
         } message: { if let text = $0.text { Text(text) } }
     }
 }

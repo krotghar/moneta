@@ -3,6 +3,7 @@ package app.moneta.feature.debts.logic
 import app.moneta.core.designsystem.component.AmountKind
 import app.moneta.core.designsystem.component.OperationAvatar
 import app.moneta.core.designsystem.format.RuDates
+import app.moneta.core.designsystem.text.Words
 import app.moneta.core.designsystem.theme.CategoryColor
 import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.debt.DebtBalance
@@ -15,7 +16,7 @@ import app.moneta.core.model.payee.PayeeId
 import kotlinx.datetime.LocalDate
 
 /** The saldo of one currency on the card: [title] says who owes, [details] — what was given and returned. */
-data class DebtBalanceUi(val title: String, val amount: Money, val details: String?)
+data class DebtBalanceUi(val title: String, val amount: Money, val details: String?, val owedToMe: Boolean = false)
 
 data class DebtHistoryRowUi(
     val operationId: OperationId,
@@ -48,8 +49,8 @@ data class DebtPersonUi(
 
 object DebtPersonMapper {
     const val SETTLED_TITLE = "Никто никому не должен"
-    const val OWED_TITLE = "Вам должны"
-    const val OWE_TITLE = "Вы должны"
+    const val OWED_TITLE = Words.OWED_TO_ME
+    const val OWE_TITLE = Words.I_OWE
     const val KIND_GIVE = "GIVE"
     const val KIND_TAKE = "TAKE"
     const val KIND_RETURN = "RETURN"
@@ -85,6 +86,7 @@ object DebtPersonMapper {
             title = if (owedToUser) OWED_TITLE else OWE_TITLE,
             amount = Money(kotlin.math.abs(balance.saldoMinor), balance.currency),
             details = details,
+            owedToMe = owedToUser,
         )
     }
 

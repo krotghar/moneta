@@ -96,17 +96,4 @@ class ImportTextsTest {
         // Check
         assertEquals(expected, actual)
     }
-
-    @Test
-    fun `WHEN plural form requested EXPECT russian form by count`() {
-        // Prepare
-        val counts = listOf(0, 1, 2, 5, 11, 12, 21, 22, 25, 111)
-        val expected = listOf("many", "one", "few", "many", "many", "many", "one", "few", "many", "many")
-
-        // Do
-        val actual = counts.map { pluralRu(it, "one", "few", "many") }
-
-        // Check
-        assertEquals(expected, actual)
-    }
 }

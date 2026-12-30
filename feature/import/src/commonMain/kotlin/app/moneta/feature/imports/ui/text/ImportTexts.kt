@@ -55,19 +55,6 @@ internal object ImportTexts {
     const val NOTE_REFERENCE_ALLOCATIONS_SUFFIX = "(прошлые месяцы)"
 }
 
-/** Russian plural form: [one] for 1, 21…, [few] for 2–4, 22…, [many] for the rest (incl. 11–14). */
-internal fun pluralRu(count: Int, one: String, few: String, many: String): String {
-    val abs = if (count < 0) -count else count
-    val lastTwo = abs % 100
-    val last = abs % 10
-    return when {
-        lastTwo in 11..14 -> many
-        last == 1 -> one
-        last in 2..4 -> few
-        else -> many
-    }
-}
-
 internal fun EntityKind.title(): String = when (this) {
     EntityKind.ACCOUNT -> "Счета"
     EntityKind.CATEGORY -> "Категории"

@@ -34,7 +34,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import app.moneta.core.designsystem.component.CategoryAvatar
 import app.moneta.core.designsystem.component.MtCardForm
 import app.moneta.core.designsystem.component.MtCardHeader
 import app.moneta.core.designsystem.component.MtChipsFormField
@@ -218,7 +217,9 @@ private fun ColorRow(chosen: Int, onPick: (Int) -> Unit) {
                     .semantics { contentDescription = "Цвет ${index + 1}" },
                 contentAlignment = Alignment.Center,
             ) {
-                CategoryAvatar(if (selected) "check" else "", color, size = 30.dp, iconSize = 16.dp)
+                Box(Modifier.size(30.dp).clip(MtShapes.full).background(MonetaTheme.extendedColors.category(color)), contentAlignment = Alignment.Center) {
+                    if (selected) MtIcon("check", size = 16.dp, tint = colors.surface)
+                }
                 if (selected) Box(Modifier.size(30.dp).border(BorderStroke(2.dp, colors.primary), MtShapes.full))
             }
         }

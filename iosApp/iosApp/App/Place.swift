@@ -43,8 +43,3 @@ enum Place: Hashable {
         }
     }
 }
-
-extension EnvironmentValues {
-    /// The tab a view belongs to.
-    @Entry var section: Section = .operations
-}

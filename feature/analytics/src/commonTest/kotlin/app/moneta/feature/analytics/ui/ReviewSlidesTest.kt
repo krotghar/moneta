@@ -424,7 +424,7 @@ class ReviewSlidesTest {
     @Test
     fun `WHEN month is shown EXPECT the average with the number of months`() {
         // Prepare
-        val expected = "в среднем 50$NB% за 3 мес."
+        val expected = "в среднем ≈${NB}50$NB% за 3 мес."
 
         // Do
         val actual = reviewSlides(reviewOctober, today).filterIsInstance<ReviewSlide.SavingsRate>().first().average

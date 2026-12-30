@@ -10,7 +10,9 @@ import app.moneta.core.designsystem.component.BreakdownHeader
 import app.moneta.core.designsystem.component.BreakdownSheet
 import app.moneta.core.designsystem.component.BreakdownSum
 import app.moneta.core.designsystem.format.AmountSign
+import app.moneta.core.designsystem.format.RuDates
 import app.moneta.core.designsystem.format.formatAmount
+import app.moneta.core.designsystem.format.ruCount
 import app.moneta.core.designsystem.icon.MtIcons
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.theme.Spacing
@@ -48,7 +50,7 @@ internal fun FreeSheet(state: BudgetUiState.Ready) {
                     is BreakdownLine.OpeningBalanceLine ->
                         Triple(line.accountId, line.original, "на 1 ${RuDates.genitive(state.month)} · старт бюджета")
                     is BreakdownLine.AccountStartBalanceLine ->
-                        Triple(line.accountId, line.original, "${RuDates.shortDate(line.date)} · новый счёт")
+                        Triple(line.accountId, line.original, "${RuDates.dayMonthShort(line.date)} · новый счёт")
                     else -> error("Unexpected line $line")
                 }
                 val foreign = if (original.currency != main) " · ${formatAmount(original, AmountSign.Auto)}" else ""
@@ -68,7 +70,7 @@ internal fun FreeSheet(state: BudgetUiState.Ready) {
                 BreakdownRow(
                     icon = when (line.kind) {
                         OperationKind.TRANSFER -> MtIcons.TRANSFER
-                        OperationKind.DEBT -> "handshake"
+                        OperationKind.DEBT -> MtIcons.DEBT
                         else -> "payments"
                     },
                     title = operationTitle(line, names, incoming = true),
@@ -128,7 +130,7 @@ internal fun FreeSheet(state: BudgetUiState.Ready) {
                     icon = "input",
                     title = "В конверты ${RuDates.genitive(state.month)}",
                     amount = allocated,
-                    caption = RuDates.plural(allocations.size, "конверт", "конверта", "конвертов"),
+                    caption = ruCount(allocations.size, "конверт", "конверта", "конвертов"),
                 )
             }
             if (future.isNotEmpty()) {

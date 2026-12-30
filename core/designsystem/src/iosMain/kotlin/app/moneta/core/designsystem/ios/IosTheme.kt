@@ -1,8 +1,11 @@
 package app.moneta.core.designsystem.ios
 
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.text.selection.LocalTextSelectionColors
 import androidx.compose.foundation.text.selection.TextSelectionColors
+import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.Typography
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -22,7 +25,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
+import app.moneta.core.designsystem.theme.AmountTypography
 import app.moneta.core.designsystem.theme.CategoryColor
+import app.moneta.core.designsystem.theme.FontFamilies
+import app.moneta.core.designsystem.theme.MonetaThemeShell
+import app.moneta.core.designsystem.theme.TextRoleSet
+import app.moneta.core.designsystem.theme.TextRoles
+import app.moneta.core.designsystem.theme.extendedColors
+import app.moneta.core.designsystem.theme.iosTextRoles
+import app.moneta.core.designsystem.theme.monetaColorScheme
+import app.moneta.core.designsystem.theme.monetaExtendedColors
 import platform.Foundation.NSNotificationCenter
 import platform.Foundation.NSOperationQueue
 import platform.UIKit.UIContentSizeCategoryDidChangeNotification
@@ -31,12 +43,16 @@ import platform.UIKit.UIFontTextStyle
 import platform.UIKit.UIFontTextStyleBody
 import platform.UIKit.UIFontTextStyleCaption1
 import platform.UIKit.UIFontTextStyleFootnote
+import platform.UIKit.UIFontTextStyleLargeTitle
 import platform.UIKit.UIFontTextStyleSubheadline
 import platform.UIKit.UIFontTextStyleTitle3
 
-/** The colours of the iOS design: the system ones and the few of Moneta. */
+/** The colours of the iOS design: the system surfaces and the meaning colours of Moneta. */
 @Immutable
 class IosColors internal constructor(val dark: Boolean, val sheet: Boolean) {
+    private val scheme = monetaColorScheme(dark)
+    private val extended = monetaExtendedColors(dark)
+
     val background = if (sheet) pick(0xFFF2F2F7, 0xFF1C1C1E) else pick(0xFFF2F2F7, 0xFF000000)
     val cell = if (sheet) pick(0xFFFFFFFF, 0xFF2C2C2E) else pick(0xFFFFFFFF, 0xFF1C1C1E)
     val pressed = pick(0xFFD1D1D6, 0xFF3A3A3C)
@@ -45,28 +61,43 @@ class IosColors internal constructor(val dark: Boolean, val sheet: Boolean) {
     val tertiary = pick(0x4D3C3C43, 0x4DEBEBF5)
     val separator = pick(0x293C3C43, 0x99545458)
     val fill = pick(0x1F787880, 0x5C787880)
-    val tint = pick(0xFF1E6A5A, 0xFF6FCFB7)
-    val onTint = pick(0xFFFFFFFF, 0xFF00201A)
-    val red = pick(0xFFD70015, 0xFFFF6961)
-    val orange = pick(0xFFB25000, 0xFFFFB340)
-    val income = pick(0xFF1B6E2F, 0xFF4AA863)
+    val tint = scheme.primary
+    val onTint = scheme.onPrimary
+    val red = extended.budgetOver
+    val orange = extended.budgetWarn
+    val planned = extended.planned
+    val income = extended.amountIncome
     val destructive = Color(0xFFFF3B30)
     val segment = pick(0xFFFFFFFF, 0xFF636366)
-    val keyboard = pick(0xFFD7D9DE, 0xFF2B2B2D)
-    val key = pick(0xFFFFFFFF, 0xFF6B6B70)
+    val key = pick(0xFFFFFFFF, 0xFF737379)
 
-    /** The colour of a category sign; its circle is the same colour at [CIRCLE_ALPHA]. */
-    fun category(color: CategoryColor): Color = (if (dark) darkCategories else lightCategories)[color.ordinal]
+    /** The colour of a category sign; its circle is the same colour at [CATEGORY_CIRCLE_ALPHA]. */
+    fun category(color: CategoryColor): Color = extended.category(color)
+
+    /** The common M3 roles over the system surfaces, for the common components. */
+    internal fun materialScheme(): ColorScheme = scheme.copy(
+        background = background,
+        surface = background,
+        surfaceContainerLowest = cell,
+        surfaceContainerLow = cell,
+        surfaceContainer = cell,
+        surfaceContainerHigh = fill,
+        surfaceContainerHighest = fill,
+        surfaceVariant = fill,
+        secondaryContainer = fill,
+        onSurface = label,
+        onBackground = label,
+        onSecondaryContainer = label,
+        onSurfaceVariant = secondary,
+        outline = tertiary,
+        outlineVariant = separator,
+    )
 
     private fun pick(light: Long, night: Long) = Color(if (dark) night else light)
 
     companion object {
-        const val CIRCLE_ALPHA = 0.18f
-        /** The same colour for what is drawn without Compose: 0xAARRGGBB. */
-        fun categoryArgb(color: CategoryColor, dark: Boolean): Long = (if (dark) darkCategories else lightCategories)[color.ordinal].toArgb().toLong() and 0xFFFFFFFF
-
-        private val lightCategories = listOf(0xFF2B8A4B, 0xFF2F73C9, 0xFF966300, 0xFFCF4570, 0xFF7F5BD0, 0xFF138A93, 0xFF66727C, 0xFFB4531A).map(::Color)
-        private val darkCategories = listOf(0xFF62D186, 0xFF7AB2FF, 0xFFF2BE4B, 0xFFFF8CAB, 0xFFB8A0FF, 0xFF5FD3DC, 0xFFAEB8C0, 0xFFFFA06B).map(::Color)
+        /** The colour of a category sign for what is drawn without Compose: 0xAARRGGBB. */
+        fun categoryArgb(color: CategoryColor, dark: Boolean): Long = monetaExtendedColors(dark).category(color).toArgb().toLong() and 0xFFFFFFFF
     }
 }
 
@@ -82,6 +113,7 @@ class IosType internal constructor() {
     val footnote = style(UIFontTextStyleFootnote, tracking = -0.08f)
     val caption = style(UIFontTextStyleCaption1, tracking = 0f)
     val title3 = style(UIFontTextStyleTitle3, tracking = -0.45f).copy(fontWeight = FontWeight.SemiBold)
+    val largeTitle = style(UIFontTextStyleLargeTitle, tracking = 0.4f).copy(fontWeight = FontWeight.SemiBold)
 
     /** Up to xxxLarge a text of 17 grows by a third: from there on the rows change their layout. */
     val large: Boolean = body.fontSize.value > LARGE_FROM
@@ -112,6 +144,25 @@ private val Double.sp: TextUnit get() = toFloat().sp
 /** Digits of one width, for the columns of amounts. */
 fun TextStyle.tabular(): TextStyle = copy(fontFeatureSettings = "tnum")
 
+private fun iosTypography(type: IosType): Typography = Typography().copy(
+    titleLarge = type.headline,
+    titleMedium = type.headline,
+    titleSmall = type.headline,
+    bodyLarge = type.body,
+    bodyMedium = type.subheadline,
+    bodySmall = type.footnote,
+    labelLarge = type.subheadline,
+    labelMedium = type.footnote,
+    labelSmall = type.caption,
+)
+
+private fun iosAmountTypography(type: IosType, roles: TextRoles) = AmountTypography(
+    hero = type.largeTitle.tabular().copy(fontWeight = FontWeight.Medium),
+    large = roles.hero,
+    medium = roles.amount,
+    small = roles.amountSecond,
+)
+
 private val LocalIosColors = staticCompositionLocalOf { IosColors(dark = false, sheet = false) }
 private val LocalIosType = staticCompositionLocalOf<IosType> { error("No IosTheme") }
 
@@ -139,13 +190,27 @@ fun IosTheme(sheet: Boolean = false, content: @Composable () -> Unit) {
     val density = LocalDensity.current
     val colors = remember(dark, sheet) { IosColors(dark, sheet) }
     val type = rememberIosType()
+    val indication = LocalIndication.current
+    val scheme = remember(colors) { colors.materialScheme() }
+    val extended = remember(scheme) { extendedColors(scheme, dark) }
+    val typography = remember(type) { iosTypography(type) }
+    val roles = remember(type) { iosTextRoles(type.largeTitle, type.headline, type.body, type.subheadline, type.footnote) }
+    val amounts = remember(type, roles) { iosAmountTypography(type, roles) }
     CompositionLocalProvider(
         LocalIosColors provides colors,
         LocalIosType provides type,
-        // The caret of the native text input is painted with the colour of the handles.
-        LocalTextSelectionColors provides TextSelectionColors(handleColor = colors.tint, backgroundColor = colors.tint.copy(alpha = 0.2f)),
         // The sizes of IosType are already scaled.
         LocalDensity provides Density(density.density, fontScale = 1f),
-        content = content,
-    )
+    ) {
+        // The system font: Onest is loaded by the public MonetaTheme only.
+        MonetaThemeShell(scheme, extended, typography, amounts, TextRoleSet(roles, roles), FontFamilies(FontFamily.Default, FontFamily.Default)) {
+            CompositionLocalProvider(
+                // Material would bring its ripple.
+                LocalIndication provides indication,
+                // The caret of the native text input is painted with the colour of the handles.
+                LocalTextSelectionColors provides TextSelectionColors(handleColor = colors.tint, backgroundColor = colors.tint.copy(alpha = 0.2f)),
+                content = content,
+            )
+        }
+    }
 }

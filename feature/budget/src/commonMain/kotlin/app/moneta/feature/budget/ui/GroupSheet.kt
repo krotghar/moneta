@@ -39,7 +39,9 @@ import app.moneta.core.designsystem.component.MtSegmentedButton
 import app.moneta.core.designsystem.component.OperationAvatar
 import app.moneta.core.designsystem.component.OperationRow
 import app.moneta.core.designsystem.format.AmountSign
+import app.moneta.core.designsystem.format.RuDates
 import app.moneta.core.designsystem.format.formatAmount
+import app.moneta.core.designsystem.text.Words
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.theme.Spacing
 import app.moneta.core.designsystem.theme.withCurrencyGlyphs
@@ -111,7 +113,7 @@ internal fun GroupSheet(
             }
         }
         MtSegmentedButton(
-            options = listOf("Доступно", "Распределено", "Расход"),
+            options = listOf("Доступно", "Распределено", Words.SPENT),
             selectedIndex = tab,
             onSelect = { tab = it },
             modifier = Modifier.padding(start = Spacing.space4, end = Spacing.space4, bottom = Spacing.space3),
@@ -245,7 +247,7 @@ private fun PoolBlock(
         val overspent = overspendingOf(state, pool.categoryId)
         BreakdownRow(
             icon = "history",
-            title = "Перенос с ${RuDates.genitive(previous)}",
+            title = "Осталось с ${RuDates.genitive(previous)}",
             amount = carry.total,
             caption = overspent?.let {
                 "перерасход ${RuDates.genitive(previous)} (${formatAmount(it.amount, AmountSign.None)}) списан из Свободных ${RuDates.genitive(state.month)}"
@@ -257,7 +259,7 @@ private fun PoolBlock(
     val refunds = pool.activity.lines.filterIsInstance<BreakdownLine.OperationLine>().filter { it.amount.amountMinor > 0 }
     BreakdownRow(
         icon = "receipt_long",
-        title = "Расход напрямую",
+        title = "${Words.SPENT} напрямую",
         amount = spending.map { it.amount }.sum(main),
         caption = "операции с категорией «${group.name}» без подкатегории",
     )
@@ -349,6 +351,6 @@ private fun ColumnScope.GroupSpentTab(state: BudgetUiState.Ready, group: Envelop
             )
         }
         if (refunds.isNotEmpty()) item(key = "refunds") { RefundsRow(refunds, state) }
-        item(key = "sum") { BreakdownSum("Расход за ${RuDates.nominative(state.month)}", total) }
+        item(key = "sum") { BreakdownSum("${Words.SPENT} за ${RuDates.nominative(state.month)}", total) }
     }
 }

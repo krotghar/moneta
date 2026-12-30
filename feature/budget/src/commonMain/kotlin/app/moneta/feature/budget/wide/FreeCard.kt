@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import app.moneta.core.budget.BreakdownLine
 import app.moneta.core.designsystem.component.MtCardHeader
+import app.moneta.core.designsystem.format.RuDates
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.model.money.Money
 import app.moneta.feature.budget.state.AllocateEditor
@@ -25,7 +26,6 @@ import app.moneta.feature.budget.state.BudgetUiState
 import app.moneta.feature.budget.state.FreeKind
 import app.moneta.feature.budget.state.FreePart
 import app.moneta.feature.budget.state.freeSummary
-import app.moneta.feature.budget.ui.RuDates
 import app.moneta.feature.budget.ui.FROM_SAVINGS_TITLE
 import app.moneta.feature.budget.ui.operationCaption
 import app.moneta.feature.budget.ui.operationTitle
@@ -105,7 +105,7 @@ private fun LineOfPart(state: BudgetUiState.Ready, line: BreakdownLine) {
         )
         is BreakdownLine.OpeningBalanceLine -> CardLine(names.accounts[line.accountId] ?: "Счёт", signed(line.amount))
         is BreakdownLine.AccountStartBalanceLine ->
-            CardLine(names.accounts[line.accountId] ?: "Счёт", signed(line.amount), caption = "${RuDates.shortDate(line.date)} · новый счёт")
+            CardLine(names.accounts[line.accountId] ?: "Счёт", signed(line.amount), caption = "${RuDates.dayMonthShort(line.date)} · новый счёт")
         is BreakdownLine.OverspendingLine -> CardLine(names.categories[line.categoryId] ?: "Конверт", signed(line.amount))
         else -> CardLine("Строка бюджета", signed(line.amount))
     }

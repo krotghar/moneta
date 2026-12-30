@@ -166,7 +166,7 @@ class PayeesScreenTest {
     fun `WHEN row has operations EXPECT count and average ticket in subtitle`() {
         // Prepare
         val row = book.payees(november).rows.single { it.payeeId == shop }
-        val expected = "2 операции · в среднем ${Money(4_500, AMD).text()}"
+        val expected = "2 операции · в среднем ≈\u00A0${Money(4_500, AMD).text()}"
 
         // Do
         val actual = payeeRowSubtitle(row)

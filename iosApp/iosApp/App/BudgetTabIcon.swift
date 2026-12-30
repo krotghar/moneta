@@ -1,5 +1,5 @@
 import MonetaCompose
-import UIKit
+import SwiftUI
 
 /// The icon of «Бюджет» with the dot of its health. A tab colours its icon in one colour, so with a dot the picture has
 /// colours of its own: the icon is painted as the neighbours are.
@@ -30,7 +30,7 @@ enum BudgetTabIcon {
         guard let light = key.light else { return draw(.black, dot: nil, chosen: key.chosen).withRenderingMode(.alwaysTemplate) }
         let traits = UITraitCollection(userInterfaceStyle: key.dark ? .dark : .light)
         // As the glass of the bar shows the tint and the label on the neighbours.
-        let icon = (key.chosen ? UIColor(light: 0x176252, dark: 0x84E4CC) : UIColor(light: 0x0E0E0E, dark: 0xFFFFFF)).resolvedColor(with: traits)
+        let icon = (key.chosen ? UIColor(light: 0x176252, dark: 0x9BEAD5) : UIColor(light: 0x0E0E0E, dark: 0xFFFFFF)).resolvedColor(with: traits)
         return draw(icon, dot: light.color.resolvedColor(with: traits), chosen: key.chosen).withRenderingMode(.alwaysOriginal)
     }
 
@@ -54,18 +54,9 @@ enum BudgetTabIcon {
 private extension BudgetLight {
     var color: UIColor {
         switch self {
-        case .overspent: .init(light: 0xB25000, dark: 0xFFB340)
-        case .short_: .init(light: 0xD70015, dark: 0xFF6961)
-        default: .init(light: 0x2B8A4B, dark: 0x62D186)
-        }
-    }
-}
-
-private extension UIColor {
-    convenience init(light: UInt32, dark: UInt32) {
-        self.init { traits in
-            let rgb = traits.userInterfaceStyle == .dark ? dark : light
-            return UIColor(red: Double(rgb >> 16 & 0xFF) / 255, green: Double(rgb >> 8 & 0xFF) / 255, blue: Double(rgb & 0xFF) / 255, alpha: 1)
+        case .overspent: UIColor(Color.warning)
+        case .short_: UIColor(Color.overspent)
+        default: UIColor(Color.budgetOk)
         }
     }
 }

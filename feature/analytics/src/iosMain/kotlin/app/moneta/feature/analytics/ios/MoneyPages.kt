@@ -30,6 +30,7 @@ import app.moneta.core.analytics.report.PlanFactReport
 import app.moneta.core.analytics.report.incomeExpense
 import app.moneta.core.analytics.report.planFact
 import app.moneta.core.designsystem.format.AmountSign
+import app.moneta.core.designsystem.format.RuDates
 import app.moneta.core.designsystem.icon.MtIcon
 import app.moneta.core.designsystem.ios.FittedText
 import app.moneta.core.designsystem.ios.GroupCell
@@ -37,7 +38,6 @@ import app.moneta.core.designsystem.ios.IosTheme
 import app.moneta.core.designsystem.ios.RowPlace
 import app.moneta.core.designsystem.ios.WholeWords
 import app.moneta.core.designsystem.ios.tabular
-import app.moneta.feature.analytics.state.RuMonths
 import app.moneta.feature.analytics.state.label
 import app.moneta.feature.analytics.ui.matrixCell
 import app.moneta.feature.analytics.ui.missingRateText
@@ -59,10 +59,10 @@ internal fun incomeExpensePage(koin: Koin, navigator: IosAnalyticsNavigator) = R
     +ReportItem.Card("chart", 226f) {
         BarsChart(
             groups = months.map { listOf(it.values.income.whole(), it.values.expense.whole()) },
-            labels = months.map { RuMonths.short(it.month) },
+            labels = months.map { RuDates.monthShort(it.month) },
             colors = listOf(ChartColors.income, ChartColors.expense),
             selected = chosen,
-            spoken = months.joinToString(", ") { "${RuMonths.lowerNominative(it.month)}: доходы ${it.values.income.text()}, расходы ${it.values.expense.text()}" },
+            spoken = months.joinToString(", ") { "${RuDates.nominative(it.month)}: доходы ${it.values.income.text()}, расходы ${it.values.expense.text()}" },
             onSelect = { index -> page.choose { shown -> months[index].month.takeIf { it != shown } } },
         )
         Spacer(Modifier.height(4.dp))
@@ -119,7 +119,7 @@ internal fun MatrixRow(ui: MatrixUi, place: RowPlace, onClick: (() -> Unit)?) {
     val touches = remember { MutableInteractionSource() }
     val pressed by touches.collectIsPressedAsState()
     val spoken = if (cells == null) "" else months.zip(cells).joinToString(", ", "${ui.name}, ") { (month, cell) ->
-        "${RuMonths.lowerNominative(month)} ${cell?.text ?: "нет"}${if (cell?.over == true) ", перерасход" else ""}"
+        "${RuDates.nominative(month)} ${cell?.text ?: "нет"}${if (cell?.over == true) ", перерасход" else ""}"
     }
     GroupCell(place) {
         Row(
@@ -144,7 +144,7 @@ internal fun MatrixRow(ui: MatrixUi, place: RowPlace, onClick: (() -> Unit)?) {
                 val style = type.subheadline.tabular().copy(textAlign = TextAlign.End)
                 Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.End), verticalAlignment = Alignment.CenterVertically) {
                     if (cell?.over == true) MtIcon("error", size = 12.dp, tint = colors.red)
-                    val text = if (cells == null) RuMonths.short(month) else cell?.text ?: "—"
+                    val text = if (cells == null) RuDates.monthShort(month) else cell?.text ?: "—"
                     val color = if (cells == null || cell == null) colors.secondary else if (cell.over) colors.red else colors.label
                     FittedText(text, if (cell?.over == true) style.copy(fontWeight = type.headline.fontWeight) else style, color, Modifier.weight(1f, fill = false))
                 }

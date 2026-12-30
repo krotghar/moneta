@@ -3,6 +3,7 @@ package app.moneta.feature.accounts.card
 import app.moneta.core.designsystem.component.AmountKind
 import app.moneta.core.designsystem.component.OperationAvatar
 import app.moneta.core.designsystem.format.RuDates
+import app.moneta.core.designsystem.icon.MtIcons
 import app.moneta.core.designsystem.mapping.PlannedLookup
 import app.moneta.core.designsystem.mapping.PlannedOccurrenceUi
 import app.moneta.core.designsystem.mapping.PlannedRowUi
@@ -37,6 +38,8 @@ data class AccountOperationRow(
     val effect: Money,
     /** The payee, or the other account of a transfer. */
     val party: String?,
+    val isDebt: Boolean = false,
+    val isUncategorized: Boolean = false,
 )
 
 /**
@@ -173,11 +176,12 @@ internal object AccountOperationsMapper {
                     id = operation.id,
                     title = "Долг",
                     subtitle = subtitle,
-                    avatar = OperationAvatar.Category("handshake", CategoryColor.Graphite),
+                    avatar = OperationAvatar.Category(MtIcons.DEBT, CategoryColor.Graphite),
                     amount = Money(details.amountMinor, currency),
                     amountKind = if (details.direction == DebtDirection.GIVEN) AmountKind.Expense else AmountKind.Income,
                     effect = Money(effectOn(details, accountId), currency),
                     party = name(details.counterpartyId),
+                    isDebt = true,
                 )
             }
         }
@@ -198,7 +202,7 @@ internal object AccountOperationsMapper {
             title = category?.let { categoryPath(it, categoriesById) } ?: NO_CATEGORY,
             subtitle = subtitle,
             avatar = if (category == null) {
-                OperationAvatar.Category("help", CategoryColor.Graphite)
+                OperationAvatar.Category(MtIcons.UNCATEGORIZED, CategoryColor.Graphite)
             } else {
                 categoryVisualOf(category, categoriesById).let { OperationAvatar.Category(it.icon, it.color) }
             },
@@ -206,6 +210,7 @@ internal object AccountOperationsMapper {
             amountKind = kind,
             effect = if (kind == AmountKind.Expense) -amount else amount,
             party = party,
+            isUncategorized = category == null && kind == AmountKind.Expense,
         )
     }
 }

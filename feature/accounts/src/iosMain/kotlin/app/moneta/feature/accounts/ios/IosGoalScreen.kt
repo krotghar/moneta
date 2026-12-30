@@ -10,6 +10,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import app.moneta.core.designsystem.format.AmountSign
+import app.moneta.core.designsystem.format.RuDates
 import app.moneta.core.designsystem.format.formatAmount
 import app.moneta.core.designsystem.ios.ActionRow
 import app.moneta.core.designsystem.ios.CapsuleButton
@@ -33,7 +34,6 @@ import app.moneta.feature.accounts.goals.GoalWrite
 import app.moneta.feature.accounts.goals.GoalsSheet
 import app.moneta.feature.accounts.goals.goalOf
 import app.moneta.feature.accounts.goals.over
-import app.moneta.feature.accounts.logic.fullDate
 import app.moneta.core.designsystem.format.currencySymbol
 import kotlinx.coroutines.launch
 import kotlinx.datetime.LocalDate
@@ -143,7 +143,7 @@ class IosGoalScreen(koin: Koin, accountId: String, private val goalId: String?, 
                 )
             },
             {
-                ValueRow("К какому сроку", form.date?.let(::fullDate) ?: NO_DATE, {
+                ValueRow("К какому сроку", form.date?.let(RuDates::dayMonthYear) ?: NO_DATE, {
                     val shown = form.date ?: ui.today
                     // A date that has passed stays as it is until another one is chosen.
                     navigator.openDate(

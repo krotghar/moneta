@@ -78,6 +78,14 @@ internal class TestScreen(width: Int = 1000, height: Int = 600, content: @Compos
 
     fun has(text: String): Boolean = nodes().any { it.says(text) }
 
+    fun count(text: String): Int = nodes().count { it.says(text) }
+
+    /** The pixels of the frame that is [millis] after the last one. */
+    fun picture(millis: Long = 16): ByteArray {
+        time += millis * 1_000_000L
+        return checkNotNull(scene.render(time).encodeToData()).bytes
+    }
+
     fun click(text: String) {
         val node = checkNotNull(nodes().firstOrNull { it.says(text) }) { "No «$text»" }
         click(node.boundsInWindow.center.x, node.boundsInWindow.center.y)

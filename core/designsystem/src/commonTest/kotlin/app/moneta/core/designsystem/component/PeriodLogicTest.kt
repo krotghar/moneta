@@ -1,5 +1,6 @@
 package app.moneta.core.designsystem.component
 
+import app.moneta.core.designsystem.format.RuDates
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.YearMonth
 import kotlin.test.Test
@@ -202,7 +203,7 @@ class PeriodLogicTest {
         val expected = "1 сентября 2026"
 
         // Do
-        val actual = fullDate(LocalDate(2026, 9, 1))
+        val actual = RuDates.dayMonthYear(LocalDate(2026, 9, 1))
 
         // Check
         assertEquals(expected, actual)

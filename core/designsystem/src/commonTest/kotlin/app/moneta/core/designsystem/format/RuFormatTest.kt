@@ -285,4 +285,100 @@ class RuFormatTest {
         // Check
         assertEquals(expected, actual)
     }
+
+    @Test
+    fun `WHEN a day of this year in full EXPECT day and weekday`() {
+        // Prepare
+        val expected = "30 ноября, понедельник"
+
+        // Do
+        val actual = RuDates.dayFull(today, today)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a day of another year in full EXPECT the year before the weekday`() {
+        // Prepare
+        val expected = "18 ноября 2025, вторник"
+
+        // Do
+        val actual = RuDates.dayFull(LocalDate(2025, 11, 18), today)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a month is declined EXPECT every case in lower case`() {
+        // Prepare
+        val expected = listOf("май", "мая", "маю", "мае")
+
+        // Do
+        val actual = YearMonth(2026, 5).let { listOf(RuDates.nominative(it), RuDates.genitive(it), RuDates.dative(it), RuDates.prepositional(it)) }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN May is shortened EXPECT май alone and мая after a number`() {
+        // Prepare
+        val expected = listOf("май", "5 мая")
+
+        // Do
+        val actual = listOf(RuDates.monthShort(YearMonth(2026, 5)), RuDates.dayMonthShort(LocalDate(2026, 5, 5)))
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a month title is asked EXPECT name and year`() {
+        // Prepare
+        val expected = "Ноябрь 2026"
+
+        // Do
+        val actual = RuDates.title(YearMonth(2026, 11))
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a compact month of the current year EXPECT the full name`() {
+        // Prepare
+        val expected = "Декабрь"
+
+        // Do
+        val actual = RuDates.monthCompact(YearMonth(2026, 12), 2026)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a compact month of another year EXPECT short name and year`() {
+        // Prepare
+        val expected = "дек 2025"
+
+        // Do
+        val actual = RuDates.monthCompact(YearMonth(2025, 12), 2026)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a long date of the current and another year EXPECT the year only for another one`() {
+        // Prepare
+        val expected = listOf("30 ноября", "30 ноября 2025")
+
+        // Do
+        val actual = listOf(today, LocalDate(2025, 11, 30)).map { RuDates.dayMonthLong(it, today) }
+
+        // Check
+        assertEquals(expected, actual)
+    }
 }

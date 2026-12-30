@@ -2,31 +2,32 @@ package app.moneta.feature.analytics.ios
 
 import app.moneta.core.analytics.report.ComparisonBase
 import app.moneta.core.designsystem.ios.IosScreen
+import app.moneta.core.designsystem.text.ReportName
 import org.koin.core.Koin
 
 /** The reports; [title] — of the screen, [shortTitle] — where the system would cut a long one. */
 enum class IosReportKind(val title: String, val shortTitle: String = title) {
     Summary("Аналитика"),
-    Categories("Расходы по категориям", "Категории"),
+    Categories(ReportName.Categories.title),
     Category(""),
-    Pace("Темп месяца", "Темп"),
+    Pace(ReportName.Pace.title, "Темп"),
     Envelope(""),
-    Compare("Сравнение с обычным", "Сравнение"),
-    IncomeExpense("Доходы и расходы", "Доходы"),
-    PlanFact("План и факт"),
-    Top("Крупнейшие операции", "Крупнейшие"),
-    Payees("Получатели"),
+    Compare(ReportName.Compare.title),
+    IncomeExpense(ReportName.IncomeExpense.title, "Доходы"),
+    PlanFact(ReportName.PlanFact.title),
+    Top(ReportName.Top.title),
+    Payees(ReportName.Payees.title),
     Payee(""),
-    Why("Почему выросло", "Почему"),
-    Trends("Тренды"),
-    Capital("Капитал"),
-    Reserve("Запас"),
-    Age("Возраст денег", "Возраст"),
-    Recurring("Повторяющиеся платежи", "Повторяющиеся"),
+    Why(ReportName.Why.title, "Почему"),
+    Trends(ReportName.Trends.title),
+    Capital(ReportName.Capital.title),
+    Reserve(ReportName.Reserve.title),
+    Age(ReportName.AgeOfMoney.title, "Возраст"),
+    Recurring(ReportName.Recurring.title),
     Pattern(""),
-    Calendar("Календарь расходов", "Календарь"),
+    Calendar(ReportName.Calendar.title),
     Day(""),
-    Review("Итоги"),
+    Review(ReportName.Review.title),
 }
 
 /**

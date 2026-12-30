@@ -13,9 +13,9 @@ import app.moneta.core.analytics.report.PaceStatus
 import app.moneta.core.analytics.report.ReservePoint
 import app.moneta.core.analytics.report.TrendDirection
 import app.moneta.core.designsystem.format.AmountSign
+import app.moneta.core.designsystem.format.RuDates
 import app.moneta.core.designsystem.format.ruPlural
 import app.moneta.core.model.money.Money
-import app.moneta.feature.analytics.state.RuMonths
 import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.YearMonth
@@ -46,13 +46,13 @@ internal fun paceBaseReference(report: PaceReport): String {
     return when (report.base) {
         PaceBase.PREVIOUS_MONTH -> {
             val date = report.baseDate
-            if (partial && date != null) "чем к ${RuMonths.day(date)}" else "чем в ${RuMonths.prepositional(report.month.shiftedBy(-1))}"
+            if (partial && date != null) "чем к ${RuDates.dayMonth(date)}" else "чем в ${RuDates.prepositional(report.month.shiftedBy(-1))}"
         }
         PaceBase.AVERAGE_3 -> if (partial) "чем обычно к ${report.through.day}-му" else "чем обычно"
         PaceBase.YEAR_AGO -> {
             val ago = report.month.shiftedBy(-12)
             val date = report.baseDate
-            if (partial && date != null) "чем к ${RuMonths.day(date)} ${ago.year}" else "чем в ${RuMonths.prepositional(ago)} ${ago.year}"
+            if (partial && date != null) "чем к ${RuDates.dayMonth(date)} ${ago.year}" else "чем в ${RuDates.prepositional(ago)} ${ago.year}"
         }
     }
 }
@@ -68,26 +68,26 @@ internal fun paceHeadNote(report: PaceReport): String? {
 internal fun paceNoBaseNote(report: PaceReport, historyStart: LocalDate?): String? = when {
     report.baseMonthsUsed > 0 -> null
     report.base == PaceBase.YEAR_AGO -> "Год назад записей нет" +
-        historyStart?.let { " — история начинается с ${RuMonths.genitive(it.yearMonth)} ${it.year}" }.orEmpty()
+        historyStart?.let { " — история начинается с ${RuDates.genitive(it.yearMonth)} ${it.year}" }.orEmpty()
     else -> "Сравнить не с чем — истории меньше месяца"
 }
 
 /** Legend of the base line: «октябрь», «среднее за авг – окт» (only the months the base used), «ноябрь 2025». */
 internal fun paceBaseName(month: YearMonth, base: PaceBase, monthsUsed: Int): String = when (base) {
-    PaceBase.PREVIOUS_MONTH -> RuMonths.lowerNominative(month.shiftedBy(-1))
+    PaceBase.PREVIOUS_MONTH -> RuDates.nominative(month.shiftedBy(-1))
     PaceBase.AVERAGE_3 -> {
         val first = month.shiftedBy(-(maxOf(monthsUsed, 1)))
         val last = month.shiftedBy(-1)
-        if (first == last) "среднее за ${RuMonths.lowerNominative(last)}" else "среднее за ${shortRange(first, last)}"
+        if (first == last) "среднее за ${RuDates.nominative(last)}" else "среднее за ${shortRange(first, last)}"
     }
-    PaceBase.YEAR_AGO -> month.shiftedBy(-12).let { "${RuMonths.lowerNominative(it)} ${it.year}" }
+    PaceBase.YEAR_AGO -> month.shiftedBy(-12).let { "${RuDates.nominative(it)} ${it.year}" }
 }
 
 /** «авг – окт», across years «дек 2025 – фев 2026». */
 internal fun shortRange(from: YearMonth, to: YearMonth): String = if (from.year == to.year) {
-    "${RuMonths.short(from)} – ${RuMonths.short(to)}"
+    "${RuDates.monthShort(from)} – ${RuDates.monthShort(to)}"
 } else {
-    "${RuMonths.short(from)} ${from.year} – ${RuMonths.short(to)} ${to.year}"
+    "${RuDates.monthShort(from)} ${from.year} – ${RuDates.monthShort(to)} ${to.year}"
 }
 
 /** Note under an envelope pace bar. */
@@ -121,7 +121,7 @@ internal fun trendStreakText(direction: TrendDirection, streakMonths: Int): Stri
 
 /** «май – октябрь · растут 2, падает 1», «май – октябрь · явных трендов нет». */
 internal fun trendsSummaryLine(window: List<YearMonth>, rising: Int, falling: Int): String {
-    val range = RuMonths.range(window.first(), window.last())
+    val range = RuDates.range(window.first(), window.last())
     val parts = buildList {
         if (rising > 0) add("${ruPlural(rising, "растёт", "растут", "растут")} $rising")
         if (falling > 0) add("${ruPlural(falling, "падает", "падают", "падают")} $falling")
@@ -162,14 +162,14 @@ internal fun notEnoughTrendsText(fullMonths: Int, required: Int, period: Analyti
     val have = when {
         fullMonths <= 0 -> "Полных месяцев пока нет."
         fullMonths <= 3 -> {
-            val names = (fullMonths - 1 downTo 0).map { RuMonths.lowerNominative(end.shiftedBy(-(it))) }
+            val names = (fullMonths - 1 downTo 0).map { RuDates.nominative(end.shiftedBy(-(it))) }
             val list = if (names.size == 1) names.single() else names.dropLast(1).joinToString(", ") + " и " + names.last()
             "Сейчас есть $fullMonths: $list."
         }
         else -> "Сейчас есть $fullMonths."
     }
     val last = period.lastMonth
-    val coming = if (last.lastDay >= today) " ${RuMonths.nominative(last)} войдёт, когда закончится." else ""
+    val coming = if (last.lastDay >= today) " ${RuDates.monthName(last, last.year)} войдёт, когда закончится." else ""
     return "Тренд видно по $required полным месяцам. $have$coming"
 }
 
@@ -178,26 +178,35 @@ internal fun comparisonBaseLabel(base: ComparisonBase, period: AnalyticsPeriod, 
     val isMonth = period is AnalyticsPeriod.Month
     if (!clip.isPartial) {
         return when (base) {
-            ComparisonBase.PREVIOUS -> if (isMonth) RuMonths.nominative(period.lastMonth.shiftedBy(-1)) else "Прошлый ${period.noun().nominative}"
+            ComparisonBase.PREVIOUS -> if (isMonth) period.lastMonth.shiftedBy(-1).let { RuDates.monthName(it, it.year) } else "Прошлый ${period.noun().nominative}"
             ComparisonBase.AVERAGE_3 -> if (isMonth) "Среднее 3 мес." else "Среднее 3 периодов"
             ComparisonBase.YEAR_AGO -> "Год назад"
         }
     }
     return when (base) {
-        ComparisonBase.PREVIOUS -> "К ${RuMonths.day(baseThrough(period.shift(-1), clip))}"
+        ComparisonBase.PREVIOUS -> "К ${RuDates.dayMonth(baseThrough(period.shift(-1), clip))}"
         ComparisonBase.AVERAGE_3 -> if (isMonth) "Обычно к ${clip.through.day}-му" else "Среднее 3 периодов"
         ComparisonBase.YEAR_AGO -> {
             val date = baseThrough(period.yearAgo(), clip)
-            "К ${RuMonths.day(date)} ${date.year}"
+            "К ${RuDates.dayMonth(date)} ${date.year}"
         }
     }
 }
 
-/** Items of the base menu, in [ComparisonBase] order. */
-internal fun comparisonBaseOptions(period: AnalyticsPeriod): List<String> = if (period is AnalyticsPeriod.Month) {
-    listOf("Прошлый месяц", "Среднее 3 мес.", "Год назад")
-} else {
-    listOf("Прошлый ${period.noun().nominative}", "Среднее 3 периодов", "Год назад")
+/** Items of the base menu, in [ComparisonBase] order; [short] — for segments, where the whole names do not fit. */
+internal fun comparisonBaseOptions(period: AnalyticsPeriod, short: Boolean = false): List<String> {
+    val isMonth = period is AnalyticsPeriod.Month
+    val previous = when {
+        isMonth -> "Месяц назад"
+        short -> "Прошлый"
+        else -> "Прошлый ${period.noun().nominative}"
+    }
+    val average = when {
+        short -> "В среднем"
+        isMonth -> "Среднее 3 мес."
+        else -> "Среднее 3 периодов"
+    }
+    return listOf(previous, average, "Год назад")
 }
 
 /** «к 18 октября +26 500 ֏ (+8 %)», «обычно к 18-му как было». */
@@ -220,8 +229,8 @@ internal fun operationsCount(count: Int): String = "$count ${ruPlural(count, "о
 internal fun compareHead(delta: Delta, period: AnalyticsPeriod, clip: PeriodClip): String {
     val reference = when {
         period !is AnalyticsPeriod.Month -> "чем в прошлом ${period.noun().prepositional}"
-        clip.isPartial -> "чем к ${RuMonths.day(baseThrough(period.shift(-1), clip))}"
-        else -> "чем в ${RuMonths.prepositional(period.month.shiftedBy(-1))}"
+        clip.isPartial -> "чем к ${RuDates.dayMonth(baseThrough(period.shift(-1), clip))}"
+        else -> "чем в ${RuDates.prepositional(period.month.shiftedBy(-1))}"
     }
     val ratio = delta.ratio
     return when {
@@ -250,9 +259,9 @@ internal fun reserveTexts(point: ReservePoint): Pair<String, String> {
 
 /** «Ноябрь, по 18-е» for the unfinished month, «Декабрь 2025» for another year than [lastMonth], else «Октябрь». */
 internal fun monthHeading(month: YearMonth, isPartial: Boolean, through: LocalDate, lastMonth: YearMonth): String = when {
-    isPartial -> "${RuMonths.nominative(month)}, по ${through.day}-е"
-    month.year != lastMonth.year -> "${RuMonths.nominative(month)} ${month.year}"
-    else -> RuMonths.nominative(month)
+    isPartial -> "${RuDates.monthName(month, month.year)}, по ${through.day}-е"
+    month.year != lastMonth.year -> "${RuDates.title(month)}"
+    else -> RuDates.monthName(month, month.year)
 }
 
 /** «обычно к 18-му 21 600 ֏ · +7 300 ֏ (+34 %) · 8 % всех расходов». */

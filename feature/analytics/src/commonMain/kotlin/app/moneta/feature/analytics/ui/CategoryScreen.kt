@@ -35,6 +35,9 @@ import app.moneta.core.designsystem.chart.BarGroup
 import app.moneta.core.designsystem.component.CategoryAvatar
 import app.moneta.core.designsystem.component.ShareBarRow
 import app.moneta.core.designsystem.format.AmountSign
+import app.moneta.core.designsystem.format.RuDates
+import app.moneta.core.designsystem.format.nearAmount
+import app.moneta.core.designsystem.format.nearNumber
 import app.moneta.core.designsystem.icon.MtIcon
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.theme.MtShapes
@@ -46,7 +49,6 @@ import app.moneta.core.navigation.AnalyticsWhyRoute
 import app.moneta.feature.analytics.navigation.ReportNav
 import app.moneta.feature.analytics.navigation.reportViewModel
 import app.moneta.feature.analytics.state.ReportState
-import app.moneta.feature.analytics.state.RuMonths
 import app.moneta.feature.analytics.state.label
 import kotlin.uuid.Uuid
 
@@ -103,14 +105,14 @@ internal fun CategoryScreen(route: AnalyticsCategoryRoute, nav: ReportNav) {
     ) { data ->
         val detail = data.report.detail
         val index = (selected ?: detail.months.lastIndex).coerceIn(0, detail.months.lastIndex)
-        val periodName = (data.period as? AnalyticsPeriod.Month)?.let { RuMonths.lowerNominative(it.month) } ?: data.period.label()
+        val periodName = (data.period as? AnalyticsPeriod.Month)?.let { RuDates.nominative(it.month) } ?: data.period.label()
         item("selected") { SelectedMonth(detail, data.period, index, Modifier.padding(horizontal = 16.dp)) }
         item("chart") {
             BarChart(
-                groups = detail.months.map { BarGroup(RuMonths.short(it.month), listOf(it.amount.whole()), it.isPartial) },
+                groups = detail.months.map { BarGroup(RuDates.monthShort(it.month), listOf(it.amount.whole()), it.isPartial) },
                 colors = listOf(MonetaTheme.extendedColors.chartExpense),
                 contentDescription = "${data.refs.categoryName(id)} по месяцам, " +
-                    "${RuMonths.range(detail.months.first().month, detail.months.last().month)}",
+                    "${RuDates.range(detail.months.first().month, detail.months.last().month)}",
                 modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp),
                 selectedIndex = index,
                 onSelect = {
@@ -118,7 +120,7 @@ internal fun CategoryScreen(route: AnalyticsCategoryRoute, nav: ReportNav) {
                     picked = it
                 },
                 average = detail.average3?.whole(),
-                groupDescription = { i -> "${RuMonths.nominative(detail.months[i].month)} ${detail.months[i].month.year}: ${detail.months[i].amount.text()}" },
+                groupDescription = { i -> "${RuDates.title(detail.months[i].month)}: ${detail.months[i].amount.text()}" },
             )
         }
         item("legend") { CategoryLegend(detail, Modifier.padding(horizontal = 16.dp)) }
@@ -206,10 +208,10 @@ private fun CategoryLegend(detail: CategoryDetail, modifier: Modifier = Modifier
         detail.average3?.let { average ->
             val from = detail.months[detail.months.lastIndex - 3].month
             val to = detail.months[detail.months.lastIndex - 1].month
-            add(LegendMark.DashedLine(colors.onSurface) to "среднее ${shortRange(from, to)} · ${average.number()}")
+            add(LegendMark.DashedLine(colors.onSurface) to "среднее ${shortRange(from, to)} · ${nearNumber(average)}")
         }
         if (last.isPartial) {
-            add(LegendMark.DashedBox(MonetaTheme.extendedColors.chartExpense) to "${RuMonths.lowerNominative(last.month)} по ${detail.clip.through.day}-е")
+            add(LegendMark.DashedBox(MonetaTheme.extendedColors.chartExpense) to "${RuDates.nominative(last.month)} по ${detail.clip.through.day}-е")
         }
     }
     if (items.isNotEmpty()) OverviewLegend(items, modifier.padding(top = 8.dp))
@@ -238,7 +240,7 @@ private fun TrendPlate(trend: CategoryTrend, modifier: Modifier = Modifier, onCl
                 color = colors.onSurface,
             )
             Text(
-                withCurrencyGlyphs("${trend.slopePerMonth.text(AmountSign.Explicit)} в месяц · ${if (rising) "почему выросло" else "что изменилось"}"),
+                withCurrencyGlyphs("${nearAmount(trend.slopePerMonth, AmountSign.Explicit)} в месяц · ${if (rising) "почему выросло" else "что изменилось"}"),
                 style = MonetaTheme.typography.bodySmall,
                 color = colors.onSurfaceVariant,
             )

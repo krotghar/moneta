@@ -1,5 +1,7 @@
 package app.moneta.app.palette
 
+import app.moneta.core.navigation.AnalyticsCompareRoute
+import app.moneta.core.navigation.AnalyticsRecurringRoute
 import app.moneta.core.navigation.EnvelopeDetailsRoute
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -72,6 +74,25 @@ class PaletteItemsTest {
         // Do
         val items = paletteGroups(0, emptyList(), emptyList(), report = true).flatMap { it.items }
         val actual = words.associateWith { word ->
+            items.filter { "${it.title} ${it.keywords}".contains(word, ignoreCase = true) }.map { it.target }
+        }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a report is searched by a word of its former name EXPECT it found`() {
+        // Prepare
+        val former = mapOf(
+            "подписки" to AnalyticsRecurringRoute,
+            "обычным" to AnalyticsCompareRoute,
+        )
+        val expected = former.mapValues { listOf(PaletteTarget.Open(ANALYTICS_SECTION, it.value)) }
+
+        // Do
+        val items = paletteGroups(0, emptyList(), emptyList()).flatMap { it.items }
+        val actual = former.mapValues { (word, _) ->
             items.filter { "${it.title} ${it.keywords}".contains(word, ignoreCase = true) }.map { it.target }
         }
 

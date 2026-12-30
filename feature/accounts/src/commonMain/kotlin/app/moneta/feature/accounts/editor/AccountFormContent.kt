@@ -55,6 +55,7 @@ import app.moneta.core.designsystem.component.formField
 import app.moneta.core.designsystem.component.isWideLayout
 import app.moneta.core.designsystem.component.rememberMtFormState
 import app.moneta.core.designsystem.component.SwitchRow
+import app.moneta.core.designsystem.format.RuDates
 import app.moneta.feature.accounts.logic.budgetFormHint
 import app.moneta.core.designsystem.component.MtFilterChip
 import app.moneta.core.designsystem.component.RuDatePickerDialog
@@ -70,7 +71,6 @@ import app.moneta.core.model.rate.Bank
 import app.moneta.feature.accounts.logic.AccountForm
 import app.moneta.feature.accounts.logic.PaymentChoice
 import app.moneta.feature.accounts.logic.SUGGESTED_CURRENCIES
-import app.moneta.feature.accounts.logic.fullDate
 import app.moneta.feature.accounts.logic.typeLabel
 import app.moneta.feature.accounts.ui.DETAIL_CONTENT_MAX_WIDTH
 import app.moneta.feature.accounts.ui.HeaderIconButton
@@ -182,7 +182,7 @@ internal fun AccountFormContent(
             )
         }
         Labeled("Дата начала") {
-            LinkField("calendar_today", fullDate(form.startDate), { datePickerOpen = true })
+            LinkField("calendar_today", RuDates.dayMonthYear(form.startDate), { datePickerOpen = true })
         }
         val budgetOn = form.budgetOn()
         SwitchRow(

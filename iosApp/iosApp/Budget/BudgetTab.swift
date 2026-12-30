@@ -14,6 +14,7 @@ struct BudgetTab: View {
 private struct MonthView: View {
     let shell: Shell
     @StateObject private var tab: BudgetTabModel
+    @State private var narrow = false
 
     init(shell: Shell) {
         self.shell = shell
@@ -22,11 +23,12 @@ private struct MonthView: View {
 
     var body: some View {
         ComposeScreen("Бюджет", tab.screen)
+            .onGeometryChange(for: Bool.self) { $0.size.width < 400 } action: { narrow = $0 }
             .toolbar {
                 UndoItem(shell: shell)
-                if let bar = tab.bar, bar.started { MonthItems(screen: tab.screen, bar: bar) }
+                if let bar = tab.bar, bar.started { MonthItems(screen: tab.screen, bar: bar, arrows: !(narrow && shell.undo != nil)) }
             }
-            .plus { nil }
+            .tabTitle()
             .navigationDestination(for: BudgetStep.self) { DetailsView(shell: shell, tab: tab, step: $0) }
             .navigationDestination(for: Place.self) { place in
                 if case let .envelope(category, month) = place {
@@ -53,10 +55,12 @@ struct NewCategorySheet: View {
 private struct MonthItems: ToolbarContent {
     let screen: BudgetIosBudgetScreen
     let bar: BudgetIosMonthBar
+    /// Without them the name of the tab is not cut beside the arrow of undo on a narrow phone.
+    let arrows: Bool
 
     var body: some ToolbarContent {
         ToolbarItemGroup {
-            Button("Предыдущий месяц", icon: "chevron_left", action: screen.previousMonth).tint(.primary)
+            if arrows { Button("Предыдущий месяц", icon: "chevron_left", action: screen.previousMonth).tint(.primary) }
             Menu(bar.title) {
                 ForEach(bar.months, id: \.title) { month in
                     Toggle(month.title, isOn: Binding { month.selected } set: { _ in screen.select(choice: month) })
@@ -65,7 +69,7 @@ private struct MonthItems: ToolbarContent {
             .menuOrder(.fixed)
             .tint(.primary)
             .accessibilityLabel("Месяц, \(bar.title)")
-            Button("Следующий месяц", icon: "chevron_right", action: screen.nextMonth).tint(.primary)
+            if arrows { Button("Следующий месяц", icon: "chevron_right", action: screen.nextMonth).tint(.primary) }
         }
     }
 }
@@ -85,9 +89,8 @@ private struct DetailsView: View {
 
     var body: some View {
         ComposeScreen(host.bar?.title ?? "", host.page)
-            .navigationBarTitleDisplayMode(.large)
+            .stepTitle()
             .toolbar { UndoItem(shell: shell) }
-            .plus { nil }
     }
 }
 

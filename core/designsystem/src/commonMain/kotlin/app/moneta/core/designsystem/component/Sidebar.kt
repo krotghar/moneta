@@ -256,7 +256,7 @@ private fun Badge(item: NavItem) {
             Text(
                 if (item.plannedCount > 99) "99+" else item.plannedCount.toString(),
                 style = MonetaTheme.typography.labelSmall.copy(fontSize = 12.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold),
-                color = colors.onTertiary,
+                color = extended.onPlanned,
             )
         }
     } else if (item.badge != NavBadge.None) {

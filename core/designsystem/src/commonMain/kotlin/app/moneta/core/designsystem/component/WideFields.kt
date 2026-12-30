@@ -63,6 +63,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.moneta.core.designsystem.format.RuDates
 import app.moneta.core.designsystem.icon.MtIcon
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.theme.MtShapes
@@ -78,10 +79,6 @@ private const val ANSWER_MILLIS = 500L
 private val FieldShape = RoundedCornerShape(6.dp)
 private val Years = 1900..2100
 private val ShortDate = Regex("""(\d{1,2})\.(\d{1,2})(?:\.(\d{2}|\d{4}))?""")
-private val MONTHS = listOf(
-    "января", "февраля", "марта", "апреля", "мая", "июня",
-    "июля", "августа", "сентября", "октября", "ноября", "декабря",
-)
 
 /**
  * «24.12», «24.12.27» or «24.12.2027»; `null` for anything else and for a day [allowed] rejects. Without a year it is
@@ -387,7 +384,7 @@ fun MtDateFormField(
     val put = remember { arrayOf<(String) -> Unit>({}) }
     fun give(next: String) = onValueChange(next, parseShortDate(next, today, allowed))
 
-    val written = date?.let { "${it.day} ${MONTHS[it.month.ordinal]} ${it.year}" }
+    val written = date?.let { RuDates.dayMonthYear(it) }
     FormField(label, modifier.onFocusChanged { focused = it.hasFocus }, shownError, hint, below = written) {
         InputBox(label, text, { give(it) }, placeholder, shownError, KeyboardType.Text, enabled) { change ->
             put[0] = change

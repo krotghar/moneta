@@ -1,8 +1,10 @@
 package app.moneta.feature.analytics.state
 
 import app.moneta.core.designsystem.component.RowAvatar
+import app.moneta.core.designsystem.icon.MtIcons
 import app.moneta.core.designsystem.mapping.categoryPath
 import app.moneta.core.designsystem.mapping.categoryVisualOf
+import app.moneta.core.designsystem.text.Words
 import app.moneta.core.designsystem.theme.CategoryColor
 import app.moneta.core.model.account.Account
 import app.moneta.core.model.account.AccountId
@@ -52,7 +54,7 @@ class AnalyticsRefs(
     fun tagName(id: TagId?): String? = id?.let(tagsById::get)?.name
 
     companion object {
-        const val UNCATEGORIZED_NAME = "Без категории"
-        const val UNCATEGORIZED_ICON = "help"
+        const val UNCATEGORIZED_NAME = Words.NO_CATEGORY
+        const val UNCATEGORIZED_ICON = MtIcons.UNCATEGORIZED
     }
 }

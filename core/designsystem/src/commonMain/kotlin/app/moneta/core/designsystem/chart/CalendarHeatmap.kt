@@ -30,6 +30,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import app.moneta.core.designsystem.format.RuDates
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.theme.MtShapes
 import app.moneta.core.designsystem.theme.Spacing
@@ -59,7 +60,6 @@ private fun HeatLevel.fill(): Color {
 private fun HeatLevel.content(): Color =
     if (this == HeatLevel.L4 || this == HeatLevel.MAX) MonetaTheme.extendedColors.onChartStrong else MonetaTheme.colors.onSurface
 
-private val WEEKDAYS = listOf("пн", "вт", "ср", "чт", "пт", "сб", "вс")
 private val WEEKDAYS_SHORT = listOf("П", "В", "С", "Ч", "П", "С", "В")
 
 /**
@@ -85,7 +85,7 @@ fun CalendarMonthHeatmap(
         verticalArrangement = Arrangement.spacedBy(gap),
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
-            (if (compact) WEEKDAYS_SHORT else WEEKDAYS).forEach { label ->
+            (if (compact) WEEKDAYS_SHORT else RuDates.weekdaysShort).forEach { label ->
                 Text(
                     label,
                     style = MonetaTheme.typography.labelSmall,

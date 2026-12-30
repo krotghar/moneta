@@ -50,11 +50,12 @@ import app.moneta.core.designsystem.ios.IosTheme
 import app.moneta.core.designsystem.ios.WordsText
 import app.moneta.core.designsystem.ios.spokenAmount
 import app.moneta.core.designsystem.ios.tabular
+import app.moneta.core.designsystem.theme.MonetaTheme
 import kotlin.math.ceil
 
 internal object ChartColors {
-    val expense: Color @Composable get() = if (IosTheme.colors.dark) Color(0xFF8F9CE0) else Color(0xFF4C5FA8)
-    val income: Color @Composable get() = IosTheme.colors.income
+    val expense: Color @Composable get() = MonetaTheme.extendedColors.chartExpense
+    val income: Color @Composable get() = MonetaTheme.extendedColors.chartIncome
 }
 
 private const val LARGEST_LABEL = 16f

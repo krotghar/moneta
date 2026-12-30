@@ -27,6 +27,7 @@ import app.moneta.core.designsystem.ios.IosTheme
 import app.moneta.core.designsystem.ios.WordsText
 import app.moneta.core.designsystem.ios.spokenAmount
 import app.moneta.core.designsystem.ios.tabular
+import app.moneta.core.designsystem.text.ReportName
 import app.moneta.feature.analytics.state.AnalyticsRefs
 import app.moneta.feature.analytics.state.ReportData
 import app.moneta.feature.analytics.ui.budgetMonthUi
@@ -57,10 +58,10 @@ internal fun summaryPage(koin: Koin, navigator: IosAnalyticsNavigator) = ReportP
         gap("missing-gap", 8f)
     }
     +budgetCard(summary, data.refs, open(IosReportKind.Pace))
-    +ReportItem.Card("categories", 230f, "Расходы по категориям", open(IosReportKind.Categories)) { CategoriesLines(summary.categories, data.refs) }
-    +ReportItem.Card("pace", 230f, "Темп месяца", open(IosReportKind.Pace)) { PaceLines(summary.pace) }
+    +ReportItem.Card("categories", 230f, ReportName.Categories.title, open(IosReportKind.Categories)) { CategoriesLines(summary.categories, data.refs) }
+    +ReportItem.Card("pace", 230f, ReportName.Pace.title, open(IosReportKind.Pace)) { PaceLines(summary.pace) }
     summary.compare.delta?.let { delta ->
-        +ReportItem.Card("compare", 120f, "Сравнение с обычным", open(IosReportKind.Compare)) {
+        +ReportItem.Card("compare", 120f, ReportName.Compare.title, open(IosReportKind.Compare)) {
             Figure(delta.diff.text(AmountSign.Explicit), againstText(ComparisonBase.PREVIOUS, data.clip, data.today))
         }
     }

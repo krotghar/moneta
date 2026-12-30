@@ -7,6 +7,8 @@ import app.moneta.core.designsystem.format.AmountSign
 import app.moneta.core.designsystem.format.RecurrenceText
 import app.moneta.core.designsystem.format.RuDates
 import app.moneta.core.designsystem.format.formatAmount
+import app.moneta.core.designsystem.icon.MtIcons
+import app.moneta.core.designsystem.text.Words
 import app.moneta.core.designsystem.theme.CategoryColor
 import app.moneta.core.model.account.Account
 import app.moneta.core.model.account.AccountId
@@ -72,9 +74,9 @@ class PlannedLookup(
 
 /** Rows and the sheet of planned occurrences of recurring rules, shared by the feed and the account card. */
 object PlannedOccurrenceUi {
-    private const val NO_CATEGORY = "Без категории"
+    private const val NO_CATEGORY = Words.NO_CATEGORY
     private const val SEPARATOR = " · "
-    private val HANDSHAKE = OperationAvatar.Category("handshake", CategoryColor.Graphite)
+    private val HANDSHAKE = OperationAvatar.Category(MtIcons.DEBT, CategoryColor.Graphite)
 
     /**
      * The row of [occurrence]; `null` when an account of the rule is unknown. [forAccount] is the account card the
@@ -100,7 +102,7 @@ object PlannedOccurrenceUi {
             },
             actionable = due,
             overdue = due && occurrence.date < today,
-            color = (shape.avatar as? OperationAvatar.Category)?.color ?: CategoryColor.Blue,
+            color = (shape.avatar as? OperationAvatar.Category)?.color ?: CategoryColor.Graphite,
         )
     }
 
@@ -218,7 +220,7 @@ object PlannedOccurrenceUi {
 
     private fun avatar(category: Category?, byId: Map<CategoryId, Category>): OperationAvatar.Category =
         if (category == null) {
-            OperationAvatar.Category("help", CategoryColor.Graphite)
+            OperationAvatar.Category(MtIcons.UNCATEGORIZED, CategoryColor.Graphite)
         } else {
             categoryVisualOf(category, byId).let { OperationAvatar.Category(it.icon, it.color) }
         }

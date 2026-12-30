@@ -62,7 +62,7 @@ fun MtButton(
         ButtonVariant.Filled -> colors.primary to colors.onPrimary
         ButtonVariant.Tonal -> colors.secondaryContainer to colors.onSecondaryContainer
         ButtonVariant.Outlined, ButtonVariant.Text -> Color.Transparent to colors.primary
-        ButtonVariant.Planned -> colors.tertiary to colors.onTertiary
+        ButtonVariant.Planned -> MonetaTheme.extendedColors.planned to MonetaTheme.extendedColors.onPlanned
     }
     val content = if (contentColor != Color.Unspecified && (variant == ButtonVariant.Text || variant == ButtonVariant.Outlined)) contentColor else defaultContent
     val horizontal = when (variant) {

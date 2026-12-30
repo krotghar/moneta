@@ -1,5 +1,6 @@
 package app.moneta.feature.currency.ui
 
+import app.moneta.core.designsystem.format.RuDates
 import app.moneta.core.designsystem.format.groupThousands
 import app.moneta.core.model.money.FixedDecimal
 import app.moneta.core.model.rate.RateSource
@@ -10,10 +11,6 @@ import app.moneta.feature.currency.rates.RefreshStatus
 import kotlinx.datetime.LocalDate
 
 private const val NBSP = ' '
-private val monthsGenitive = listOf(
-    "января", "февраля", "марта", "апреля", "мая", "июня",
-    "июля", "августа", "сентября", "октября", "ноября", "декабря",
-)
 
 /**
  * Rate for display: `400.5` → `400,50`, `1284.125` → `1 284,13`, `2.56781` → `2,5678`, `0.00018451` → `0,0001845`.
@@ -52,10 +49,7 @@ private val POW10 = LongArray(FixedDecimal.SCALE + 1).also { powers ->
 }
 
 /** `27 ноября` in the current year, `27 ноября 2025` otherwise. */
-internal fun formatDate(date: LocalDate, today: LocalDate): String {
-    val dayMonth = "${date.day}$NBSP${monthsGenitive[date.month.ordinal]}"
-    return if (date.year == today.year) dayMonth else "$dayMonth$NBSP${date.year}"
-}
+internal fun formatDate(date: LocalDate, today: LocalDate): String = RuDates.dayMonthLong(date, today).replace(' ', NBSP)
 
 /** [short] for list rows next to the date, where the market note does not fit. */
 internal fun sourceLabel(source: RateSource, short: Boolean = false): String = when (source) {

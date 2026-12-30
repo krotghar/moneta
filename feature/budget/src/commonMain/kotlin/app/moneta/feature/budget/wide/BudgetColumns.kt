@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import app.moneta.core.designsystem.component.WideSize
+import app.moneta.core.designsystem.format.RuDates
 import app.moneta.core.designsystem.table.MtCellEdit
 import app.moneta.core.designsystem.table.MtCellOutcome
 import app.moneta.core.designsystem.table.MtCellScope
@@ -37,7 +38,6 @@ import app.moneta.feature.budget.state.BudgetRow
 import app.moneta.feature.budget.state.BudgetRowKey
 import app.moneta.feature.budget.state.RowMark
 import app.moneta.feature.budget.state.allocationPreview
-import app.moneta.feature.budget.ui.RuDates
 import kotlinx.datetime.YearMonth
 import kotlinx.datetime.minusMonth
 
@@ -54,8 +54,6 @@ internal data class ColumnsState(
     val beforeStart: Boolean,
     val digits: Int,
 )
-
-private fun monthShort(month: YearMonth): String = RuDates.nominative(month).take(3)
 
 /** An amount for the hint: the cell may cut it. */
 private fun inFull(value: Money?): String? = value?.takeUnless { it.isZero }?.let(AllocateEditor::plain)
@@ -176,17 +174,17 @@ internal fun budgetColumns(
             "Обычно",
             width(78, 78, 100),
             end = true,
-            hint = { row -> row.usual?.let { "среднее за ${state.counted.joinToString(", ", transform = ::monthShort)}" } },
+            hint = { row -> row.usual?.let { "среднее за ${state.counted.joinToString(", ", transform = RuDates::monthShort)}" } },
         ) { row -> amount(row.usual, color = muted) }
 
         val spark = MtTableColumn<BudgetRow>(
             "spark",
-            (state.past + state.month).joinToString(" \u00B7 ", transform = ::monthShort),
+            (state.past + state.month).joinToString(" \u00B7 ", transform = RuDates::monthShort),
             110.dp,
             weight = 0.6f,
             hint = { row ->
                 (state.past.zip(row.past.map { it?.spent }) + (state.month to row.spent))
-                    .joinToString(" \u00B7 ") { (month, value) -> "${monthShort(month)}: ${value?.let(AllocateEditor::plain) ?: "\u2014"}" }
+                    .joinToString(" \u00B7 ") { (month, value) -> "${RuDates.monthShort(month)}: ${value?.let(AllocateEditor::plain) ?: "\u2014"}" }
             },
         ) { row ->
             val values = row.past.map { it?.spent?.amountMinor ?: 0L } + row.spent.amountMinor
@@ -210,7 +208,7 @@ internal fun budgetColumns(
         }
 
         fun pastColumns(): List<MtTableColumn<BudgetRow>> = state.past.flatMapIndexed { i, month ->
-            val short = monthShort(month)
+            val short = RuDates.monthShort(month)
             if (medium) {
                 listOf(
                     MtTableColumn<BudgetRow>("past$i-spent", "$short, ушло", 78.dp, end = true, hint = { inFull(it.past[i]?.spent) }) {

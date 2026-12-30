@@ -44,6 +44,7 @@ import app.moneta.core.analytics.report.TopKind
 import app.moneta.core.designsystem.component.CategoryAvatar
 import app.moneta.core.designsystem.component.RowAvatar
 import app.moneta.core.designsystem.component.denseHeight
+import app.moneta.core.designsystem.format.RuDates
 import app.moneta.core.designsystem.icon.MtIcon
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.theme.MtShapes
@@ -53,7 +54,6 @@ import app.moneta.feature.analytics.state.AnalyticsRefs
 import app.moneta.feature.analytics.state.ReportData
 import app.moneta.feature.analytics.state.ReportState
 import app.moneta.feature.analytics.state.ReportViewModel
-import app.moneta.feature.analytics.state.RuMonths
 import app.moneta.feature.analytics.ui.NumberText
 import app.moneta.feature.analytics.ui.dayText
 import app.moneta.feature.analytics.ui.namesWithRest
@@ -311,4 +311,4 @@ internal fun WideLink(text: String, onClick: () -> Unit, modifier: Modifier = Mo
 
 /** «ноябрь» or, for another period, its label. */
 internal fun monthColumnTitle(month: kotlinx.datetime.YearMonth, today: LocalDate): String =
-    if (month.year == today.year) RuMonths.lowerNominative(month) else "${RuMonths.short(month)} ${month.year}"
+    if (month.year == today.year) RuDates.nominative(month) else "${RuDates.monthShort(month)} ${month.year}"

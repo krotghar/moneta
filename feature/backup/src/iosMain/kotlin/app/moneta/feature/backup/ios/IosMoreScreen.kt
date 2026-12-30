@@ -33,6 +33,7 @@ import app.moneta.core.designsystem.ios.RowPlace
 import app.moneta.core.designsystem.ios.WordsText
 import app.moneta.core.designsystem.ios.spokenAmount
 import app.moneta.core.designsystem.ios.spokenRow
+import app.moneta.core.designsystem.text.SectionName
 import app.moneta.core.model.common.RowTone
 import app.moneta.core.model.recurring.RecurringPlanner
 import app.moneta.core.model.repository.PayeeRepository
@@ -106,14 +107,14 @@ class IosMoreScreen(koin: Koin, private val version: String, private val navigat
         FormColumn(link) {
             Rows(
                 "Бюджет",
-                { Row(it, "category", "Категории и группы", IosMorePlace.Categories) },
-                { Row(it, "event_repeat", "Регулярные платежи", IosMorePlace.Recurring, count(rules)) },
-                { Row(it, "storefront", "Получатели", IosMorePlace.Payees, count(payees)) },
+                { Row(it, "category", SectionName.Categories.title, IosMorePlace.Categories) },
+                { Row(it, "event_repeat", SectionName.Recurring.title, IosMorePlace.Recurring, count(rules)) },
+                { Row(it, "storefront", SectionName.Payees.title, IosMorePlace.Payees, count(payees)) },
             )
             Rows(
                 "Инструменты",
                 { Row(it, "calculate", "Калькулятор валют", IosMorePlace.Calculator) },
-                { Row(it, "sync", "Курсы валют", IosMorePlace.Rates) },
+                { Row(it, "sync", SectionName.Rates.title, IosMorePlace.Rates) },
                 { DefaultAccount(it, state) },
             )
             Rows(

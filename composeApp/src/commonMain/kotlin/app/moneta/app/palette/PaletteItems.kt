@@ -1,6 +1,8 @@
 package app.moneta.app.palette
 
 import app.moneta.app.more.MoreTab
+import app.moneta.core.designsystem.text.ReportName
+import app.moneta.core.designsystem.text.SectionName
 import app.moneta.core.navigation.AnalyticsAgeOfMoneyRoute
 import app.moneta.core.navigation.AnalyticsCalendarRoute
 import app.moneta.core.navigation.AnalyticsCapitalRoute
@@ -58,30 +60,31 @@ internal data class PaletteAccount(val name: String, val amount: String, val neg
 /** An envelope of the current month, [route] leads to it. */
 internal data class PaletteEnvelope(val name: String, val available: String, val negative: Boolean, val route: Route, val group: String = "")
 
-private fun report(name: String, route: Route) =
-    PaletteItem("$name: отчёт", "bar_chart", PaletteTarget.Open(ANALYTICS_SECTION, route))
+/** [keywords] keep the report found by the words of its former name. */
+private fun report(name: String, route: Route, keywords: String = "") =
+    PaletteItem("$name: отчёт", "bar_chart", PaletteTarget.Open(ANALYTICS_SECTION, route), keywords = keywords)
 
 private val sections = listOf(
     PaletteItem("Счета", "account_balance_wallet", PaletteTarget.Root(ACCOUNTS_SECTION)),
-    PaletteItem("Обзор", "bar_chart", PaletteTarget.Root(ANALYTICS_SECTION), keywords = "аналитика, отчёты"),
-    report("Темп месяца", AnalyticsPaceRoute()),
-    report("Доходы и расходы", AnalyticsIncomeExpenseRoute),
-    report("Расходы по категориям", AnalyticsCategoriesRoute),
-    report("Тренды", AnalyticsTrendsRoute),
-    report("Сравнение с обычным", AnalyticsCompareRoute),
-    report("Капитал", AnalyticsCapitalRoute),
-    report("Бюджет: план и факт", AnalyticsPlanFactRoute),
-    report("Запас", AnalyticsReserveRoute),
-    report("Возраст денег", AnalyticsAgeOfMoneyRoute),
-    report("Крупнейшие операции", AnalyticsTopRoute),
-    report("Получатели", AnalyticsPayeesRoute),
-    report("Календарь расходов", AnalyticsCalendarRoute),
-    report("Повторяющиеся платежи", AnalyticsRecurringRoute),
-    report("Итоги", AnalyticsReviewRoute()),
-    PaletteItem("Категории и метки", "category", PaletteTarget.More(MoreTab.Categories), keywords = "метки"),
-    PaletteItem("Регулярные платежи", "event_repeat", PaletteTarget.More(MoreTab.Recurring), keywords = "повтор, подписка"),
-    PaletteItem("Получатели", "storefront", PaletteTarget.More(MoreTab.Payees)),
-    PaletteItem("Курсы валют", "currency_exchange", PaletteTarget.More(MoreTab.Currencies), keywords = "курс, калькулятор"),
+    PaletteItem(ReportName.Overview.title, "bar_chart", PaletteTarget.Root(ANALYTICS_SECTION), keywords = "аналитика, отчёты"),
+    report(ReportName.Pace.title, AnalyticsPaceRoute()),
+    report(ReportName.IncomeExpense.title, AnalyticsIncomeExpenseRoute),
+    report(ReportName.Categories.title, AnalyticsCategoriesRoute, "расходы"),
+    report(ReportName.Trends.title, AnalyticsTrendsRoute),
+    report(ReportName.Compare.title, AnalyticsCompareRoute, "обычным"),
+    report(ReportName.Capital.title, AnalyticsCapitalRoute),
+    report(ReportName.PlanFact.title, AnalyticsPlanFactRoute, "бюджет"),
+    report(ReportName.Reserve.title, AnalyticsReserveRoute),
+    report(ReportName.AgeOfMoney.title, AnalyticsAgeOfMoneyRoute),
+    report(ReportName.Top.title, AnalyticsTopRoute, "операции"),
+    report(ReportName.Payees.title, AnalyticsPayeesRoute),
+    report(ReportName.Calendar.title, AnalyticsCalendarRoute, "расходы"),
+    report(ReportName.Recurring.title, AnalyticsRecurringRoute, "платежи, подписки"),
+    report(ReportName.Review.title, AnalyticsReviewRoute()),
+    PaletteItem(SectionName.Categories.title, "category", PaletteTarget.More(MoreTab.Categories), keywords = "метки"),
+    PaletteItem(SectionName.Recurring.title, "event_repeat", PaletteTarget.More(MoreTab.Recurring), keywords = "повтор, подписка"),
+    PaletteItem(SectionName.Payees.title, "storefront", PaletteTarget.More(MoreTab.Payees)),
+    PaletteItem(SectionName.Rates.title, "currency_exchange", PaletteTarget.More(MoreTab.Currencies), keywords = "курс, калькулятор"),
     PaletteItem("Настройки", "settings", PaletteTarget.More(MoreTab.Settings)),
     PaletteItem("Сверить с выпиской", "fact_check", PaletteTarget.Open(ACCOUNTS_SECTION, ReconcileRoute())),
 )

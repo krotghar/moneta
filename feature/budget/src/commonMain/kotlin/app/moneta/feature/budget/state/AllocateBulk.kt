@@ -1,5 +1,6 @@
 package app.moneta.feature.budget.state
 
+import app.moneta.core.designsystem.format.ruCount
 import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.money.Money
@@ -119,13 +120,5 @@ internal object AllocateBulk {
 
     private const val COVER_NAME = "Покрыть перерасходы"
 
-    private fun envelopes(count: Int): String {
-        val word = when {
-            count % 100 in 11..14 -> "конвертов"
-            count % 10 == 1 -> "конверт"
-            count % 10 in 2..4 -> "конверта"
-            else -> "конвертов"
-        }
-        return "$count $word"
-    }
+    private fun envelopes(count: Int): String = ruCount(count, "конверт", "конверта", "конвертов")
 }

@@ -12,6 +12,7 @@ import androidx.compose.ui.Modifier
 import app.moneta.core.designsystem.component.AmountKind
 import app.moneta.core.designsystem.component.BreakdownSheet
 import app.moneta.core.designsystem.component.PlannedOperationRow
+import app.moneta.core.designsystem.format.RuDates
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.theme.Spacing
 import app.moneta.core.model.operation.OperationId
@@ -48,7 +49,7 @@ internal fun ExpectedSheet(
                 title = row.title,
                 subtitle = expectedRowSubtitle(row),
                 icon = row.icon,
-                badge = if (row.overdue) OVERDUE_BADGE else RuDates.shortDate(row.date),
+                badge = if (row.overdue) OVERDUE_BADGE else RuDates.dayMonthShort(row.date),
                 amount = row.amount,
                 onClick = {
                     val recurringId = row.recurringId

@@ -16,15 +16,11 @@ struct KeypadView: View {
         ComposeView(controller: controller, holdsSheet: true)
             .frame(height: height + (nudged ? 0.4 : 0))
             .padding(.bottom, nudged ? 7.6 : 8)
-            .background { UnevenRoundedRectangle(topLeadingRadius: 28, topTrailingRadius: 28).fill(Color.keyboard).ignoresSafeArea() }
+            .background { UnevenRoundedRectangle(topLeadingRadius: 16, topTrailingRadius: 16).fill(Color.keyboard).ignoresSafeArea() }
             .onGeometryChange(for: Double.self) { $0.frame(in: .global).minY } action: { place = $0 }
             .task(id: place.rounded()) {
                 try? await Task.sleep(for: .milliseconds(600))
                 if !Task.isCancelled { nudged.toggle() }
             }
     }
-}
-
-extension Color {
-    static let keyboard = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.17, alpha: 1) : UIColor(red: 0.843, green: 0.851, blue: 0.871, alpha: 1) })
 }

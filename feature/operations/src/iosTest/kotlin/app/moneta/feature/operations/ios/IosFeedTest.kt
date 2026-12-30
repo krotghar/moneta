@@ -46,7 +46,7 @@ class IosFeedTest {
         found = found,
     )
 
-    private fun keys(content: FeedUiState.Content) = iosFeed(content, UncategorizedUiState.EMPTY, today, search = null).map { it.key }
+    private fun keys(content: FeedUiState.Content) = iosFeed(content, UncategorizedUiState.EMPTY, search = null).map { it.key }
 
     @Test
     fun `an awaited payment stands before the days`() {
@@ -60,7 +60,7 @@ class IosFeedTest {
         val planned = coming(12) + coming(5) + FeedItem.Anchor("Выше") + coming(1)
         val rule = awaited.row.key.recurringOperationId.value
 
-        val items = iosFeed(content(FeedFilter(), found = null, planned), UncategorizedUiState.EMPTY, today, search = null)
+        val items = iosFeed(content(FeedFilter(), found = null, planned), UncategorizedUiState.EMPTY, search = null)
 
         assertEquals(
             listOf(
@@ -74,7 +74,7 @@ class IosFeedTest {
 
     @Test
     fun `an open search hides what is planned`() {
-        val items = iosFeed(content(FeedFilter(), found = null, coming(5) + FeedItem.Anchor("Выше")), UncategorizedUiState.EMPTY, today, search = "")
+        val items = iosFeed(content(FeedFilter(), found = null, coming(5) + FeedItem.Anchor("Выше")), UncategorizedUiState.EMPTY, search = "")
 
         assertEquals("search" to null, items.first().key to feedAnchor(items))
     }

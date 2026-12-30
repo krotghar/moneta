@@ -36,10 +36,7 @@ struct EntryView: View {
             Button("Закрыть", icon: "close") { if model.bar?.edited ?? false { model.leaving = true } else { dismiss() } }
                 .tint(.primary)
                 .disabled(model.bar?.saving ?? false)
-                .confirmationDialog("Операция не записана", isPresented: $model.leaving, titleVisibility: .visible) {
-                    Button("Не сохранять", role: .destructive) { dismiss() }
-                    Button("Продолжить", role: .cancel) {}
-                }
+                .asksToLeave(isPresented: $model.leaving) { dismiss() }
         }
         if let bar = model.bar {
             if bar.isEdit {

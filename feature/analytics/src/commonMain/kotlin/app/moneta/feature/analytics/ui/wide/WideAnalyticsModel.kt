@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import app.moneta.core.analytics.AnalyticsPeriod
 import app.moneta.core.analytics.report.RecurringPattern
 import app.moneta.core.analytics.report.TopKind
+import app.moneta.core.designsystem.text.ReportName
 import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.operation.OperationId
 import app.moneta.core.model.payee.PayeeId
@@ -19,20 +20,20 @@ import kotlinx.datetime.yearMonth
  * [byPeriod] the report is always about now, so there is no month to choose.
  */
 internal enum class WideReport(val title: String, val icon: String, val isTab: Boolean = false, val byPeriod: Boolean = true) {
-    Overview("Обзор", "dashboard", isTab = true),
-    Categories("Категории", "category", isTab = true),
-    IncomeExpense("Доходы и расходы", "bar_chart", isTab = true),
-    Payees("Получатели", "storefront", isTab = true),
-    Capital("Капитал", "account_balance", isTab = true, byPeriod = false),
-    Calendar("Календарь", "calendar_month", isTab = true),
-    Review("Итоги", "auto_awesome"),
-    Compare("Сравнение с обычным", "compare_arrows"),
-    Trends("Тренды", "trending_up", byPeriod = false),
-    PlanFact("План и факт", "fact_check"),
-    Recurring("Подписки", "event_repeat", byPeriod = false),
-    Top("Крупнейшие", "format_list_numbered"),
-    Reserve("Запас", "savings", byPeriod = false),
-    AgeOfMoney("Возраст денег", "hourglass", byPeriod = false),
+    Overview(ReportName.Overview.title, "dashboard", isTab = true),
+    Categories(ReportName.Categories.title, "category", isTab = true),
+    IncomeExpense(ReportName.IncomeExpense.title, "bar_chart", isTab = true),
+    Payees(ReportName.Payees.title, "storefront", isTab = true),
+    Capital(ReportName.Capital.title, "account_balance", isTab = true, byPeriod = false),
+    Calendar(ReportName.Calendar.title, "calendar_month", isTab = true),
+    Review(ReportName.Review.title, "auto_awesome"),
+    Compare(ReportName.Compare.title, "compare_arrows"),
+    Trends(ReportName.Trends.title, "trending_up", byPeriod = false),
+    PlanFact(ReportName.PlanFact.title, "fact_check"),
+    Recurring(ReportName.Recurring.title, "event_repeat", byPeriod = false),
+    Top(ReportName.Top.title, "format_list_numbered"),
+    Reserve(ReportName.Reserve.title, "savings", byPeriod = false),
+    AgeOfMoney(ReportName.AgeOfMoney.title, "hourglass", byPeriod = false),
     ;
 
     /** The report [steps] further in the order of the tabs and the menu, around the ends. */

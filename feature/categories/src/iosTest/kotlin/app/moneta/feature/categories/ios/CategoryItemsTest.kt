@@ -47,7 +47,7 @@ class CategoryItemsTest {
     fun `WHEN a group stands among plain categories EXPECT its children in a titled card and the plain ones in their own`() {
         // Prepare
         val first = gift.copy(id = CategoryId(Uuid.random()), name = "Animals")
-        val expected = listOf("[Animals]", "# ${food.name}", "[${cafe.name}]", "[${gift.name}", "${transport.name}]", "[Архив: 1]")
+        val expected = listOf("[Animals]", "# ${food.name}", "[${cafe.name}]", "[${gift.name}", "${transport.name}]", "[Архив · 1]")
 
         // Do
         val actual = lines(categoryItems(state(listOf(transport, cafe, food, first, gift, oldCategory)), DirectoryState(), actions))
@@ -102,7 +102,7 @@ class CategoryItemsTest {
         // Prepare
         fun tag(name: String, archived: Boolean, count: Int) = TagEntry(TagId(Uuid.random()), name, archived, count)
         val tags = CategoriesState(isLoading = false, segment = CategorySegment.Tags, tags = listOf(tag("дача", false, 3), tag("отпуск", false, 0), tag("старое", true, 1)))
-        val expected = listOf("[#дача", "#отпуск]", "[Скрытые: 1]") to listOf("#отпуск")
+        val expected = listOf("[#дача", "#отпуск]", "[Скрытые · 1]") to listOf("#отпуск")
 
         // Do
         val items = categoryItems(tags, DirectoryState(), actions)

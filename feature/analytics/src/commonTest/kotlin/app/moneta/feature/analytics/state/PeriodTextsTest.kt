@@ -2,6 +2,7 @@ package app.moneta.feature.analytics.state
 
 import app.moneta.core.analytics.AnalyticsPeriod
 import app.moneta.core.designsystem.component.PeriodPick
+import app.moneta.core.designsystem.format.RuDates
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.YearMonth
 import kotlin.test.Test
@@ -161,7 +162,7 @@ class PeriodTextsTest {
         val expected = "май – октябрь"
 
         // Do
-        val actual = RuMonths.range(YearMonth(2026, 5), YearMonth(2026, 10))
+        val actual = RuDates.range(YearMonth(2026, 5), YearMonth(2026, 10))
 
         // Check
         assertEquals(expected, actual)
@@ -173,7 +174,7 @@ class PeriodTextsTest {
         val expected = "дек 2025 – ноя 2026"
 
         // Do
-        val actual = RuMonths.range(YearMonth(2025, 12), YearMonth(2026, 11))
+        val actual = RuDates.range(YearMonth(2025, 12), YearMonth(2026, 11))
 
         // Check
         assertEquals(expected, actual)
