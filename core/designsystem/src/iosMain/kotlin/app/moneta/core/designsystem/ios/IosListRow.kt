@@ -16,6 +16,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -32,6 +34,7 @@ import kotlinx.datetime.minus
 /**
  * The row of a list: the sign, the name with a line under it, the amount on the right with a line of its own, and a bar
  * over the width of the text. With a large text the amounts go under the name. [fraction] — the filled part of the bar,
+ * [marker] — a mark on the bar, [alarm] — too much is spent: the amount and the bar are red, with a sign.
  * [chevron] — the row leads deeper; [place] is `null` when the row lies in a cell of its own already. VoiceOver reads the row
  * as one phrase.
  */
@@ -47,6 +50,8 @@ fun IosListRow(
     /** What [second] is, when only its place says so: for VoiceOver, and for a large text, where it goes under the rest. */
     secondName: String? = null,
     fraction: Float? = null,
+    marker: Float? = null,
+    alarm: Boolean = false,
     chevron: Boolean = false,
     titleColor: Color = IosTheme.colors.label,
     subtitleColor: Color = IosTheme.colors.secondary,
@@ -58,7 +63,7 @@ fun IosListRow(
 ) {
     val type = IosTheme.type
     val colors = IosTheme.colors
-    val spoken = listOfNotNull(title, spokenAmount ?: amount?.let(::spokenAmount), second?.let { listOfNotNull(secondName, spokenAmount(it)).joinToString(" ") }, subtitle?.let(::spokenAmount)).joinToString(", ")
+    val spoken = listOfNotNull(title, spokenAmount ?: amount?.let(::spokenAmount), "перерасход".takeIf { alarm }, second?.let { listOfNotNull(secondName, spokenAmount(it)).joinToString(" ") }, subtitle?.let(::spokenAmount)).joinToString(", ")
     val row = @Composable {
         PressableRow(onClick, Modifier.spokenRow(spoken, actions, onClick)) {
             if (!type.huge) sign?.invoke()
@@ -68,18 +73,18 @@ fun IosListRow(
                         WordsText(title, type.body, titleColor)
                         if (subtitle != null) WordsText(subtitle, type.subheadline.tabular(), subtitleColor)
                         if (type.large) {
-                            if (amount != null) FittedText(amount, type.body.tabular(), amountColor)
+                            if (amount != null) AlarmRow(alarm) { FittedText(amount, type.body.tabular(), if (alarm) colors.red else amountColor) }
                             if (second != null) WordsText(listOfNotNull(secondName, second).joinToString(" "), type.subheadline.tabular(), colors.secondary)
                         }
                     }
                     if (!type.large && amount != null) {
                         Column(horizontalAlignment = Alignment.End) {
-                            IosText(amount, type.body.tabular(), amountColor, maxLines = 1)
+                            AlarmRow(alarm) { IosText(amount, type.body.tabular(), if (alarm) colors.red else amountColor, maxLines = 1) }
                             if (second != null) IosText(second, type.subheadline.tabular(), colors.secondary, maxLines = 1)
                         }
                     }
                 }
-                if (fraction != null) IosBar(fraction)
+                if (fraction != null) IosBar(fraction, marker = marker, alarm = alarm)
             }
             if (chevron) SfSymbol("chevron.right", 13f, colors.tertiary, bold = true)
         }
@@ -98,12 +103,33 @@ fun FittedText(text: String, style: TextStyle, color: Color, modifier: Modifier 
     autoSize = TextAutoSize.StepBased(minFontSize = 11.sp, maxFontSize = style.fontSize, stepSize = 0.5.sp),
 )
 
-/** How much of the whole is there; the row or the block says it in words. */
+/** Red alone does not say it: a sign stands before the amount. */
 @Composable
-fun IosBar(fraction: Float, modifier: Modifier = Modifier) {
+private fun AlarmRow(alarm: Boolean, amount: @Composable () -> Unit) {
+    if (!alarm) return amount()
+    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+        SfSymbol("exclamationmark.circle.fill", 13f, IosTheme.colors.red)
+        amount()
+    }
+}
+
+/** How much of the whole is there; the row or the block says it in words. [marker] — a mark over the bar, such as the passed part of a month. */
+@Composable
+fun IosBar(fraction: Float, modifier: Modifier = Modifier, marker: Float? = null, alarm: Boolean = false) {
     val colors = IosTheme.colors
-    Box(modifier.fillMaxWidth().height(4.dp).clip(CircleShape).background(colors.fill)) {
-        Box(Modifier.fillMaxWidth(fraction.coerceIn(0f, 1f)).height(4.dp).clip(CircleShape).background(colors.tint))
+    val mark = colors.label
+    Box(
+        modifier.fillMaxWidth().height(4.dp).drawWithContent {
+            drawContent()
+            if (marker != null) {
+                val x = (size.width * marker.coerceIn(0f, 1f)).coerceIn(1.dp.toPx(), size.width - 1.dp.toPx())
+                drawLine(mark, Offset(x, -3.dp.toPx()), Offset(x, size.height + 3.dp.toPx()), 2.dp.toPx())
+            }
+        },
+    ) {
+        Box(Modifier.fillMaxWidth().height(4.dp).clip(CircleShape).background(colors.fill)) {
+            Box(Modifier.fillMaxWidth(fraction.coerceIn(0f, 1f)).height(4.dp).clip(CircleShape).background(if (alarm) colors.red else colors.tint))
+        }
     }
 }
 
