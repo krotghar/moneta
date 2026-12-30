@@ -112,7 +112,7 @@ internal fun budgetRows(
         child = false,
         carryover = if (state.isBeforeStart) null else members.mapNotNull { it.carryover?.total }.sum(currency),
         allocated = members.map { it.allocated.total }.sum(currency),
-        spent = -members.map { it.activity.total }.sum(currency),
+        spent = monthSpent(members, currency),
         expense = expenseOf(members, currency),
         refunds = refundsOf(members, currency),
         available = if (state.isBeforeStart) null else members.mapNotNull { it.available?.total }.sum(currency),

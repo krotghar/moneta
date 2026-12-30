@@ -241,6 +241,64 @@ class AssignViewModelTest {
         assertEquals<Any>(expected, actual)
     }
 
+    @Test
+    fun `WHEN filled as last month EXPECT the money of the group itself left to its card`() = runTest(dispatcher) {
+        // Prepare
+        val (food, cafe) = twoEnvelopes()
+        val bread = categories.create(foodInput.copy(name = "Bread", parentId = cafe))
+        budget.setAllocations(listOf(AllocationChange(bread, october, Money(100, AMD))))
+        val viewModel = AssignViewModel(service, categories, november)
+        advanceUntilIdle()
+        val expected = listOf(bread, food) to mapOf(bread to Money(100, AMD))
+
+        // Do
+        viewModel.fillAsLastMonth()
+        advanceUntilIdle()
+        val actual = viewModel.state.value!!.budget.typedRows().map { it.categoryId } to viewModel.typed()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN covered EXPECT the minus of the group itself left to its card`() = runTest(dispatcher) {
+        // Prepare
+        val (food, cafe) = twoEnvelopes()
+        val bread = categories.create(foodInput.copy(name = "Bread", parentId = cafe))
+        accounts.create(cardInput)
+        val card = accounts.observeAccounts().first().single().id
+        listOf(cafe to 1_000L, bread to 400L).forEach { (category, amount) ->
+            operations.create(OperationInput(LocalDate(2026, 11, 5), OperationDetails.Expense(card, amount, category, null), null, emptySet()))
+        }
+        val viewModel = AssignViewModel(service, categories, november)
+        advanceUntilIdle()
+        val expected = mapOf(bread to Money(400, AMD))
+
+        // Do
+        viewModel.coverAll()
+        advanceUntilIdle()
+        val actual = viewModel.typed()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the only subcategory is archived EXPECT the parent typed as an envelope`() = runTest(dispatcher) {
+        // Prepare
+        val (food, cafe) = twoEnvelopes()
+        categories.create(foodInput.copy(name = "Bread", parentId = cafe, archived = true))
+        val viewModel = AssignViewModel(service, categories, november)
+        val expected = listOf(cafe, food)
+
+        // Do
+        advanceUntilIdle()
+        val actual = viewModel.state.value!!.budget.typedRows().map { it.categoryId }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
     /** «Food» with 500 in November, «Cafe» with 300 in October only. */
     private suspend fun twoEnvelopes(): Pair<CategoryId, CategoryId> {
         settings.setMainCurrency(AMD)

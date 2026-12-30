@@ -309,7 +309,7 @@ internal object BudgetUiMapper {
                 visual = own?.visual ?: categories[topId]?.let { categoryVisualOf(it, categories) } ?: members.first().visual,
                 available = members.mapNotNull { it.available?.total }.takeIf { members.all { m -> m.available != null } }?.sum(currency),
                 allocated = members.map { it.allocated.total }.sum(currency),
-                spent = -members.flatMap { it.activity.lines }.map { it.amount }.filter { it.amountMinor < 0 }.sum(currency),
+                spent = monthSpent(members, currency),
                 coveredTotal = children.flatMap { it.covered?.lines.orEmpty() }
                     .filterIsInstance<BreakdownLine.CoveredFromGroupLine>().map { it.amount }.sum(currency),
                 uncovered = children.filter { (it.available?.total?.amountMinor ?: 0L) < 0 },

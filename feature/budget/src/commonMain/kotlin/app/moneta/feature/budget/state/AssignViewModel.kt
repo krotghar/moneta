@@ -41,7 +41,7 @@ internal data class AssignUiState(
     val lastMonth: BulkChip?,
     val cover: BulkChip?,
 ) {
-    val isLast: Boolean get() = AllocateEditor.isLast(budget.rows, focus)
+    val isLast: Boolean get() = AllocateEditor.isLast(budget.typedRows(), focus)
 
     /** The amount in the field of [row], without the currency. */
     fun fieldText(row: AllocateRow): String {
@@ -50,6 +50,14 @@ internal data class AssignUiState(
         return AmountExpression(shown, digits).display()
     }
 }
+
+/**
+ * The rows of the form. The money of a group itself is changed in its card only, so neither the keypad nor a quick action
+ * touches it; a parent with no subcategory in sight is an envelope like any other.
+ */
+internal fun AllocateUiState.Ready.typedRows(): List<AllocateRow> = items.filterIndexed { index, item ->
+    (item as? AllocateRow)?.role != EnvelopeRole.Pool || (items.getOrNull(index + 1) as? AllocateRow)?.role != EnvelopeRole.Child
+}.filterIsInstance<AllocateRow>()
 
 /**
  * «Распределить» as a form: nothing is written until the caller saves [typed], so closing it takes everything back. Unlike
@@ -91,7 +99,7 @@ internal class AssignViewModel(
 
     val state: StateFlow<AssignUiState?> = combine(counted, stored, input, typingBase, amounts) { counted, stored, input, base, amounts ->
         if (counted == null || stored == null) return@combine null
-        val rows = counted.budget.rows
+        val rows = counted.budget.typedRows()
         val shown = AllocateBulk.shownRows(rows, base)
         val currency = counted.budget.mainCurrency
         AssignUiState(
@@ -107,7 +115,7 @@ internal class AssignViewModel(
 
     init {
         viewModelScope.launch {
-            val rows = counted.filterNotNull().first().budget.rows
+            val rows = counted.filterNotNull().first().budget.typedRows()
             input.update { if (it.focus == null) it.copy(focus = AllocateEditor.startFocus(rows)) else it }
         }
     }
@@ -128,21 +136,21 @@ internal class AssignViewModel(
 
     /** The arrow of the keypad: the next row, or no keypad after the last one. */
     fun next() {
-        val rows = counted.value?.budget?.rows ?: return
+        val rows = counted.value?.budget?.typedRows() ?: return
         when (val done = AllocateEditor.done(rows, input.value.focus)) {
             is AllocateDone.Next -> focus(done.id)
             AllocateDone.HideKeypad -> hideKeypad()
         }
     }
 
-    fun fillAsLastMonth() = runBulk { AllocateBulk.lastMonth(it.rows, it.mainCurrency) }
+    fun fillAsLastMonth() = runBulk { AllocateBulk.lastMonth(it.typedRows(), it.mainCurrency) }
 
-    fun coverAll() = runBulk { AllocateBulk.coverAll(it.rows, it.free) }
+    fun coverAll() = runBulk { AllocateBulk.coverAll(it.typedRows(), it.free) }
 
     private fun type(change: (text: String, digits: Int, fresh: Boolean) -> String) {
         val budget = counted.value?.budget ?: return
         val now = input.value
-        val row = budget.rows.firstOrNull { it.categoryId == now.focus } ?: return
+        val row = budget.typedRows().firstOrNull { it.categoryId == now.focus } ?: return
         val digits = CurrencyMinorUnits.of(budget.mainCurrency)
         val before = now.text ?: AllocateEditor.seed(amounts.value[row.categoryId] ?: row.allocated, digits)
         val text = change(before, digits, now.text == null)

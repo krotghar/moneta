@@ -32,7 +32,7 @@ internal object MoreLines {
      * operations and do not count, as on the list of recurring ones.
      */
     fun recurring(rules: List<RecurringOperation>, handled: Set<OccurrenceKey>, today: LocalDate, names: MoreNames): String {
-        val active = rules.filter { it.meta.deletedAt == null && !it.isOneTime && !RecurringPlan.isFinished(it, handled, today) }
+        val active = active(rules, handled, today)
         if (active.isEmpty()) return NO_RECURRING
         val count = "${active.size} ${pluralRu(active.size, "активный", "активных", "активных")}"
         val nearest = active
@@ -44,6 +44,9 @@ internal object MoreLines {
         val time = if (date < today) "ждёт с $day" else day
         return "$count · ближайший — ${title(rule, names)}, $time"
     }
+
+    fun active(rules: List<RecurringOperation>, handled: Set<OccurrenceKey>, today: LocalDate): List<RecurringOperation> =
+        rules.filter { it.meta.deletedAt == null && !it.isOneTime && !RecurringPlan.isFinished(it, handled, today) }
 
     fun payees(count: Int): String =
         if (count == 0) NO_PAYEES else "$count ${pluralRu(count, "получатель", "получателя", "получателей")} · по частоте"

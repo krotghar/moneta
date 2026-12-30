@@ -144,7 +144,7 @@ private struct PageView: View {
     }
 
     var body: some View {
-        ComposeScreen(host.bar?.title ?? "", host.page, bottom: keypadShown ? KeypadView.height : 0)
+        ComposeScreen(host.bar?.title ?? "", host.page, bottom: keypadShown ? keypadHeight + 8 : 0)
             .safeAreaBar(edge: .top) {
                 if step.place == .assign {
                     FreeBar(free: host.bar?.free).onGeometryChange(for: Double.self) { $0.size.height } action: { barHeight = $0 }
@@ -152,7 +152,7 @@ private struct PageView: View {
             }
             .overlay(alignment: .bottom) {
                 if keypadShown, let keypad = host.page.keypad {
-                    KeypadView(controller: keypad).accessibilitySortPriority(-1).transition(.move(edge: .bottom))
+                    KeypadView(controller: keypad, height: keypadHeight).accessibilitySortPriority(-1).transition(.move(edge: .bottom))
                 }
             }
             // The list fills the whole sheet and does not learn of a bar of SwiftUI by itself.
@@ -193,6 +193,8 @@ private struct PageView: View {
 
     /// A move typed over another page: going back would lose it.
     private var asksBack: Bool { step.place == .move && step != sheet.root && (host.bar?.edited ?? false) }
+
+    private var keypadHeight: Double { BudgetIos.companion.KEYPAD_HEIGHT }
 
     private var keypadShown: Bool { host.bar?.keypadVisible ?? false }
 }

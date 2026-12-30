@@ -1,5 +1,6 @@
 package app.moneta.feature.operations.ios
 
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -63,7 +64,6 @@ class IosFeedScreen(koin: Koin, private val navigator: IosFeedNavigator) : IosSc
         if (searchText == null) {
             searchText = ""
             searchOpened = true
-            link.onScrollRequest(0.0, true)
         } else {
             closeSearch()
         }
@@ -89,7 +89,7 @@ class IosFeedScreen(koin: Koin, private val navigator: IosFeedNavigator) : IosSc
         post = { key -> edits.post(key, onForm = { navigator.openEntry(key.toTarget()) }, onPosted = { Haptics.success() }) },
         skip = { edits.skip(it) },
         uncategorized = navigator::openUncategorized,
-        togglePlanned = { plannedOpen = !plannedOpen },
+        toPlanned = { link.onScrollRequest(0.0, true) },
         more = feed::loadMore,
         search = {
             searchText = it
@@ -100,7 +100,8 @@ class IosFeedScreen(koin: Koin, private val navigator: IosFeedNavigator) : IosSc
         searchTakesFocus = { searchOpened.also { searchOpened = false } },
     )
 
-    private var plannedOpen by mutableStateOf(false)
+    /** What the feed was last put to its anchor for: another filter starts from there, another tab does not. */
+    private var stoodFor: Any? = null
 
     /** The text of the search field, `null` while it is closed. */
     private var searchOpened = false
@@ -113,8 +114,13 @@ class IosFeedScreen(koin: Koin, private val navigator: IosFeedNavigator) : IosSc
         val feedContent = state as? FeedUiState.Content
         val now = day
         if (feedContent != null && now != null) {
-            val items = remember(feedContent, loose, now, plannedOpen, searchText) { iosFeed(feedContent, loose, now, plannedOpen, searchText) }
+            val items = remember(feedContent, loose, now, searchText) { iosFeed(feedContent, loose, now, searchText) }
             FeedList(link, items, feedContent.hasMore, actions)
+            val shown = feedContent.filter to (searchText != null)
+            LaunchedEffect(shown) {
+                if (stoodFor != shown) link.stand()
+                stoodFor = shown
+            }
         }
     }
 }

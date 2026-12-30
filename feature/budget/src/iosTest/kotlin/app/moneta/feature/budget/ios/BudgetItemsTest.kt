@@ -96,7 +96,7 @@ class BudgetItemsTest {
     fun `WHEN month shown EXPECT groups titled and categories without a group in one card`() {
         // Prepare
         val expected = listOf(
-            "Свободно 1 000 ֏ [Распределить]", "# Еда 540 ֏", "Свои деньги 500 ֏", "Кафе 40 ֏", "Книги 15 ֏", "Кот 50 ֏",
+            "Свободно 1 000 ֏ [Распределить]", "# Еда 540 ֏", "Кафе 40 ֏", "Книги 15 ֏", "Кот 50 ֏",
         )
 
         // Do
@@ -104,6 +104,21 @@ class BudgetItemsTest {
 
         // Check
         assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a part of the spending came back EXPECT it taken off the total`() {
+        // Prepare
+        val base = envelope(cat, 50_000, 0)
+        val activity = figure(spent(cat, 10_000), spent(cat, -2_000, number = 2))
+        val state = month(1_000, base.copy(activity = activity, available = Figure(base.allocated.total + activity.total, base.allocated.lines + activity.lines)))
+        val expected = "8 000 ֏"
+
+        // Do
+        val actual = monthItems(state, december, quietOpen = false, month).filterIsInstance<BudgetItem.Totals>().single().totals.toMap()["Расход"]
+
+        // Check
+        assertEquals(expected, actual?.replace("\u2006\u2060", " ")?.replace('\u00A0', ' '))
     }
 
     @Test
@@ -155,7 +170,7 @@ class BudgetItemsTest {
             envelope(food, 500, 0, BreakdownLine.CoveredChildLine(food, cafe, december, drams(-30))),
             envelope(cafe, 100, 130, BreakdownLine.CoveredFromGroupLine(cafe, food, december, drams(30))),
         )
-        val expected = listOf("покрыто группой 30 ֏", "Покрыто группой +30 ֏", "Покрыли перерасход −30 ֏")
+        val expected = listOf("покрыто родителем 30 ֏", "Покрыто родителем +30 ֏", "Покрыли перерасход −30 ֏")
 
         // Do
         val row = monthItems(state, december, quietOpen = false, month).filterIsInstance<BudgetItem.Envelope>().single { it.ui.title == "Кафе" }.ui.subtitle
@@ -171,8 +186,8 @@ class BudgetItemsTest {
     fun `WHEN group opened EXPECT its envelopes then its own money and all the operations`() {
         // Prepare
         val expected = listOf(
-            "Осталось на декабрь 540 ֏", "[Перевести] [Изменить сумму]", "Свои деньги 500 ֏", "Кафе 40 ֏",
-            "# Свои деньги 500 ֏", "Перенос 0 ֏", "Распределено +500 ֏", "Расход 0 ֏", "# Операции", "Кафе −60 ֏",
+            "Осталось на декабрь 540 ֏", "[Перевести] [Изменить сумму]", "Кафе 40 ֏",
+            "# Свои деньги группы 500 ֏", "Перенос 0 ֏", "Распределено +500 ֏", "Расход 0 ֏", "# Операции", "Кафе −60 ֏",
         )
 
         // Do

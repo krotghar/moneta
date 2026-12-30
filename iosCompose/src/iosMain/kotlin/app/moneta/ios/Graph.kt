@@ -4,6 +4,7 @@ import app.moneta.core.designsystem.undo.UndoHistory
 import app.moneta.core.model.common.JoinLinkInbox
 import app.moneta.feature.accounts.di.accountsModule
 import app.moneta.feature.analytics.di.analyticsFeatureModule
+import app.moneta.feature.backup.di.backupModule
 import app.moneta.feature.budget.di.budgetModule
 import app.moneta.feature.categories.di.categoriesModule
 import app.moneta.feature.currency.di.currencyModule
@@ -19,5 +20,5 @@ internal fun sectionModules(): List<Module> = listOf(
         single { UndoHistory() }
         single { JoinLinkInbox() }
     },
-    operationsModule, accountsModule, debtsModule, budgetModule, analyticsFeatureModule, categoriesModule, currencyModule, syncFeatureModule,
+    operationsModule, accountsModule, debtsModule, budgetModule, analyticsFeatureModule, categoriesModule, currencyModule, syncFeatureModule, backupModule,
 )

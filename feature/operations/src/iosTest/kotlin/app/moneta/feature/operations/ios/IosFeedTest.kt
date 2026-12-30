@@ -32,23 +32,51 @@ class IosFeedTest {
         PlannedSheetUi("Бассейн", "pool", money, AmountKind.Expense, emptyList(), null, ""),
     )
 
-    private fun content(filter: FeedFilter, found: FoundLine?) = FeedUiState.Content(
+    private fun coming(day: Int) = LocalDate(2027, 1, day).let { date ->
+        listOf(FeedItem.Header(date, "$day января"), FeedItem.Recurring(awaited.row.copy(key = OccurrenceKey(awaited.row.key.recurringOperationId, date), date = date, actionable = false), awaited.sheet))
+    }
+
+    private fun content(filter: FeedFilter, found: FoundLine?, planned: List<FeedItem> = emptyList()) = FeedUiState.Content(
         filter = filter,
         chips = FeedChips("Всё время", "Все счета", "Категория", "Метки"),
         menus = FeedMenus(emptyList(), emptyList(), emptyList(), emptyList()),
-        timeline = FeedTimeline(listOf(FeedItem.Awaiting("Ждут", null), awaited), 0),
+        timeline = FeedTimeline(planned + listOf(FeedItem.Awaiting("Ждут", null), awaited), 0),
         isEmpty = false,
         emptyTitle = "Операций по этим фильтрам нет",
         found = found,
     )
 
-    private fun keys(content: FeedUiState.Content) = iosFeed(content, UncategorizedUiState.EMPTY, today, plannedOpen = false, search = null).map { it.key }
+    private fun keys(content: FeedUiState.Content) = iosFeed(content, UncategorizedUiState.EMPTY, today, search = null).map { it.key }
 
     @Test
     fun `an awaited payment stands before the days`() {
         val actual = keys(content(FeedFilter(), found = null))
 
         assertEquals(listOf("filters", "awaiting", "occurrence-${awaited.row.key.recurringOperationId.value}-$today"), actual)
+    }
+
+    @Test
+    fun `planned days lie open above the place the feed opens at`() {
+        val planned = coming(12) + coming(5) + FeedItem.Anchor("Выше") + coming(1)
+        val rule = awaited.row.key.recurringOperationId.value
+
+        val items = iosFeed(content(FeedFilter(), found = null, planned), UncategorizedUiState.EMPTY, today, search = null)
+
+        assertEquals(
+            listOf(
+                "day-2027-01-12", "occurrence-$rule-2027-01-12", "day-2027-01-05", "occurrence-$rule-2027-01-05",
+                "filters", "anchor", "day-2027-01-01", "occurrence-$rule-2027-01-01", "awaiting", "occurrence-$rule-$today",
+            ),
+            items.map { it.key },
+        )
+        assertEquals("filters", feedAnchor(items))
+    }
+
+    @Test
+    fun `an open search hides what is planned`() {
+        val items = iosFeed(content(FeedFilter(), found = null, coming(5) + FeedItem.Anchor("Выше")), UncategorizedUiState.EMPTY, today, search = "")
+
+        assertEquals("search" to null, items.first().key to feedAnchor(items))
     }
 
     @Test

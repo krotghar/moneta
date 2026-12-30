@@ -62,6 +62,7 @@ import app.moneta.feature.budget.state.BudgetUiState
 import app.moneta.feature.budget.state.EnvelopeRole
 import app.moneta.feature.budget.state.EnvelopeUi
 import app.moneta.feature.budget.state.SpendingWindow
+import app.moneta.feature.budget.state.monthSpent
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlinx.datetime.LocalDate
@@ -209,17 +210,7 @@ private fun AvailableTab(
         caption = RuDates.plural(spending.size, "операция", "операции", "операций"),
         onClick = onShowSpent,
     )
-    if (refunds.isNotEmpty()) {
-        val first = refunds.first()
-        val more = if (refunds.size > 1) " и ещё ${refunds.size - 1}" else ""
-        BreakdownRow(
-            icon = MtIcons.REFUND,
-            title = "Возвраты",
-            amount = refunds.map { it.amount }.sum(main),
-            caption = "${operationTitle(first, state.names, incoming = true, refund = true)}, ${RuDates.shortDate(first.date)}$more · вернули в конверт",
-            amountColor = MonetaTheme.extendedColors.amountIncome,
-        )
-    }
+    if (refunds.isNotEmpty()) RefundsRow(refunds, state)
     val covered = envelope.covered?.total?.takeIf { envelope.role == EnvelopeRole.Child && it.amountMinor > 0 }
     if (covered != null && envelope.parentId != null) {
         val reserve = envelope.groupReserve
@@ -383,8 +374,8 @@ private fun AllocatedTab(envelope: EnvelopeUi, state: BudgetUiState.Ready, onEdi
 private fun ColumnScope.SpentTab(envelope: EnvelopeUi, state: BudgetUiState.Ready) {
     val main = state.mainCurrency
     val spending = envelope.activity.lines.filterIsInstance<BreakdownLine.OperationLine>().filter { it.amount.amountMinor < 0 }
-    val refunds = envelope.activity.lines.filter { it.amount.amountMinor > 0 }
-    val total = -spending.map { it.amount }.sum(main)
+    val refunds = envelope.activity.lines.filterIsInstance<BreakdownLine.OperationLine>().filter { it.amount.amountMinor > 0 }
+    val total = monthSpent(listOf(envelope), main)
     var limit by remember { mutableIntStateOf(SpendingWindow.PAGE_SIZE) }
     val hasMore by rememberUpdatedState(SpendingWindow.hasMore(spending.size, limit))
     val listState = rememberLazyListState()
@@ -418,19 +409,21 @@ private fun ColumnScope.SpentTab(envelope: EnvelopeUi, state: BudgetUiState.Read
                 dense = true,
             )
         }
+        if (refunds.isNotEmpty()) item(key = "refunds") { RefundsRow(refunds, state) }
         item(key = "sum") { BreakdownSum("Расход за ${RuDates.nominative(state.month)}", total) }
-        if (refunds.isNotEmpty()) {
-            item(key = "refunds") {
-                Text(
-                    withCurrencyGlyphs(
-                        "Возвраты ${formatAmount(refunds.map { it.amount }.sum(main), AmountSign.Plus)} не вычитаются из расхода — " +
-                            "они отдельной строкой пополняют «Доступно».",
-                    ),
-                    style = MonetaTheme.typography.bodySmall,
-                    color = MonetaTheme.colors.onSurfaceVariant,
-                    modifier = Modifier.padding(start = Spacing.space4, end = Spacing.space4, top = Spacing.space3),
-                )
-            }
-        }
     }
+}
+
+/** «Возвраты» in one row: what came back to the envelopes in the month. */
+@Composable
+internal fun RefundsRow(refunds: List<BreakdownLine.OperationLine>, state: BudgetUiState.Ready) {
+    val first = refunds.first()
+    val more = if (refunds.size > 1) " и ещё ${refunds.size - 1}" else ""
+    BreakdownRow(
+        icon = MtIcons.REFUND,
+        title = "Возвраты",
+        amount = refunds.map { it.amount }.sum(state.mainCurrency),
+        caption = "${operationTitle(first, state.names, incoming = true, refund = true)}, ${RuDates.shortDate(first.date)}$more · вернули в конверт",
+        amountColor = MonetaTheme.extendedColors.amountIncome,
+    )
 }

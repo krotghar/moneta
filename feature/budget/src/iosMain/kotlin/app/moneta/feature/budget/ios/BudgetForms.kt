@@ -69,6 +69,7 @@ import app.moneta.feature.budget.state.AllocateGroupHeader
 import app.moneta.feature.budget.state.AllocateRow
 import app.moneta.feature.budget.state.AssignUiState
 import app.moneta.feature.budget.state.EnvelopeRole
+import app.moneta.feature.budget.state.typedRows
 
 /** A typed amount as the forms show it; an expression goes without the currency. */
 internal class TypedUi(text: String, currency: CurrencyCode) {
@@ -184,6 +185,7 @@ private fun assignItems(state: AssignUiState): List<AssignItem> = buildList {
         card.clear()
     }
     var plain = false
+    val typed = state.budget.typedRows().map { it.categoryId }.toSet()
     state.budget.items.forEach { item ->
         when (item) {
             is AllocateGroupHeader -> {
@@ -191,11 +193,10 @@ private fun assignItems(state: AssignUiState): List<AssignItem> = buildList {
                 add(AssignItem.Title("title-${item.categoryId.value}", item.name))
                 plain = false
             }
-            is AllocateRow -> when (item.role) {
+            is AllocateRow -> when (item.role.takeUnless { it == EnvelopeRole.Pool && item.categoryId in typed } ?: EnvelopeRole.Plain) {
                 EnvelopeRole.Pool -> {
                     flush()
                     add(AssignItem.Title("title-${item.categoryId.value}", item.name))
-                    card += item to OWN_MONEY
                     plain = false
                 }
                 EnvelopeRole.Child -> card += item to item.name
@@ -254,7 +255,7 @@ private fun BulkActions(state: AssignUiState, actions: AssignActions) {
     FlowRow(Modifier.fillMaxWidth().padding(horizontal = IosMetrics.Margin), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         state.lastMonth?.let { QuickChip(it.label.replaceFirst(" · ", ": "), actions.lastMonth, enabled = it.enabled, filled = true) }
         state.cover?.let {
-            val lacking = state.budget.rows.mapNotNull(AllocateRow::heldOverspending).sum(state.budget.mainCurrency)
+            val lacking = state.budget.typedRows().mapNotNull(AllocateRow::heldOverspending).sum(state.budget.mainCurrency)
             QuickChip(if (it.enabled) "Покрыть перерасход: ${AllocateEditor.plain(lacking)}" else "Покрыть перерасход", actions.cover, enabled = it.enabled, filled = true)
         }
     }

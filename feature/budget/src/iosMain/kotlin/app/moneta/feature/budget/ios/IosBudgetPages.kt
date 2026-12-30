@@ -18,7 +18,6 @@ import app.moneta.feature.budget.state.EnvelopeEditFigures
 import app.moneta.feature.budget.state.EnvelopeEditor
 import app.moneta.feature.budget.state.EnvelopeMove
 import app.moneta.feature.budget.state.EnvelopeMover
-import app.moneta.feature.budget.state.EnvelopeRole
 import app.moneta.feature.budget.state.EnvelopeUi
 import app.moneta.feature.budget.state.MoveChipKind
 import app.moneta.feature.budget.state.MoveEnd
@@ -129,7 +128,7 @@ internal class IosEnvelopePage(private val models: BudgetModels, private val id:
                 val ready = state as? BudgetUiState.Ready ?: return@collect
                 val envelope = envelopeOf(ready)
                 if (envelope == null || ready.free == null || ready.month != month) return@collect host.leave()
-                show(IosBudgetBar(envelopeName(envelope), edited(envelope, typing), canSave = true, typing.saving, keypadVisible = true))
+                show(IosBudgetBar(envelope.name, edited(envelope, typing), canSave = true, typing.saving, keypadVisible = true))
             }
         }
     }
@@ -151,7 +150,7 @@ internal class IosEnvelopePage(private val models: BudgetModels, private val id:
         if (text == null || !edited(envelope, now)) return host.close()
         val minor = AllocateEditor.valueToSave(text, CurrencyMinorUnits.of(envelope.allocated.total.currency)) ?: return
         typing.value = now.copy(saving = true)
-        models.writes.write(id, envelopeName(envelope), month ?: return, AllocationInput.Set(minor)) { written -> finish(written, typing, host) }
+        models.writes.write(id, envelope.name, month ?: return, AllocationInput.Set(minor)) { written -> finish(written, typing, host) }
     }
 
     private fun form(state: BudgetUiState.Ready, envelope: EnvelopeUi, typing: Typing, current: YearMonth): EnvelopeFormUi {
@@ -348,12 +347,10 @@ internal class IosMovePage(private val models: BudgetModels, id: CategoryId, pri
             val chosen = if (from) now.from else now.to
             val choices = EnvelopeMover.choices(EnvelopeMover.ends(state), if (from) now.to else now.from)
             val rows = choices.associateWith { choice ->
-                // The title of the group stands over the row.
-                val name = if (choice.envelope?.role == EnvelopeRole.Pool) OWN_MONEY else nameOf(choice)
                 val value = choice.available.shown()
                 val over = choice.available.amountMinor < 0
                 LineUi(
-                    title = name,
+                    title = nameOf(choice),
                     value = value,
                     spoken = phrase(nameOf(choice), value, "выбрано".takeIf { choice.end == chosen }),
                     sign = signOf(choice),
@@ -422,7 +419,7 @@ internal fun canSave(state: BudgetUiState.Ready, move: EnvelopeMove): Boolean {
     )
 }
 
-private fun nameOf(end: MoveEndUi): String = end.envelope?.let(::envelopeName) ?: "Свободно"
+private fun nameOf(end: MoveEndUi): String = end.envelope?.name ?: "Свободно"
 
 private fun signOf(end: MoveEndUi): RowSign = end.envelope?.visual?.sign() ?: RowSign("wallet.bifold.fill", CategoryColor.entries.first())
 
@@ -484,6 +481,7 @@ internal class IosAssignPage(private val models: BudgetModels, private val host:
             onClear = { edit { clear() } },
             doneEnabled = state != null,
             doneLabel = if (state?.isLast == true) "Скрыть клавиатуру" else "Дальше",
+            doneSymbol = if (state?.isLast == true) "keyboard.chevron.compact.down" else "arrow.down",
         )
     }
 }

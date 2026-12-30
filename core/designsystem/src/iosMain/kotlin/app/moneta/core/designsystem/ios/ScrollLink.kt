@@ -32,6 +32,29 @@ class ScrollLink {
     /** Set by the native side: the content asks to stand at this offset (VoiceOver, a jump to the top). */
     var onScrollRequest: (Double, Boolean) -> Unit = { _, _ -> }
 
+    /**
+     * Set by the native side: the list goes to its anchor. Never at once: the anchor moves while the content is composed, and
+     * the offset that comes back must not measure it again in the middle of that.
+     */
+    var onStand: () -> Unit = {}
+
+    /** The list stands at its anchor and stays there whatever comes above; a touch of the list lets it go. */
+    var standing: Boolean = false
+
+    /** Where the anchor lies in the content: the list opens there; 0 — nothing is above it. */
+    var anchorTop: Double = 0.0
+        internal set(value) {
+            if (field == value) return
+            field = value
+            if (standing) onStand()
+        }
+
+    /** Back to the anchor. */
+    fun stand() {
+        standing = true
+        onStand()
+    }
+
     /** Set by the native side: a row moves sideways, the list must stand still. */
     var onHold: (Boolean) -> Unit = {}
 

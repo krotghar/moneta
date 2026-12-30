@@ -162,7 +162,7 @@ internal class CurrencyCardViewModel(
     }
 
     /** «Вернуть официальный курс» of the chosen day. */
-    fun clear() {
+    fun clear(onEnd: () -> Unit = {}) {
         val date = draft.value.date ?: return
         viewModelScope.launch {
             // The removal and the download after it are one call: neither it nor the undo ends with the card.
@@ -179,6 +179,7 @@ internal class CurrencyCardViewModel(
                     draft.update { it.copy(notice = HistoryNotice.CLEAR_FAILED) }
                 }
             }
+            onEnd()
         }
     }
 

@@ -7,12 +7,14 @@ struct KeypadView: View {
     static let height = BudgetIos.companion.KEYPAD_HEIGHT + 8
 
     let controller: UIViewController
+    /// Without the home indicator; 8 points more are under it.
+    var height = BudgetIos.companion.KEYPAD_HEIGHT
     @State private var place = 0.0
     @State private var nudged = false
 
     var body: some View {
         ComposeView(controller: controller)
-            .frame(height: BudgetIos.companion.KEYPAD_HEIGHT + (nudged ? 0.4 : 0))
+            .frame(height: height + (nudged ? 0.4 : 0))
             .padding(.bottom, nudged ? 7.6 : 8)
             .background { UnevenRoundedRectangle(topLeadingRadius: 28, topTrailingRadius: 28).fill(Color.keyboard).ignoresSafeArea() }
             .onGeometryChange(for: Double.self) { $0.frame(in: .global).minY } action: { place = $0 }

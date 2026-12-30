@@ -41,7 +41,7 @@ interface LinkedItem {
 /**
  * A lazy list that stands where the native scroll view of [link] is. The scroll view needs the full height before the
  * items below are measured, so it starts from the estimates; the measured heights replace them. [menu] — the actions of
- * a held item.
+ * a held item, [anchor] — the key of the item [ScrollLink.stand] puts at the top.
  */
 @Composable
 fun <T : LinkedItem> LinkedList(
@@ -50,6 +50,7 @@ fun <T : LinkedItem> LinkedList(
     modifier: Modifier = Modifier,
     state: LazyListState = rememberLazyListState(),
     menu: (T) -> List<RowAction> = { emptyList() },
+    anchor: String? = null,
     content: LazyListScope.() -> Unit,
 ) {
     val density = LocalDensity.current
@@ -57,7 +58,7 @@ fun <T : LinkedItem> LinkedList(
     val shown = rememberUpdatedState(items)
     val actions = rememberUpdatedState(menu)
     val type = IosTheme.type
-    SideEffect { follower.update(items, density, type) }
+    SideEffect { follower.update(items, density, type, anchor) }
     DisposableEffect(follower) {
         link.follow = follower::follow
         link.menu = { y -> follower.itemAt(y)?.let { (index, top, height) -> shown.value.getOrNull(index)?.let { rowMenu(actions.value(it), top, height) } } }
@@ -97,18 +98,28 @@ private class ListFollower(private val link: ScrollLink, private val state: Lazy
     private var density: Density = Density(1f)
     private var type: IosType? = null
     private var viewport = 0f
+    private var anchorIndex = 0
 
     /** Until the first layout the list stands wherever it was restored: the native offset is right. */
     private var placed = false
 
-    fun update(items: List<LinkedItem>, density: Density, type: IosType) {
+    fun update(items: List<LinkedItem>, density: Density, type: IosType, anchor: String?) {
         this.density = density
         if (this.type != null && this.type !== type) heights.forget()
         this.type = type
         heights.setItems(items)
-        link.contentHeight = heights.total
+        anchorIndex = if (anchor == null) 0 else items.indexOfFirst { it.key == anchor }.coerceAtLeast(0)
+        // Past the anchor by what the shrunk title has given up.
+        val past = if (anchorIndex == 0) 0f else (link.offset - link.anchorTop.toFloat()).coerceAtLeast(0f)
+        resized()
+        if (link.standing && placed) return state.requestScrollToItem(anchorIndex, (past * density.density).toInt())
         // The list holds on to the row it showed first; at the very top a new row must come into view instead.
         if (link.offset <= TOP && placed) state.requestScrollToItem(0)
+    }
+
+    private fun resized() {
+        link.contentHeight = heights.total
+        link.anchorTop = heights.top(anchorIndex)
     }
 
     fun measured(info: LazyListLayoutInfo) {
@@ -117,10 +128,12 @@ private class ListFollower(private val link: ScrollLink, private val state: Lazy
         if (info.visibleItemsInfo.isEmpty() || info.totalItemsCount != heights.size) return
         var changed = false
         info.visibleItemsInfo.forEach { item -> changed = heights.measure(item.index, item.size / density.density) || changed }
-        if (changed) link.contentHeight = heights.total
+        if (changed) resized()
         if (!placed) {
             placed = true
             follow(link.offset)
+        } else if (link.standing) {
+            if (abs(position() - link.offset.coerceIn(0f, max())) > DRIFT) link.onStand()
         } else if (link.offset > TOP && link.offset < max()) {
             val drift = position() - link.offset
             if (abs(drift) > DRIFT) link.onAdjust(position().toDouble())
@@ -156,10 +169,10 @@ private class ListFollower(private val link: ScrollLink, private val state: Lazy
         val info = state.layoutInfo
         val start = info.beforeContentPadding
         val found = info.visibleItemsInfo.firstOrNull { item ->
-            val top = (item.offset + start) / density.density
+            val top = (item.offset + start + bounce(link.offset)) / density.density
             y >= top && y < top + item.size / density.density
         } ?: return null
-        return Triple(found.index, (found.offset + start) / density.density, found.size / density.density)
+        return Triple(found.index, (found.offset + start + bounce(link.offset)) / density.density, found.size / density.density)
     }
 
     private companion object {

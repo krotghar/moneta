@@ -6,6 +6,7 @@ import app.moneta.core.model.money.Money
 import app.moneta.core.model.money.sum
 import app.moneta.feature.budget.state.EnvelopeGroupUi
 import app.moneta.feature.budget.state.EnvelopeUi
+import app.moneta.feature.budget.state.monthSpent
 
 /**
  * Caption variants of an envelope row, from the full one to the shortest. The envelope is told by what was in it (8.6):
@@ -30,7 +31,7 @@ internal fun envelopeCaptionVariants(envelope: EnvelopeUi): List<String> {
 internal fun groupCaptionVariants(group: EnvelopeGroupUi): List<String> {
     val members = listOfNotNull(group.own) + group.envelopes
     val currency = group.allocated.currency
-    val spent = -members.map { it.activity.total }.sum(currency)
+    val spent = monthSpent(members, currency)
     val had = group.available?.let { it + spent } ?: group.allocated
     return if (spent.amountMinor <= 0) {
         val carry = members.mapNotNull { it.carryover?.total }.takeIf { it.isNotEmpty() }?.sum(currency)
