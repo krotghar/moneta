@@ -26,9 +26,11 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.moneta.core.designsystem.ios.CapsuleButton
@@ -80,6 +82,9 @@ internal class SignInModel(
 
     /** The code came from a QR or a link, not from the fingers of the user. */
     private var read = false
+
+    /** Read while a request about another code runs: its turn comes with the answer. */
+    private var waiting: String? = null
     var stage by mutableStateOf<SignInStage>(SignInStage.Code)
         private set
     var error by mutableStateOf<String?>(null)
@@ -99,7 +104,11 @@ internal class SignInModel(
 
     /** A [code] from a QR or a link is only filled in: allowing is still up to the user. The camera sees one QR many times. */
     fun offer(code: String) {
-        if (busy || code == this.code && stage != SignInStage.Code) return
+        if (busy) {
+            waiting = code.takeIf { it != this.code }
+            return
+        }
+        if (code == this.code && stage != SignInStage.Code) return
         this.code = code
         read = true
         stage = SignInStage.Code
@@ -139,6 +148,9 @@ internal class SignInModel(
             } finally {
                 busy = false
             }
+            val next = waiting ?: return@launch
+            waiting = null
+            if (stage != SignInStage.Done) offer(next)
         }
     }
 }
@@ -178,8 +190,9 @@ private fun CodeStage(model: SignInModel, texts: SignInDialogTexts, onScan: (() 
     LaunchedEffect(Unit) { if (model.code.isEmpty()) focus.requestFocus() }
     // One field under the cells: the cells only show what is typed.
     BasicTextField(
-        model.code,
-        model::type,
+        // The cursor is always after the last letter: the code may have been filled in, and there is no text to touch.
+        TextFieldValue(model.code, TextRange(model.code.length)),
+        { model.type(it.text) },
         Modifier.fillMaxWidth().focusRequester(focus).semantics { contentDescription = texts.codePlaceholder },
         singleLine = true,
         keyboardOptions = nativeKeyboard(ImeAction.Done).merge(

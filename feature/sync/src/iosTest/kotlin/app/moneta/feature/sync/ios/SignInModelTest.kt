@@ -3,6 +3,7 @@ package app.moneta.feature.sync.ios
 import app.moneta.core.designsystem.mapping.SignInCheck
 import app.moneta.core.designsystem.mapping.webSignInTexts
 import app.moneta.core.model.common.SignInResult
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
@@ -117,6 +118,23 @@ class SignInModelTest {
         val refusal = model.error
         model.type("XY34ZW")
         val actual = listOf(refusal, model.stage)
+
+        // Check
+        assertEquals<Any?>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN another code is read while one is checked EXPECT the question about the last one`() = runTest {
+        // Prepare
+        val answer = CompletableDeferred<SignInCheck>()
+        val model = model({ code -> if (code == "AB12CD") answer.await() else found })
+        val expected = "XY34ZW" to SignInStage.Confirm(found.copy(warning = "Сверьте код с экраном компьютера: XY3 4ZW"))
+
+        // Do
+        model.offer("AB12CD")
+        model.offer("XY34ZW")
+        answer.complete(found)
+        val actual = model.code to model.stage
 
         // Check
         assertEquals<Any?>(expected, actual)

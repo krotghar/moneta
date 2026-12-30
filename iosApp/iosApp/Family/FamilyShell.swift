@@ -45,9 +45,9 @@ private struct FamilyShell: ViewModifier {
         guard let code = webCode, let state = family.state else { return }
         webCode = nil
         if state.place == .outdated { return }
-        if let open = family.webSignIn { return open.offer(code: code) }
+        if let open = family.webSignIn { return open.code = code }
         // Over a sheet with something typed it comes once that one is closed.
-        shell.clear { _ in webSignIn = WebCode(code: code) }
+        if state.joinOpen || state.createOpen { webSignIn = WebCode(code: code) } else { shell.clear { _ in webSignIn = WebCode(code: code) } }
     }
 
     /// A place in the app; under a cover there is none to open.
@@ -212,7 +212,7 @@ private struct SignInView: View {
     let family: Family
     let kind: SyncIosSignInKind
     @StateObject private var host: ScreenHost<SyncIosSignIn>
-    @StateObject private var wishes: Wishes
+    @StateObject private var wishes: SignInWishes
     @State private var scans = false
     @State private var noCamera = false
     @State private var scanFailed = false
@@ -222,7 +222,7 @@ private struct SignInView: View {
     init(family: Family, kind: SyncIosSignInKind, code: String?) {
         self.family = family
         self.kind = kind
-        let wishes = Wishes()
+        let wishes = SignInWishes()
         _wishes = StateObject(wrappedValue: wishes)
         _host = StateObject(wrappedValue: ScreenHost {
             let scan = kind == .web && CodeScanner.isSupported ? { wishes.scan += 1 } : nil
@@ -240,6 +240,12 @@ private struct SignInView: View {
         }
         .onChange(of: wishes.close) { dismiss() }
         .onChange(of: wishes.scan) { Task { if await CodeScanner.allowed() { scans = true } else { noCamera = true } } }
+        .onChange(of: wishes.code) { _, code in
+            guard let code else { return }
+            wishes.code = nil
+            scans = false
+            host.screen.offer(code: code)
+        }
         .sheet(isPresented: $scans, onDismiss: { if scanFailed { (scanFailed, noCamera) = (false, true) } }) {
             ScanSheet(code: family.screens.webLoginCode) { host.screen.offer(code: $0) } onFailure: { scanFailed = true }
         }
@@ -247,13 +253,14 @@ private struct SignInView: View {
             Button("Настройки") { if let settings = URL(string: UIApplication.openSettingsURLString) { openURL(settings) } }
             Button("Закрыть", role: .cancel) {}
         }
-        .onAppear { if kind == .web { family.webSignIn = host.screen } }
-        .onDisappear { if family.webSignIn === host.screen { family.webSignIn = nil } }
+        .onAppear { if kind == .web { family.webSignIn = wishes } }
+        .onDisappear { if family.webSignIn === wishes { family.webSignIn = nil } }
     }
 }
 
-/// What the buttons of the Compose content ask of the sheet.
-private final class Wishes: ObservableObject {
+/// What the buttons of the Compose content, and a link, ask of the open sheet.
+final class SignInWishes: ObservableObject {
+    @Published var code: String?
     @Published var close = false
     @Published var scan = 0
 }
