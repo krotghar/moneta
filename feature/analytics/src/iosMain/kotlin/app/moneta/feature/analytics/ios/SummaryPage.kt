@@ -19,11 +19,11 @@ import app.moneta.core.analytics.report.PaceReport
 import app.moneta.core.analytics.report.PlanFactReport
 import app.moneta.core.analytics.report.summary
 import app.moneta.core.designsystem.format.AmountSign
+import app.moneta.core.designsystem.icon.MtIcon
 import app.moneta.core.designsystem.ios.FittedText
 import app.moneta.core.designsystem.ios.IosBar
 import app.moneta.core.designsystem.ios.IosHeroStyle
 import app.moneta.core.designsystem.ios.IosTheme
-import app.moneta.core.designsystem.ios.SfSymbol
 import app.moneta.core.designsystem.ios.WordsText
 import app.moneta.core.designsystem.ios.spokenAmount
 import app.moneta.core.designsystem.ios.tabular
@@ -90,7 +90,7 @@ private fun budgetCard(summary: AnalyticsSummary, refs: AnalyticsRefs, onClick: 
         }
         if (ui.overspent.isNotEmpty()) {
             Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-                SfSymbol("exclamationmark.circle.fill", 13f, colors.red)
+                MtIcon("error", size = 16.dp, tint = colors.red)
                 WordsText("Перерасход: " + namesWithRest(ui.overspent.map(refs::categoryName)), IosTheme.type.subheadline, colors.red)
             }
         }

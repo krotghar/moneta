@@ -40,15 +40,15 @@ struct AccountView: View {
     }
 
     private var actions: some View {
-        Menu("Ещё", systemImage: "ellipsis") {
-            Button("Изменить счёт", systemImage: "pencil") { model.sheet = .form }
+        Menu("Ещё", icon: "more_vert") {
+            Button("Изменить счёт", icon: "edit") { model.sheet = .form }
             if let bar = model.bar {
                 if bar.archived {
-                    Button("Вернуть счёт", systemImage: "arrow.uturn.backward") { model.host.screen.setArchived(archived: false) }
+                    Button("Вернуть счёт", icon: "visibility") { model.host.screen.setArchived(archived: false) }
                 } else {
-                    Button("Скрыть счёт", systemImage: "eye.slash") { model.host.screen.setArchived(archived: true) }
+                    Button("Скрыть счёт", icon: "visibility_off") { model.host.screen.setArchived(archived: true) }
                 }
-                Button("Удалить счёт", systemImage: "trash", role: .destructive) { model.deletion = .init(hasOperations: bar.hasOperations, archived: bar.archived) }
+                Button("Удалить счёт", icon: "delete", role: .destructive) { model.deletion = .init(hasOperations: bar.hasOperations, archived: bar.archived) }
             }
         }
         .tint(.primary)

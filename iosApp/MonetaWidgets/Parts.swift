@@ -24,7 +24,7 @@ struct Amount: View {
     var body: some View {
         HStack(spacing: 5) {
             // Its own size: a sign inside of the text does not shrink with it.
-            if alarm { Image(systemName: "exclamationmark.circle.fill").font(.system(size: size > 20 ? size * 0.7 : size * 0.9)) }
+            if alarm { Image(mt: "error", size: size > 20 ? size * 0.9 : size * 1.1) }
             Text(text).font(.system(size: size, weight: .semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.4)
         }
             .foregroundStyle(alarm ? Color.overspent : .primary)
@@ -42,7 +42,7 @@ struct Caption: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
-            if let symbol { Image(systemName: symbol).foregroundStyle(tint) }
+            if let symbol { Image(mt: symbol).foregroundStyle(tint) }
             Name(text: text).foregroundStyle(alarm ? Color.overspent : .secondary)
         }
         .font(.system(size: 15, weight: .semibold))
@@ -96,11 +96,11 @@ struct PlusSign: View {
     var body: some View {
         Group {
             if mode == .fullColor {
-                Image(systemName: "plus").font(.system(size: 22, weight: .semibold)).foregroundStyle(Color.onMain)
+                Image(mt: "add", size: 28).foregroundStyle(Color.onMain)
                     .frame(width: 52, height: 52).background(Color.main, in: .circle)
             } else {
                 // One tint for all: the sign is cut out of the circle.
-                Image(systemName: "plus.circle.fill").font(.system(size: 46)).frame(width: 52, height: 52).widgetAccentable()
+                Image(mt: "add_circle", size: 58, filled: true).frame(width: 52, height: 52).widgetAccentable()
             }
         }
         .accessibilityLabel("Новая операция")
@@ -110,11 +110,11 @@ struct PlusSign: View {
 /// Instead of the numbers.
 struct Note: View {
     let title: String
-    var symbol = "wallet.bifold.fill"
+    var symbol = "account_balance_wallet"
 
     var body: some View {
         VStack(alignment: .leading) {
-            Image(systemName: symbol).foregroundStyle(Color.main).font(.system(size: 22)).widgetAccentable()
+            Image(mt: symbol).foregroundStyle(Color.main).widgetAccentable()
             Spacer(minLength: 4)
             Text(title).font(.system(size: 15, weight: .semibold)).minimumScaleFactor(0.7)
         }

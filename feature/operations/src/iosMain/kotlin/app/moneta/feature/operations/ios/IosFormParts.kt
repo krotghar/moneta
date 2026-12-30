@@ -44,6 +44,7 @@ import app.moneta.core.designsystem.component.CategoryPickerItem
 import app.moneta.core.designsystem.format.AmountSign
 import app.moneta.core.designsystem.format.currencySymbol
 import app.moneta.core.designsystem.format.formatAmount
+import app.moneta.core.designsystem.icon.MtIcon
 import app.moneta.core.designsystem.ios.FieldRow
 import app.moneta.core.designsystem.ios.FittedText
 import app.moneta.core.designsystem.ios.GroupCell
@@ -54,10 +55,8 @@ import app.moneta.core.designsystem.ios.IosTheme
 import app.moneta.core.designsystem.ios.PressableRow
 import app.moneta.core.designsystem.ios.RowPlace
 import app.moneta.core.designsystem.ios.ScrollLink
-import app.moneta.core.designsystem.ios.SfSymbol
 import app.moneta.core.designsystem.ios.SwitchRow
 import app.moneta.core.designsystem.ios.ValueRow
-import app.moneta.core.designsystem.ios.sfSymbolOf
 import app.moneta.core.designsystem.ios.spokenAmount
 import app.moneta.core.designsystem.ios.spokenRow
 import app.moneta.core.designsystem.ios.tabular
@@ -152,8 +151,8 @@ internal fun ChipRow(content: @Composable RowScope.() -> Unit) = Row(
 @Composable
 internal fun Accounts(accounts: List<AccountChipUi>, onSelect: (AccountId) -> Unit, onMore: (() -> Unit)? = null) {
     ChipRow {
-        accounts.forEach { account -> Chip(account.name, sfSymbolOf(account.icon), account.selected) { onSelect(account.id) } }
-        if (onMore != null) Chip("Ещё", "ellipsis", selected = false, onMore)
+        accounts.forEach { account -> Chip(account.name, account.icon, account.selected) { onSelect(account.id) } }
+        if (onMore != null) Chip("Ещё", "add", selected = false, onMore)
     }
 }
 
@@ -177,7 +176,7 @@ internal fun Chip(name: String, symbol: String, selected: Boolean, onClick: () -
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        SfSymbol(symbol, 12f, if (selected) colors.onTint else colors.secondary)
+        MtIcon(symbol, size = 18.dp, tint = if (selected) colors.onTint else colors.secondary)
         IosText(name, IosTheme.type.subheadline, if (selected) colors.onTint else colors.label, maxLines = 1)
     }
 }
@@ -192,9 +191,9 @@ internal fun Tiles(items: List<CategoryPickerItem>, selectedKey: String?, left: 
             Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                 line.forEach { item ->
                     if (item == null) {
-                        Tile(Modifier.weight(1f), "Все", "ellipsis", null, null, selected = false, onAll)
+                        Tile(Modifier.weight(1f), "Все", "more_horiz", null, null, selected = false, onAll)
                     } else {
-                        Tile(Modifier.weight(1f), item.name, sfSymbolOf(item.icon), item, left[item.key], item.key == selectedKey) {
+                        Tile(Modifier.weight(1f), item.name, item.icon, item, left[item.key], item.key == selectedKey) {
                             onPick(if (item.key == EntryUiMapper.NO_CATEGORY_KEY) null else CategoryId(Uuid.parse(item.key)))
                         }
                     }
@@ -256,14 +255,14 @@ private fun TileRows(items: List<CategoryPickerItem>, selectedKey: String?, left
                         FittedText(text, IosTheme.type.subheadline.tabular(), if (amount.amountMinor < 0) IosTheme.colors.red else IosTheme.colors.secondary)
                     }
                 }
-                SfSymbol("checkmark", 18f, if (on) IosTheme.colors.tint else Color.Transparent, bold = true)
+                MtIcon("check", size = 24.dp, tint = if (on) IosTheme.colors.tint else Color.Transparent)
             }
         }
     }
     GroupCell(RowPlace(first = items.isEmpty(), last = true)) {
         PressableRow(onAll, Modifier.spokenRow("Все", onClick = onAll)) {
             IosText("Все", IosTheme.type.body, IosTheme.colors.label, Modifier.weight(1f))
-            SfSymbol("chevron.right", 15f, IosTheme.colors.tertiary, bold = true)
+            MtIcon("chevron_right", size = 20.dp, tint = IosTheme.colors.tertiary)
         }
     }
 }

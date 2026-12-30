@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.moneta.core.designsystem.component.CalcKey
 import app.moneta.core.designsystem.component.KeypadKey
+import app.moneta.core.designsystem.icon.MtIcon
 
 private val KeyHeight = 46.dp
 private val CalcKeyHeight = 40.dp
@@ -41,11 +42,11 @@ const val IOS_KEYPAD_HEIGHT: Double = 4 * 46.0 + 3 * 6.0 + 8.0 + 6.0
 
 /** The keypad of amounts in the look of the system one: `1 2 3 ⌫ / 4 5 6 + / 7 8 9 − / , 0 00 ✓`. */
 @Composable
-fun IosKeypad(onKey: (KeypadKey) -> Unit, onDone: () -> Unit, onClear: () -> Unit, doneEnabled: Boolean, doneLabel: String, modifier: Modifier = Modifier, doneSymbol: String = "checkmark") {
+fun IosKeypad(onKey: (KeypadKey) -> Unit, onDone: () -> Unit, onClear: () -> Unit, doneEnabled: Boolean, doneLabel: String, modifier: Modifier = Modifier, doneSymbol: String = "check") {
     Column(modifier.fillMaxWidth().padding(start = Gap, end = Gap, top = 8.dp, bottom = 6.dp), verticalArrangement = Arrangement.spacedBy(Gap)) {
         Line {
             Digit(1, onKey); Digit(2, onKey); Digit(3, onKey)
-            Key("Стереть", { onKey(KeypadKey.Backspace) }, plain = true, onLongClick = onClear) { SfSymbol("delete.left", 21f, IosTheme.colors.label) }
+            Key("Стереть", { onKey(KeypadKey.Backspace) }, plain = true, onLongClick = onClear) { MtIcon("backspace", size = 24.dp, tint = IosTheme.colors.label) }
         }
         Line {
             Digit(4, onKey); Digit(5, onKey); Digit(6, onKey)
@@ -59,7 +60,7 @@ fun IosKeypad(onKey: (KeypadKey) -> Unit, onDone: () -> Unit, onClear: () -> Uni
             Key("Запятая", { onKey(KeypadKey.Comma) }) { KeyText(",") }
             Digit(0, onKey)
             Key("Два нуля", { onKey(KeypadKey.DoubleZero) }) { KeyText("00") }
-            Key(doneLabel, onDone, accent = true, enabled = doneEnabled) { SfSymbol(doneSymbol, 19f, IosTheme.colors.onTint, bold = true) }
+            Key(doneLabel, onDone, accent = true, enabled = doneEnabled) { MtIcon(doneSymbol, size = 24.dp, tint = IosTheme.colors.onTint) }
         }
     }
 }
@@ -79,7 +80,7 @@ fun IosCalcKeypad(onKey: (CalcKey) -> Unit, modifier: Modifier = Modifier) {
         Line {
             Number(1); Number(2); Number(3)
             Key("Стереть", { onKey(CalcKey.Backspace) }, plain = true, onLongClick = { onKey(CalcKey.Clear) }, height = CalcKeyHeight) {
-                SfSymbol("delete.left", 21f, IosTheme.colors.label)
+                MtIcon("backspace", size = 24.dp, tint = IosTheme.colors.label)
             }
         }
         Line {

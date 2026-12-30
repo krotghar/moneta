@@ -26,6 +26,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.moneta.core.designsystem.format.RuDates
+import app.moneta.core.designsystem.icon.MtIcon
 import app.moneta.core.designsystem.theme.CategoryColor
 import kotlinx.datetime.DatePeriod
 import kotlinx.datetime.LocalDate
@@ -86,7 +87,7 @@ fun IosListRow(
                 }
                 if (fraction != null) IosBar(fraction, marker = marker, alarm = alarm)
             }
-            if (chevron) SfSymbol("chevron.right", 13f, colors.tertiary, bold = true)
+            if (chevron) MtIcon("chevron_right", size = 20.dp, tint = colors.tertiary)
         }
     }
     if (place == null) row() else GroupCell(place, modifier, separatorInset = if (sign != null) IosMetrics.TextInset else IosMetrics.Margin) { row() }
@@ -108,7 +109,7 @@ fun FittedText(text: String, style: TextStyle, color: Color, modifier: Modifier 
 private fun AlarmRow(alarm: Boolean, amount: @Composable () -> Unit) {
     if (!alarm) return amount()
     Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-        SfSymbol("exclamationmark.circle.fill", 13f, IosTheme.colors.red)
+        MtIcon("error", size = 16.dp, tint = IosTheme.colors.red)
         amount()
     }
 }

@@ -10,7 +10,6 @@ import app.moneta.core.designsystem.format.AmountSign
 import app.moneta.core.designsystem.format.formatAmount
 import app.moneta.core.designsystem.format.roundToWholeUnits
 import app.moneta.core.designsystem.ios.IosColors
-import app.moneta.core.designsystem.ios.sfSymbolOf
 import app.moneta.core.designsystem.ios.spokenAmount
 import app.moneta.core.designsystem.mapping.categoryVisualOf
 import app.moneta.core.model.account.Account
@@ -183,7 +182,7 @@ private fun envelopeOf(category: Category, byId: Map<CategoryId, Category>): Wid
         id = category.id.key(),
         name = category.name,
         group = category.parentId?.let(byId::get)?.name,
-        symbol = sfSymbolOf(visual.icon),
+        symbol = visual.icon,
         light = IosColors.categoryArgb(visual.color, dark = false),
         dark = IosColors.categoryArgb(visual.color, dark = true),
     )
@@ -209,7 +208,7 @@ private fun accountOf(line: AccountLine): WidgetAccount {
     return WidgetAccount(
         id = line.id.value.toString(),
         name = line.name,
-        symbol = sfSymbolOf(line.type.iconName()),
+        symbol = line.type.iconName(),
         balance = balance,
         hidden = widgetAmount(line.balance, hidden = true),
         // A loan is below zero as it should be.

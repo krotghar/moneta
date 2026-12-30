@@ -37,12 +37,12 @@ struct PersonView: View {
             .toolbar {
                 UndoItem(shell: shell)
                 ToolbarItem {
-                    Menu("Ещё", systemImage: "ellipsis") {
-                        Button("Переименовать", systemImage: "pencil") {
+                    Menu("Ещё", icon: "more_vert") {
+                        Button("Переименовать", icon: "edit") {
                             model.name = model.title
                             model.renames = true
                         }
-                        Button("Удалить", systemImage: "trash", role: .destructive, action: model.host.screen.delete)
+                        Button("Удалить", icon: "delete", role: .destructive, action: model.host.screen.delete)
                     }
                     .tint(.primary)
                 }

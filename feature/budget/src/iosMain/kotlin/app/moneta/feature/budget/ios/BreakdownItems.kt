@@ -3,7 +3,6 @@ package app.moneta.feature.budget.ios
 import app.moneta.core.budget.BreakdownLine
 import app.moneta.core.designsystem.format.AmountSign
 import app.moneta.core.designsystem.format.formatAmount
-import app.moneta.core.designsystem.ios.sfSymbolOf
 import app.moneta.core.designsystem.theme.CategoryColor
 import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.money.Money
@@ -27,8 +26,8 @@ import kotlinx.datetime.LocalDate
 import kotlinx.datetime.YearMonth
 import kotlinx.datetime.minusMonth
 
-private val transferSign = RowSign("arrow.left.arrow.right", CategoryColor.Blue)
-private val debtSign = RowSign("person.2.fill", CategoryColor.Blue)
+private val transferSign = RowSign("currency_exchange", CategoryColor.Blue)
+private val debtSign = RowSign("handshake", CategoryColor.Blue)
 
 private fun figure(title: String, amount: Money, sign: AmountSign = AmountSign.Auto, tone: Tone = Tone.Quiet, subtitle: String = ""): LineUi {
     val value = amount.shown(sign)
@@ -83,7 +82,7 @@ internal fun freeItems(state: BudgetUiState.Ready): List<BudgetItem> {
 private fun incomeSign(line: BreakdownLine.OperationLine): RowSign = when (line.kind) {
     OperationKind.TRANSFER -> transferSign
     OperationKind.DEBT -> debtSign
-    else -> RowSign("banknote.fill", CategoryColor.entries.first())
+    else -> RowSign("payments", CategoryColor.entries.first())
 }
 
 private fun operationRow(line: BreakdownLine.OperationLine, state: BudgetUiState.Ready, title: String, sign: RowSign, onClick: (() -> Unit)?): LineUi {
@@ -136,7 +135,7 @@ internal fun expectedItems(state: BudgetUiState.Ready, actions: DetailsActions):
             value = value,
             spoken = phrase(row.title, value, subtitle),
             subtitle = subtitle,
-            sign = RowSign(sfSymbolOf(row.icon), CategoryColor.entries.first()),
+            sign = RowSign(row.icon, CategoryColor.entries.first()),
             subtitleTone = if (row.overdue) Tone.Todo else Tone.Quiet,
             valueTone = Tone.Income,
             onClick = when {

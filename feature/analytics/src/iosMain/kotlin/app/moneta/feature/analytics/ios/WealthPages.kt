@@ -25,10 +25,10 @@ import app.moneta.feature.analytics.ui.reserveChangeText
 import app.moneta.feature.analytics.ui.reserveMonthsText
 import app.moneta.feature.analytics.ui.text
 import app.moneta.feature.analytics.ui.whole
+import kotlin.math.roundToLong
 import kotlinx.datetime.YearMonth
 import kotlinx.datetime.yearMonth
 import org.koin.core.Koin
-import kotlin.math.roundToLong
 
 private const val WINDOW = 12
 
@@ -72,13 +72,13 @@ private fun parts(report: CapitalReport, refs: AnalyticsRefs, main: CurrencyCode
     fun own(balance: Money) = if (balance.currency == main) null else formatAmount(balance, AmountSign.Auto)
     fun sign(symbol: String) = SignUi(symbol, CategoryColor.Graphite)
     val budget = composition.budgetAccounts
-    if (budget.count > 0) add(RowUi("budget", "Счета в бюджете", budget.amount.text(), sign = sign("creditcard.fill")))
+    if (budget.count > 0) add(RowUi("budget", "Счета в бюджете", budget.amount.text(), sign = sign("donut_large")))
     composition.offBudget.sortedByDescending { it.amount.amountMinor }.forEach {
-        add(RowUi(it.accountId.value.toString(), refs.accountName(it.accountId) ?: "Счёт", it.amount.text(), own(it.balance), sign = sign("building.columns.fill")))
+        add(RowUi(it.accountId.value.toString(), refs.accountName(it.accountId) ?: "Счёт", it.amount.text(), own(it.balance), sign = sign("account_balance")))
     }
-    if (composition.debts.amountMinor != 0L) add(RowUi("debts", "Долги", composition.debts.text(), sign = sign("person.2.fill")))
+    if (composition.debts.amountMinor != 0L) add(RowUi("debts", "Долги", composition.debts.text(), sign = sign("handshake")))
     composition.loans.forEach {
-        add(RowUi(it.accountId.value.toString(), refs.accountName(it.accountId) ?: "Кредит", it.amount.text(), own(it.balance), sign = sign("percent")))
+        add(RowUi(it.accountId.value.toString(), refs.accountName(it.accountId) ?: "Кредит", it.amount.text(), own(it.balance), sign = sign("credit_score")))
     }
 }
 

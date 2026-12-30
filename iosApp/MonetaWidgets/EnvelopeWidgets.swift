@@ -43,7 +43,7 @@ private struct EnvelopeView: View {
         if let (envelope, left) = shown {
             Gauge(value: left.over ? 0 : left.level) {} currentValueLabel: {
                 VStack(spacing: 0) {
-                    Image(systemName: left.over ? "exclamationmark.circle.fill" : envelope.symbol).font(.system(size: 15))
+                    Image(mt: left.over ? "error" : envelope.symbol, size: 20)
                     Text(left.short ?? "").font(.system(size: 12, weight: .semibold)).monospacedDigit().minimumScaleFactor(0.6).lineLimit(1)
                 }
                 .privacySensitive()
@@ -56,7 +56,7 @@ private struct EnvelopeView: View {
         } else {
             ZStack {
                 AccessoryWidgetBackground()
-                Image(systemName: "wallet.bifold.fill").font(.system(size: 22))
+                Image(mt: "account_balance_wallet", size: 28)
             }
             .accessibilityLabel("Конверт")
             .widgetURL(AppLink.budget.url)

@@ -40,10 +40,10 @@ struct DateSheet: View {
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Закрыть", systemImage: "xmark") { dismiss() }.tint(.primary) }
+                ToolbarItem(placement: .cancellationAction) { Button("Закрыть", icon: "close") { dismiss() }.tint(.primary) }
                 // Not at the first change: the wheels of the month and the year change the date too.
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Выбрать", systemImage: "checkmark", role: .confirm) {
+                    Button("Выбрать", icon: "check", role: .confirm) {
                         let day = DayPicker.calendar.dateComponents([.year, .month, .day], from: chosen)
                         pick(Int32(day.year!), Int32(day.month!), Int32(day.day!))
                         dismiss()

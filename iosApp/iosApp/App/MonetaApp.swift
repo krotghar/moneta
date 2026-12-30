@@ -17,7 +17,7 @@ struct MonetaApp: App {
                     .environment(family)
                     .onChange(of: phase, initial: true) { family.follow(phase) }
             case .failed(let reason):
-                ContentUnavailableView("База не открылась", systemImage: "externaldrive.badge.exclamationmark", description: Text(reason))
+                ContentUnavailableView { Label("База не открылась", icon: "error", size: 48) } description: { Text(reason) }
             }
         }
         .backgroundTask(.appRefresh(Refresh.id)) { [result = start.result] in
@@ -35,6 +35,7 @@ private final class Start {
     private let widgets: WidgetsIos?
 
     init() {
+        MenuIconsKt.drawMenuIcons { MtFont.image($0) }
         // The folder is shared with the widgets. Another one in its place would look like lost data.
         guard let folder = SharedFolder.url else {
             result = .failed("Нет общей папки \(SharedFolder.group)")

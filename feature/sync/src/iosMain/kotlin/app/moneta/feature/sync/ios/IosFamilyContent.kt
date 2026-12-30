@@ -36,18 +36,18 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import app.moneta.core.designsystem.icon.MtIcon
 import app.moneta.core.designsystem.ios.CapsuleButton
 import app.moneta.core.designsystem.ios.EmptyNote
 import app.moneta.core.designsystem.ios.GroupCell
 import app.moneta.core.designsystem.ios.GroupHeader
 import app.moneta.core.designsystem.ios.IosMetrics
-import app.moneta.core.designsystem.ios.IosTheme
 import app.moneta.core.designsystem.ios.IosText
+import app.moneta.core.designsystem.ios.IosTheme
 import app.moneta.core.designsystem.ios.LinkedColumn
 import app.moneta.core.designsystem.ios.PressableRow
 import app.moneta.core.designsystem.ios.RowPlace
 import app.moneta.core.designsystem.ios.ScrollLink
-import app.moneta.core.designsystem.ios.SfSymbol
 import app.moneta.core.designsystem.ios.nativeKeyboard
 import app.moneta.core.designsystem.ios.spokenRow
 import app.moneta.feature.sync.DeviceUi
@@ -62,10 +62,10 @@ import app.moneta.feature.sync.SyncViewModel
 import app.moneta.feature.sync.deviceSubtitle
 import app.moneta.feature.sync.momentText
 import app.moneta.feature.sync.serverHost
-import kotlinx.coroutines.delay
-import kotlinx.datetime.TimeZone
 import kotlin.time.Clock
 import kotlin.time.Instant
+import kotlinx.coroutines.delay
+import kotlinx.datetime.TimeZone
 
 @Composable
 internal fun FamilyForm(link: ScrollLink, model: SyncViewModel, fields: FamilyFields) {
@@ -106,7 +106,7 @@ private fun CreateFields(fields: FamilyFields) {
 private fun ErrorRow(text: String) {
     GroupCell(RowPlace.Single) {
         PressableRow(null, Modifier.spokenRow(text, onClick = null)) {
-            SfSymbol("exclamationmark.circle.fill", 20f, IosTheme.colors.red)
+            MtIcon("error", size = 24.dp, tint = IosTheme.colors.red)
             IosText(text, IosTheme.type.body, IosTheme.colors.red, Modifier.weight(1f))
         }
     }
@@ -194,7 +194,7 @@ internal fun FamilyContent(link: ScrollLink, model: SyncViewModel, onLeave: () -
 
 @Composable
 private fun Outside(model: SyncViewModel) {
-    EmptyNote("person.2.fill", "Общий бюджет семьи")
+    EmptyNote("group", "Общий бюджет семьи")
     Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         CapsuleButton("Вступить по коду", { model.openForm(SyncForm.Join) }, prominent = true, wide = true)
         CapsuleButton("Создать семью", { model.openForm(SyncForm.Create) }, wide = true)
@@ -208,7 +208,7 @@ private fun Revoked(model: SyncViewModel) {
         verticalArrangement = Arrangement.spacedBy(20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        SfSymbol("person.2.slash.fill", 36f, IosTheme.colors.tertiary)
+        MtIcon("link_off", size = 48.dp, tint = IosTheme.colors.tertiary)
         IosText(REVOKED_TITLE, IosTheme.type.title3, IosTheme.colors.label)
         IosText(REVOKED_TEXT, IosTheme.type.body.copy(textAlign = TextAlign.Center), IosTheme.colors.secondary, Modifier.fillMaxWidth())
         CapsuleButton("Понятно", model::acknowledgeRevoked, prominent = true, wide = true)

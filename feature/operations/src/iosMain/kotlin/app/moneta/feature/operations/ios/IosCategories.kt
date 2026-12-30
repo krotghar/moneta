@@ -11,7 +11,6 @@ import app.moneta.core.designsystem.format.formatAmount
 import app.moneta.core.designsystem.ios.Haptics
 import app.moneta.core.designsystem.ios.IosScreen
 import app.moneta.core.designsystem.ios.RowPlace
-import app.moneta.core.designsystem.ios.sfSymbolOf
 import app.moneta.core.model.category.Category
 import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.common.TodaySource
@@ -51,7 +50,7 @@ private fun CategoryNode.row(category: Category, place: RowPlace, left: Money?, 
         key = category.id.value.toString(),
         title = category.name,
         place = place,
-        symbol = sfSymbolOf(visual.icon),
+        symbol = visual.icon,
         color = visual.color,
         value = left?.let { formatAmount(it, AmountSign.Auto) }.orEmpty(),
         negative = left != null && left.amountMinor < 0,

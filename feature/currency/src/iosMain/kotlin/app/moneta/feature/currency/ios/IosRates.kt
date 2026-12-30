@@ -24,6 +24,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.moneta.core.designsystem.format.currencySymbol
+import app.moneta.core.designsystem.icon.MtIcon
 import app.moneta.core.designsystem.ios.ActionRow
 import app.moneta.core.designsystem.ios.CapsuleButton
 import app.moneta.core.designsystem.ios.EmptyNote
@@ -49,7 +50,6 @@ import app.moneta.core.designsystem.ios.LinkedItem
 import app.moneta.core.designsystem.ios.LinkedList
 import app.moneta.core.designsystem.ios.PressableRow
 import app.moneta.core.designsystem.ios.RowPlace
-import app.moneta.core.designsystem.ios.SfSymbol
 import app.moneta.core.designsystem.ios.ValueRow
 import app.moneta.core.designsystem.ios.WordsText
 import app.moneta.core.designsystem.ios.iosDayTitle
@@ -197,7 +197,7 @@ private fun Item(item: RateItem, onRetry: () -> Unit, onOpen: (String) -> Unit) 
         is RateItem.Hero -> IosHero(item.caption, item.rate)
         is RateItem.Chart -> GroupCell(RowPlace.Single) { RateChart(item.rates, item.spoken, Modifier.padding(16.dp)) }
         is RateItem.Day -> IosListRow(item.place, item.title, { onOpen(item.date.toString()) }, subtitle = item.source, amount = item.rate)
-        is RateItem.Empty -> EmptyNote("percent", item.title)
+        is RateItem.Empty -> EmptyNote("currency_exchange", item.title)
         RateItem.End -> Box(Modifier.height(item.height.dp))
     }
 }
@@ -206,7 +206,7 @@ private fun Item(item: RateItem, onRetry: () -> Unit, onOpen: (String) -> Unit) 
 private fun Problem(text: String, onRetry: () -> Unit) = Box(Modifier.padding(top = 8.dp)) {
     GroupCell(RowPlace.Single) {
         PressableRow(null) {
-            SfSymbol("exclamationmark.icloud.fill", 20f, IosTheme.colors.red)
+            MtIcon("cloud_off", size = 24.dp, tint = IosTheme.colors.red)
             WordsText(text, IosTheme.type.body, IosTheme.colors.label, Modifier.weight(1f))
             CapsuleButton("Повторить", onRetry, small = true)
         }

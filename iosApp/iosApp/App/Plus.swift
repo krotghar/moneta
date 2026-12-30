@@ -10,11 +10,11 @@ struct PlusAction {
     }
 
     let title: String
-    var symbol = "plus"
+    var symbol = "add"
     /// One item — it runs at once, more — «+» opens a menu of them.
     let items: [Item]
 
-    init(_ title: String, symbol: String = "plus", run: @escaping () -> Void) {
+    init(_ title: String, symbol: String = "add", run: @escaping () -> Void) {
         self.title = title
         self.symbol = symbol
         items = [Item(title: title, symbol: symbol, run: run)]
@@ -85,11 +85,11 @@ struct PlusStrip: View {
     }
 
     private func items(_ items: [PlusAction.Item]) -> some View {
-        ForEach(items) { Button($0.title, systemImage: $0.symbol, action: $0.run) }
+        ForEach(items) { Button($0.title, icon: $0.symbol, action: $0.run) }
     }
 
     private var sign: some View {
-        Image(systemName: action.symbol)
+        Image(mt: action.symbol)
             .font(.system(size: 19, weight: .semibold))
             .foregroundStyle(Color(.systemBackground))
             .frame(width: 40, height: 40)

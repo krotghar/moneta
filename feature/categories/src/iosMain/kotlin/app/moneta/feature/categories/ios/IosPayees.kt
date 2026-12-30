@@ -32,7 +32,6 @@ import app.moneta.core.designsystem.ios.RowAvatar
 import app.moneta.core.designsystem.ios.RowPlace
 import app.moneta.core.designsystem.ios.ScrollLink
 import app.moneta.core.designsystem.ios.ValueRow
-import app.moneta.core.designsystem.ios.sfSymbolOf
 import app.moneta.core.designsystem.theme.CategoryColor
 import app.moneta.core.model.payee.PayeeId
 import app.moneta.feature.categories.logic.PayeeRowUi
@@ -40,11 +39,11 @@ import app.moneta.feature.categories.logic.PayeesList
 import app.moneta.feature.categories.state.DirectoryEdits
 import app.moneta.feature.categories.state.PayeeNameViewModel
 import app.moneta.feature.categories.state.PayeeTableViewModel
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.launch
 import org.koin.core.Koin
 import org.koin.core.parameter.parametersOf
 import platform.UIKit.UIViewController
-import kotlin.uuid.Uuid
 
 /** What the list of payees asks of the native shell; the ids are UUID strings. */
 interface IosPayeesNavigator {
@@ -85,15 +84,15 @@ class IosPayeesScreen(koin: Koin, private val navigator: IosPayeesNavigator) : I
     fun search(text: String) = model.setQuery(text)
 
     private fun menu(row: PayeeRowUi): List<RowAction> = listOfNotNull(
-        RowAction("Изменить", "pencil") { navigator.openPayee(row.id.value.toString()) },
-        RowAction("Объединить с…", "arrow.triangle.merge") { navigator.mergePayee(row.id.value.toString()) }.takeIf { model.state.value.all.size > 1 },
-        RowAction("Удалить", "trash", destructive = true) { model.delete(row.id) }.takeIf { row.deletable },
+        RowAction("Изменить", "edit") { navigator.openPayee(row.id.value.toString()) },
+        RowAction("Объединить с…", "call_merge") { navigator.mergePayee(row.id.value.toString()) }.takeIf { model.state.value.all.size > 1 },
+        RowAction("Удалить", "delete", destructive = true) { model.delete(row.id) }.takeIf { row.deletable },
     )
 
     override val controller: UIViewController = content {
         val state by model.state.collectAsState()
         if (state.isLoading) return@content
-        val empty = if (state.query.isBlank()) PayeeItem.Empty("storefront.fill", "Получателей пока нет") else PayeeItem.Empty("magnifyingglass", "Ничего не найдено")
+        val empty = if (state.query.isBlank()) PayeeItem.Empty("storefront", "Получателей пока нет") else PayeeItem.Empty("search_off", "Ничего не найдено")
         PayeeList(link, state.rows, empty, ::menu) { navigator.openPayee(it.id.value.toString()) }
     }
 }
@@ -114,7 +113,7 @@ private fun PayeeList(link: ScrollLink, rows: List<PayeeRowUi>, empty: PayeeItem
                     actions = menu(item.row),
                     sign = {
                         val visual = item.row.visual
-                        RowAvatar(visual?.let { sfSymbolOf(it.icon) } ?: "storefront.fill", IosTheme.colors.category(visual?.color ?: CategoryColor.Graphite))
+                        RowAvatar(visual?.icon ?: "storefront", IosTheme.colors.category(visual?.color ?: CategoryColor.Graphite))
                     },
                 )
                 is PayeeItem.Empty -> EmptyNote(item.symbol, item.title)
@@ -226,7 +225,7 @@ class IosMergePage(koin: Koin, payeeId: String, host: IosPageHost) : IosFormPage
         val state by table.state.collectAsState()
         if (state.isLoading) return@content
         val rows = remember(state.rows) { state.rows.filter { it.id != id } }
-        PayeeList(link, rows, PayeeItem.Empty("magnifyingglass", "Ничего не найдено"), { emptyList() }, ::choose)
+        PayeeList(link, rows, PayeeItem.Empty("search_off", "Ничего не найдено"), { emptyList() }, ::choose)
     }
 }
 

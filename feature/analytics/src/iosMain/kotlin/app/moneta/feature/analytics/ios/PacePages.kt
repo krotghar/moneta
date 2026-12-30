@@ -114,7 +114,7 @@ internal fun envelopePage(koin: Koin, id: String, navigator: IosAnalyticsNavigat
         val report = data.report.pace
         val envelope = data.report.envelope
         if (envelope == null) {
-            +ReportItem.Empty("not-started", "wallet.bifold.fill", "Бюджет не начат")
+            +ReportItem.Empty("not-started", "account_balance_wallet", "Бюджет не начат")
             return@ReportPage
         }
         +bases(report, base, page)

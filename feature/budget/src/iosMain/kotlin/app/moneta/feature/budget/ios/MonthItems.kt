@@ -1,6 +1,7 @@
 package app.moneta.feature.budget.ios
 
 import app.moneta.core.designsystem.format.AmountSign
+import app.moneta.core.designsystem.icon.MtIcons
 import app.moneta.core.designsystem.ios.RowAction
 import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.money.Money
@@ -28,9 +29,9 @@ internal class MonthActions(
 
 internal fun notStartedItems(state: BudgetUiState.NotConfigured, current: YearMonth, actions: MonthActions): List<BudgetItem> = listOf(
     if (state.missingMainCurrency) {
-        BudgetItem.Empty("start", "wallet.bifold.fill", "Не выбрана основная валюта", null)
+        BudgetItem.Empty("start", "donut_large", "Не выбрана основная валюта", null)
     } else {
-        BudgetItem.Empty("start", "wallet.bifold.fill", "Бюджет ещё не начат", ButtonUi("Начать с ${RuDates.genitive(current)}", prominent = true) { actions.start(current) })
+        BudgetItem.Empty("start", "donut_large", "Бюджет ещё не начат", ButtonUi("Начать с ${RuDates.genitive(current)}", prominent = true) { actions.start(current) })
     },
 )
 
@@ -58,7 +59,7 @@ internal fun monthItems(state: BudgetUiState.Ready, current: YearMonth, quietOpe
 
 /** The last row of the envelope lists. */
 internal fun newCategoryRow(onClick: () -> Unit) =
-    LineUi("Новая категория", spoken = "Новая категория", sign = RowSign("plus", tone = Tone.Tint), titleTone = Tone.Tint, onClick = onClick)
+    LineUi("Новая категория", spoken = "Новая категория", sign = RowSign("add", tone = Tone.Tint), titleTone = Tone.Tint, onClick = onClick)
 
 private fun attention(state: BudgetUiState.Ready, current: YearMonth, actions: MonthActions): List<BudgetItem> {
     val rows = buildList {
@@ -70,7 +71,7 @@ private fun attention(state: BudgetUiState.Ready, current: YearMonth, actions: M
             val amount = (-loose.total).shown()
             add(
                 "loose" to LineUi(
-                    title, amount, phrase(title, amount), sign = RowSign("questionmark.circle.fill", tone = Tone.Todo), chevron = true, onClick = actions.uncategorized,
+                    title, amount, phrase(title, amount), sign = RowSign("help", tone = Tone.Todo), chevron = true, onClick = actions.uncategorized,
                 ),
             )
         }
@@ -78,12 +79,12 @@ private fun attention(state: BudgetUiState.Ready, current: YearMonth, actions: M
             val amount = expected.total.shown(AmountSign.Plus)
             val open = { actions.open(IosBudgetStep.Expected) }
             val about = expectedSubline(expected)
-            add("expected" to LineUi("Ожидается", amount, phrase("Ожидается до конца месяца", amount, about), about, sign = RowSign("calendar", tone = Tone.Quiet), onClick = open))
+            add("expected" to LineUi("Ожидается", amount, phrase("Ожидается до конца месяца", amount, about), about, sign = RowSign("event_repeat", tone = Tone.Quiet), onClick = open))
         }
         if (state.warnings.isNotEmpty()) {
             val codes = state.warnings.map { it.currency.value }.distinct().joinToString(", ")
             val note = "не учтено сумм: ${state.warnings.size}"
-            add("rates" to LineUi("Нет курса $codes", spoken = phrase("Нет курса $codes", note), subtitle = note, sign = RowSign("exclamationmark.triangle.fill", tone = Tone.Todo)))
+            add("rates" to LineUi("Нет курса $codes", spoken = phrase("Нет курса $codes", note), subtitle = note, sign = RowSign("warning", tone = Tone.Todo)))
         }
     }
     return card(rows)
@@ -92,11 +93,11 @@ private fun attention(state: BudgetUiState.Ready, current: YearMonth, actions: M
 private fun overspentRow(state: BudgetUiState.Ready, actions: MonthActions): LineUi {
     val total = state.overspent.map { minusOf(it, state.mainCurrency) }.sum(state.mainCurrency).shown()
     val single = state.overspent.singleOrNull()
-    val sign = RowSign(OVER_SYMBOL, tone = Tone.Over)
+    val sign = RowSign(MtIcons.WARNING, tone = Tone.Over)
     if (single == null) {
         val open = { actions.open(IosBudgetStep.Overspent) }
         val title = "Перерасход:\u00A0${state.overspent.size}"
-        return LineUi(title, spoken = phrase(title, total), subtitle = total, sign = sign, subtitleTone = Tone.Over, button = RowAction("Покрыть", "plus", run = open), onClick = open)
+        return LineUi(title, spoken = phrase(title, total), subtitle = total, sign = sign, subtitleTone = Tone.Over, button = RowAction("Покрыть", "add", run = open), onClick = open)
     }
     val name = single.name
     val note = "${overspending(single)} $total"
@@ -106,7 +107,7 @@ private fun overspentRow(state: BudgetUiState.Ready, actions: MonthActions): Lin
         subtitle = note,
         sign = sign,
         subtitleTone = Tone.Over,
-        button = RowAction("Покрыть", "plus") { actions.open(IosBudgetStep.move(single.categoryId)) },
+        button = RowAction("Покрыть", "add") { actions.open(IosBudgetStep.move(single.categoryId)) },
         onClick = { actions.open(IosBudgetStep.envelope(single.categoryId)) },
     )
 }
@@ -163,7 +164,7 @@ private fun envelopeRow(envelope: EnvelopeUi, state: BudgetUiState.Ready, curren
     val over = left.amountMinor < 0 && !state.isBeforeStart
     val note = envelopeNote(envelope)
     val id = envelope.categoryId
-    val details = RowAction("Подробнее", "list.bullet.rectangle") { actions.open(IosBudgetStep.details(id)) }
+    val details = RowAction("Подробнее", "info") { actions.open(IosBudgetStep.details(id)) }
     return LineUi(
         title = name,
         value = left.shown(),
@@ -175,8 +176,8 @@ private fun envelopeRow(envelope: EnvelopeUi, state: BudgetUiState.Ready, curren
         level = levelOf(envelope),
         actions = listOfNotNull(
             details,
-            RowAction("Записать трату", "square.and.pencil") { actions.newExpense(id) }.takeIf { state.month == current && !envelope.archived },
-            RowAction("Перевести", "arrow.left.arrow.right") { actions.open(IosBudgetStep.move(id)) }.takeIf { state.canEdit && canMove(envelope) },
+            RowAction("Записать трату", "add") { actions.newExpense(id) }.takeIf { state.month == current && !envelope.archived },
+            RowAction("Перевести", "swap_horiz") { actions.open(IosBudgetStep.move(id)) }.takeIf { state.canEdit && canMove(envelope) },
         ),
         onClick = if (state.canEdit) ({ actions.open(IosBudgetStep.envelope(id)) }) else details.run,
     )

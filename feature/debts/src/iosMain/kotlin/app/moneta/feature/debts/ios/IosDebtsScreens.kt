@@ -30,12 +30,12 @@ import app.moneta.feature.debts.list.DebtsUiState
 import app.moneta.feature.debts.list.DebtsViewModel
 import app.moneta.feature.debts.person.DebtPersonUiState
 import app.moneta.feature.debts.person.DebtPersonViewModel
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import org.koin.core.Koin
 import org.koin.core.parameter.parametersOf
 import platform.UIKit.UIViewController
-import kotlin.uuid.Uuid
 
 /** A screen of the debts for the native shell. */
 abstract class IosDebtsPage internal constructor() : IosScreen() {
@@ -65,7 +65,7 @@ class IosDebtsScreen(koin: Koin, private val openPerson: (id: String) -> Unit) :
                         item.place, item.name, { openPerson(item.id.value.toString()) }, subtitle = item.subtitle, amount = item.amount, second = item.converted, chevron = true,
                     ) { LetterAvatar(item.initial, item.color) }
                     is IosDebtsItem.Note -> GroupNote(item.text, color = IosTheme.colors.orange)
-                    IosDebtsItem.Empty -> EmptyNote("person.2.fill", "Долгов нет")
+                    IosDebtsItem.Empty -> EmptyNote("handshake", "Долгов нет")
                 }
             }
         }
@@ -126,8 +126,8 @@ class IosPersonScreen(koin: Koin, private val personId: String, private val navi
     private fun actions(item: IosPersonItem.Operation): List<RowAction> {
         val operation = item.id.value.toString()
         return listOf(
-            RowAction("Изменить", "pencil") { navigator.openOperation(operation) },
-            RowAction("Удалить", "trash", destructive = true) { navigator.deleteOperation(operation) },
+            RowAction("Изменить", "edit") { navigator.openOperation(operation) },
+            RowAction("Удалить", "delete", destructive = true) { navigator.deleteOperation(operation) },
         )
     }
 

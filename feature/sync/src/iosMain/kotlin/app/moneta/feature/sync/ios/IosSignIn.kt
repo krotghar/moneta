@@ -33,12 +33,12 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import app.moneta.core.designsystem.icon.MtIcon
 import app.moneta.core.designsystem.ios.CapsuleButton
 import app.moneta.core.designsystem.ios.IosScreen
 import app.moneta.core.designsystem.ios.IosText
 import app.moneta.core.designsystem.ios.IosTheme
 import app.moneta.core.designsystem.ios.LinkedColumn
-import app.moneta.core.designsystem.ios.SfSymbol
 import app.moneta.core.designsystem.ios.nativeKeyboard
 import app.moneta.core.designsystem.mapping.SIGN_IN_CODE_LENGTH
 import app.moneta.core.designsystem.mapping.SignInCheck
@@ -235,7 +235,7 @@ private fun ConfirmStage(found: SignInCheck.Found, texts: SignInDialogTexts, mod
 
 @Composable
 private fun DoneStage(texts: SignInDialogTexts, onClose: () -> Unit) {
-    SfSymbol("checkmark.circle.fill", 48f, IosTheme.colors.tint, Modifier.padding(top = 40.dp))
+    MtIcon("check_circle", Modifier.padding(top = 40.dp), size = 64.dp, tint = IosTheme.colors.tint)
     IosText(texts.doneTitle, IosTheme.type.title3, IosTheme.colors.label)
     IosText(texts.doneText, IosTheme.type.body.copy(textAlign = TextAlign.Center), IosTheme.colors.secondary)
     CapsuleButton("Готово", onClose, prominent = true, wide = true)

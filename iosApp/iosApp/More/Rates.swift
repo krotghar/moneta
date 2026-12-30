@@ -16,7 +16,7 @@ struct RatesView: View {
     var body: some View {
         ComposeScreen(textSize.isAccessibilitySize ? "Курсы" : "Курсы валют", kept.value.host.screen)
             .toolbar { UndoItem(shell: shell) }
-            .plus { PlusAction("Калькулятор валют", symbol: "plus.forwardslash.minus") { calculates = true } }
+            .plus { PlusAction("Калькулятор валют", symbol: "calculate") { calculates = true } }
             .onAppear(perform: kept.value.attachRefresh)
             .sheet(isPresented: $calculates) { CalculatorSheet(shell: shell) }
     }
@@ -56,7 +56,7 @@ struct RateView: View {
         ComposeScreen("\(currency) к драму", model.host.screen)
             .toolbar {
                 UndoItem(shell: shell)
-                ToolbarItem { Button("Задать курс", systemImage: "pencil") { model.form = RateForm(day: nil) }.tint(.primary) }
+                ToolbarItem { Button("Задать курс", icon: "edit") { model.form = RateForm(day: nil) }.tint(.primary) }
             }
             .plus { nil }
             .sheet(item: $model.form) { form in

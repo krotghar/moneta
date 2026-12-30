@@ -27,17 +27,16 @@ enum BudgetTabIcon {
     }
 
     private static func make(_ key: Key) -> UIImage {
-        guard let light = key.light else { return draw(.black, dot: nil).withRenderingMode(.alwaysTemplate) }
+        guard let light = key.light else { return draw(.black, dot: nil, chosen: key.chosen).withRenderingMode(.alwaysTemplate) }
         let traits = UITraitCollection(userInterfaceStyle: key.dark ? .dark : .light)
         // As the glass of the bar shows the tint and the label on the neighbours.
         let icon = (key.chosen ? UIColor(light: 0x176252, dark: 0x84E4CC) : UIColor(light: 0x0E0E0E, dark: 0xFFFFFF)).resolvedColor(with: traits)
-        return draw(icon, dot: light.color.resolvedColor(with: traits)).withRenderingMode(.alwaysOriginal)
+        return draw(icon, dot: light.color.resolvedColor(with: traits), chosen: key.chosen).withRenderingMode(.alwaysOriginal)
     }
 
-    private static func draw(_ color: UIColor, dot colorOfDot: UIColor?) -> UIImage {
+    private static func draw(_ color: UIColor, dot colorOfDot: UIColor?, chosen: Bool) -> UIImage {
         // The bar keeps its size at any size of the text.
-        let symbol = UIImage(systemName: Section.budget.symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 17, weight: .regular, scale: .large))!
-            .withTintColor(color, renderingMode: .alwaysOriginal)
+        let symbol = MtFont.image(Section.budget.symbol, filled: chosen).withTintColor(color, renderingMode: .alwaysOriginal)
         let size = CGSize(width: symbol.size.width + 2 * margin, height: symbol.size.height + 2 * margin)
         return UIGraphicsImageRenderer(size: size).image { context in
             symbol.draw(at: CGPoint(x: margin, y: margin))

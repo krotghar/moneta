@@ -11,7 +11,7 @@ struct EnvelopeEntity: AppEntity {
     var symbol: String?
 
     var displayRepresentation: DisplayRepresentation {
-        DisplayRepresentation(title: "\(name)", subtitle: group.map { "\($0)" }, image: symbol.map { .init(systemName: $0) })
+        DisplayRepresentation(title: "\(name)", subtitle: group.map { "\($0)" }, image: symbol.map { .init(data: MtFont.image($0).pngData() ?? Data(), isTemplate: true) })
     }
 }
 

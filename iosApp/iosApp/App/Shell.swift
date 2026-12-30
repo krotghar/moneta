@@ -179,10 +179,10 @@ final class Shell {
     /// The menu of the held «+».
     var quickItems: [PlusAction.Item] {
         [
-            .init(title: "Расход", symbol: "arrow.up.circle") { self.newOperation(.expense) },
-            .init(title: "Доход", symbol: "arrow.down.circle") { self.newOperation(.income) },
-            .init(title: "Перевод", symbol: "arrow.left.arrow.right") { self.newOperation(.transfer) },
-            .init(title: "Долг", symbol: "person.2") { self.newDebt() },
+            .init(title: "Расход", symbol: "remove") { self.newOperation(.expense) },
+            .init(title: "Доход", symbol: "add") { self.newOperation(.income) },
+            .init(title: "Перевод", symbol: "swap_horiz") { self.newOperation(.transfer) },
+            .init(title: "Долг", symbol: "handshake") { self.newDebt() },
         ]
     }
 }

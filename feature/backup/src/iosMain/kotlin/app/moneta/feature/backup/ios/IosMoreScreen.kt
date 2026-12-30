@@ -16,20 +16,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import app.moneta.core.designsystem.icon.MtIcon
 import app.moneta.core.designsystem.ios.FormColumn
 import app.moneta.core.designsystem.ios.GroupCell
 import app.moneta.core.designsystem.ios.GroupHeader
 import app.moneta.core.designsystem.ios.IosMetrics
 import app.moneta.core.designsystem.ios.IosPageQuestion
 import app.moneta.core.designsystem.ios.IosScreen
-import app.moneta.core.designsystem.ios.IosText
 import app.moneta.core.designsystem.ios.IosSwitch
+import app.moneta.core.designsystem.ios.IosText
 import app.moneta.core.designsystem.ios.IosTheme
 import app.moneta.core.designsystem.ios.MenuAnchor
 import app.moneta.core.designsystem.ios.MenuChoice
 import app.moneta.core.designsystem.ios.PressableRow
 import app.moneta.core.designsystem.ios.RowPlace
-import app.moneta.core.designsystem.ios.SfSymbol
 import app.moneta.core.designsystem.ios.WordsText
 import app.moneta.core.designsystem.ios.spokenAmount
 import app.moneta.core.designsystem.ios.spokenRow
@@ -106,32 +106,32 @@ class IosMoreScreen(koin: Koin, private val version: String, private val navigat
         FormColumn(link) {
             Rows(
                 "Бюджет",
-                { Row(it, "square.grid.2x2.fill", "Категории и группы", IosMorePlace.Categories) },
-                { Row(it, "repeat", "Регулярные платежи", IosMorePlace.Recurring, count(rules)) },
-                { Row(it, "storefront.fill", "Получатели", IosMorePlace.Payees, count(payees)) },
+                { Row(it, "category", "Категории и группы", IosMorePlace.Categories) },
+                { Row(it, "event_repeat", "Регулярные платежи", IosMorePlace.Recurring, count(rules)) },
+                { Row(it, "storefront", "Получатели", IosMorePlace.Payees, count(payees)) },
             )
             Rows(
                 "Инструменты",
-                { Row(it, "plus.forwardslash.minus", "Калькулятор валют", IosMorePlace.Calculator) },
-                { Row(it, "percent", "Курсы валют", IosMorePlace.Rates) },
+                { Row(it, "calculate", "Калькулятор валют", IosMorePlace.Calculator) },
+                { Row(it, "sync", "Курсы валют", IosMorePlace.Rates) },
                 { DefaultAccount(it, state) },
             )
             Rows(
                 "Семья",
-                { Row(it, "person.2.fill", "Синхронизация", IosMorePlace.Sync, subtitle = sync?.text ?: "Не подключена", alarm = sync?.tone == RowTone.Error) },
-                if (inFamily) ({ Row(it, "desktopcomputer", "Войти в веб-версию", IosMorePlace.SignInWeb) }) else null,
-                if (inFamily) ({ Row(it, "sparkles", "Подключить Claude или Gemini", IosMorePlace.SignInAssistant) }) else null,
+                { Row(it, "group", "Синхронизация", IosMorePlace.Sync, subtitle = sync?.text ?: "Не подключена", alarm = sync?.tone == RowTone.Error) },
+                if (inFamily) ({ Row(it, "computer", "Войти в веб-версию", IosMorePlace.SignInWeb) }) else null,
+                if (inFamily) ({ Row(it, "smart_toy", "Подключить Claude или Gemini", IosMorePlace.SignInAssistant) }) else null,
             )
             Rows(
                 "Данные",
-                { Row(it, "externaldrive.fill", "Резервная копия", IosMorePlace.Backup) },
+                { Row(it, "backup", "Резервная копия", IosMorePlace.Backup) },
                 { MainCurrency(it, state) },
             )
             Rows(
                 "Приложение",
                 { Reminder(it, reminder ?: false) },
-                if (reports) ({ MoreRow(it, "exclamationmark.bubble.fill", "Сообщить о проблеме", onClick = model::onReportProblem) }) else null,
-                { MoreRow(it, "info.circle.fill", "Версия", version, onClick = null) },
+                if (reports) ({ MoreRow(it, "bug_report", "Сообщить о проблеме", onClick = model::onReportProblem) }) else null,
+                { MoreRow(it, "system_update", "Версия", version, onClick = null) },
             )
         }
     }
@@ -140,7 +140,7 @@ class IosMoreScreen(koin: Koin, private val version: String, private val navigat
     private fun Reminder(place: RowPlace, enabled: Boolean) {
         val refused = enabled && notifications == false
         MoreRow(
-            place, "bell.fill", "Ждут «Провести»", subtitle = if (refused) "Уведомления запрещены в системе" else null, onClick = null,
+            place, "notifications", "Ждут «Провести»", subtitle = if (refused) "Уведомления запрещены в системе" else null, onClick = null,
             trailing = {
                 IosSwitch("Ждут «Провести»", enabled && notifications == true, answers) { on ->
                     model.setReminderEnabled(on)
@@ -154,13 +154,13 @@ class IosMoreScreen(koin: Koin, private val version: String, private val navigat
 
     @Composable
     private fun Row(place: RowPlace, symbol: String, title: String, target: IosMorePlace, value: String = "", subtitle: String? = null, alarm: Boolean = false) =
-        MoreRow(place, symbol, title, value, subtitle, if (alarm) IosTheme.colors.red else IosTheme.colors.secondary, "chevron.right") { navigator.open(target) }
+        MoreRow(place, symbol, title, value, subtitle, if (alarm) IosTheme.colors.red else IosTheme.colors.secondary, "chevron_right") { navigator.open(target) }
 
     @Composable
     private fun DefaultAccount(place: RowPlace, state: SettingsUiState.Loaded) {
         val chosen = state.defaultAccount
         val choices = state.accountOptions.map { account -> MenuChoice(account.name, account.id == chosen?.id) { model.setDefaultAccount(account.id) } }
-        PickRow(place, "creditcard.fill", "Счёт по умолчанию", chosen?.name ?: "нет счетов", choices)
+        PickRow(place, "account_balance_wallet", "Счёт по умолчанию", chosen?.name ?: "нет счетов", choices)
     }
 
     /** It is chosen once: afterwards the row only says it. */
@@ -178,7 +178,7 @@ class IosMoreScreen(koin: Koin, private val version: String, private val navigat
                 }
             }
         }
-        PickRow(place, "banknote.fill", "Основная валюта", chosen, choices)
+        PickRow(place, "currency_exchange", "Основная валюта", chosen, choices)
     }
 }
 
@@ -194,7 +194,7 @@ private fun Rows(title: String, vararg rows: (@Composable (RowPlace) -> Unit)?) 
 @Composable
 private fun PickRow(place: RowPlace, symbol: String, title: String, value: String, choices: List<MenuChoice>) {
     if (choices.isEmpty()) return MoreRow(place, symbol, title, value, onClick = null)
-    MenuAnchor("$title, $value", choices) { MoreRow(place, symbol, title, value, end = "chevron.up.chevron.down", onClick = null) }
+    MenuAnchor("$title, $value", choices) { MoreRow(place, symbol, title, value, end = "arrow_drop_down", onClick = null) }
 }
 
 /** A row with a plain symbol: these are places, not categories. */
@@ -215,7 +215,7 @@ private fun MoreRow(
     val spoken = listOfNotNull(title, value.ifEmpty { null }, subtitle?.let(::spokenAmount)).joinToString(", ")
     GroupCell(place, separatorInset = IosMetrics.TextInset) {
         PressableRow(onClick, Modifier.fillMaxWidth().spokenRow(spoken, onClick = onClick)) {
-            if (!type.huge) Box(Modifier.size(IosMetrics.Avatar), contentAlignment = Alignment.Center) { SfSymbol(symbol, 18f, colors.tint) }
+            if (!type.huge) Box(Modifier.size(IosMetrics.Avatar), contentAlignment = Alignment.Center) { MtIcon(symbol, size = 24.dp, tint = colors.tint) }
             Column(Modifier.weight(1f)) {
                 WordsText(title, type.body, colors.label)
                 if (subtitle != null) WordsText(subtitle, type.subheadline, subtitleColor)
@@ -225,7 +225,7 @@ private fun MoreRow(
                 IosText(value, type.body.copy(textAlign = TextAlign.End), colors.secondary, Modifier.widthIn(max = 130.dp), maxLines = 2)
             }
             trailing?.invoke()
-            if (end != null) SfSymbol(end, if (end == "chevron.right") 13f else 11f, colors.tertiary, bold = true)
+            if (end != null) MtIcon(end, size = 20.dp, tint = colors.tertiary)
         }
     }
 }

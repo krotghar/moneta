@@ -24,6 +24,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.unit.dp
 import app.moneta.core.designsystem.format.AmountSign
 import app.moneta.core.designsystem.format.formatAmount
+import app.moneta.core.designsystem.icon.MtIcon
 import app.moneta.core.designsystem.ios.CapsuleButton
 import app.moneta.core.designsystem.ios.EmptyNote
 import app.moneta.core.designsystem.ios.FittedText
@@ -37,10 +38,8 @@ import app.moneta.core.designsystem.ios.LinkedList
 import app.moneta.core.designsystem.ios.PressableRow
 import app.moneta.core.designsystem.ios.RowAvatar
 import app.moneta.core.designsystem.ios.RowPlace
-import app.moneta.core.designsystem.ios.SfSymbol
 import app.moneta.core.designsystem.ios.ValueRow
 import app.moneta.core.designsystem.ios.WordsText
-import app.moneta.core.designsystem.ios.sfSymbolOf
 import app.moneta.core.designsystem.ios.spokenAmount
 import app.moneta.core.designsystem.ios.spokenRow
 import app.moneta.core.designsystem.theme.CategoryColor
@@ -85,12 +84,12 @@ class IosAccountsScreen(koin: Koin, private val navigator: IosAccountsNavigator)
             is IosAccountsItem.Header -> GroupHeader(item.title, item.total, item.total?.let(::spokenAmount))
             is IosAccountsItem.Account -> AccountRow(item.item, item.place)
             is IosAccountsItem.Debts -> IosListRow(item.place, item.title, navigator::openDebts, subtitle = item.names, amount = item.amount, chevron = true) {
-                RowAvatar("person.2.fill", IosTheme.colors.category(CategoryColor.Graphite))
+                RowAvatar("handshake", IosTheme.colors.category(CategoryColor.Graphite))
             }
             is IosAccountsItem.HiddenToggle -> FoldRow("Скрытые", item.count, item.open) { hiddenOpen = !hiddenOpen }
             is IosAccountsItem.Note -> GroupNote(item.text, color = if (item.alarm) IosTheme.colors.orange else IosTheme.colors.secondary)
             IosAccountsItem.Empty -> Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                EmptyNote("creditcard.fill", "Счетов пока нет")
+                EmptyNote("account_balance_wallet", "Счетов пока нет")
                 CapsuleButton("Добавить счёт", navigator::newAccount)
             }
         }
@@ -105,7 +104,7 @@ class IosAccountsScreen(koin: Koin, private val navigator: IosAccountsNavigator)
                     WordsText(title, IosTheme.type.subheadline, IosTheme.colors.secondary)
                     FittedText(item.total, IosHeroStyle.Medium, IosTheme.colors.label)
                 }
-                SfSymbol("chevron.right", 13f, IosTheme.colors.tertiary, bold = true)
+                MtIcon("chevron_right", size = 20.dp, tint = IosTheme.colors.tertiary)
             }
         }
     }
@@ -121,7 +120,7 @@ class IosAccountsScreen(koin: Koin, private val navigator: IosAccountsNavigator)
         fraction = item.goal?.fraction,
         chevron = true,
         amountColor = if (item.balance.amountMinor < 0 && !item.neutralBalance) IosTheme.colors.red else IosTheme.colors.label,
-    ) { RowAvatar(sfSymbolOf(item.icon), IosTheme.colors.category(CategoryColor.Graphite)) }
+    ) { RowAvatar(item.icon, IosTheme.colors.category(CategoryColor.Graphite)) }
 }
 
 /** «Скрытые: 2» that unfolds the rows under it. */
@@ -141,7 +140,7 @@ internal fun FoldRow(title: String, count: Int, open: Boolean, onClick: () -> Un
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        SfSymbol(if (open) "chevron.down" else "chevron.right", 11f, tint, bold = true)
+        MtIcon(if (open) "expand_less" else "expand_more", size = 20.dp, tint = tint)
         WordsText("$title:\u00A0$count", IosTheme.type.subheadline, tint)
     }
 }

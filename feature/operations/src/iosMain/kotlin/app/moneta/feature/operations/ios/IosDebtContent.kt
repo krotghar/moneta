@@ -37,9 +37,9 @@ internal fun DebtForm(link: ScrollLink, state: DebtEntryUiState.Ready, left: Map
             }
             state.post?.takeIf { it.switchVisible }?.let { RememberAmount(it.switchOn, model::setRememberAmount) }
             ChipRow {
-                state.newPerson?.let { name -> Chip(name, "person.fill", selected = true) { onStep(EntryStep.NewPerson) } }
-                state.people.forEach { person -> Chip(person.name, "person.fill", person.selected) { model.selectPerson(person.id) } }
-                if (state.post == null && state.newPerson == null) Chip("Новый человек", "plus", selected = false) { onStep(EntryStep.NewPerson) }
+                state.newPerson?.let { name -> Chip(name, "person", selected = true) { onStep(EntryStep.NewPerson) } }
+                state.people.forEach { person -> Chip(person.name, "person", person.selected) { model.selectPerson(person.id) } }
+                if (state.post == null && state.newPerson == null) Chip("Новый человек", "add", selected = false) { onStep(EntryStep.NewPerson) }
             }
             Accounts(state.accounts, model::selectAccount, model::expandAccounts.takeIf { state.showMoreAccounts })
             state.envelope?.let { envelope ->

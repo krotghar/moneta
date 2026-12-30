@@ -28,6 +28,7 @@ import app.moneta.core.designsystem.component.OperationAvatar
 import app.moneta.core.designsystem.component.iconName
 import app.moneta.core.designsystem.format.AmountSign
 import app.moneta.core.designsystem.format.formatAmount
+import app.moneta.core.designsystem.icon.MtIcon
 import app.moneta.core.designsystem.ios.EmptyNote
 import app.moneta.core.designsystem.ios.FittedText
 import app.moneta.core.designsystem.ios.GroupCell
@@ -42,19 +43,17 @@ import app.moneta.core.designsystem.ios.RowAvatar
 import app.moneta.core.designsystem.ios.RowPlace
 import app.moneta.core.designsystem.ios.ScrollLink
 import app.moneta.core.designsystem.ios.SearchField
-import app.moneta.core.designsystem.ios.SfSymbol
 import app.moneta.core.designsystem.ios.SwipeRow
 import app.moneta.core.designsystem.ios.SwipeState
-import app.moneta.core.designsystem.ios.sfSymbolOf
 import app.moneta.core.designsystem.ios.spokenAmount
 import app.moneta.core.designsystem.ios.spokenRow
 import app.moneta.core.designsystem.ios.tabular
+import app.moneta.core.designsystem.mapping.PlannedRowUi
 import app.moneta.core.designsystem.theme.CategoryColor
 import app.moneta.core.model.operation.OperationId
 import app.moneta.core.model.recurring.OccurrenceKey
 import app.moneta.feature.operations.feed.FeedRow
 import app.moneta.feature.operations.feed.PlannedOperation
-import app.moneta.core.designsystem.mapping.PlannedRowUi
 import kotlinx.coroutines.flow.first
 
 /** What the rows of the feed do; the sheets and the screens they open are native. */
@@ -100,9 +99,9 @@ private fun IosFeedItem.menu(actions: FeedActions): List<RowAction> = when (this
     is IosFeedItem.Operation -> {
         val id = row.operationId
         listOfNotNull(
-            RowAction("Изменить", "pencil") { actions.open(id) },
+            RowAction("Изменить", "edit") { actions.open(id) },
             if (row.isDebt) null else RowAction("Повторить", "repeat") { actions.repeat(id) },
-            RowAction("Удалить", "trash", destructive = true) { actions.delete(id) },
+            RowAction("Удалить", "delete", destructive = true) { actions.delete(id) },
         )
     }
     is IosFeedItem.Occurrence -> if (due) {
@@ -137,7 +136,7 @@ private fun FeedItemView(item: IosFeedItem, link: ScrollLink, swipes: SwipeState
         is IosFeedItem.Occurrence -> if (item.due) AwaitingRow(item.row, item.place, actions) else ComingRow(item.row, item.place) { actions.openPlanned(item.row.key) }
         is IosFeedItem.Future -> FutureRow(item.row, item.place) { actions.open(item.row.operationId) }
         is IosFeedItem.Operation -> SwipedOperation(item, link, swipes, actions)
-        is IosFeedItem.Empty -> EmptyNote(if (item.search) "magnifyingglass" else "list.bullet", item.title)
+        is IosFeedItem.Empty -> EmptyNote(if (item.search) "search_off" else "receipt_long", item.title)
     }
 }
 
@@ -146,9 +145,9 @@ private fun UncategorizedRow(item: IosFeedItem.Uncategorized, onClick: () -> Uni
     val title = "Без категории:\u00A0${item.count}"
     GroupCell(RowPlace.Single, Modifier.padding(bottom = 7.dp)) {
         PressableRow(onClick, Modifier.spokenRow("$title, ${spokenAmount(item.total)}", onClick = onClick)) {
-            if (!IosTheme.type.huge) Row(Modifier.padding(horizontal = 5.dp)) { SfSymbol("questionmark.circle.fill", 19f, IosTheme.colors.orange) }
+            if (!IosTheme.type.huge) Row(Modifier.padding(horizontal = 5.dp)) { MtIcon("help", size = 24.dp, tint = IosTheme.colors.orange) }
             Amounts(Modifier.weight(1f), title, null, item.total, amountColor = IosTheme.colors.secondary)
-            SfSymbol("chevron.right", 13f, IosTheme.colors.tertiary, bold = true)
+            MtIcon("chevron_right", size = 20.dp, tint = IosTheme.colors.tertiary)
         }
     }
 }
@@ -169,7 +168,7 @@ private fun AboveLine(title: String, onClick: () -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        SfSymbol("chevron.up", 11f, tint, bold = true)
+        MtIcon("expand_less", size = 20.dp, tint = tint)
         IosText(title, IosTheme.type.subheadline, tint)
     }
 }
@@ -215,7 +214,7 @@ private fun SwipedOperation(item: IosFeedItem.Operation, link: ScrollLink, swipe
     val row = item.row
     val id = row.operationId
     val repeat = if (row.isDebt) null else remember(id, actions) { RowAction("Повторить", "repeat") { actions.repeat(id) } }
-    val delete = remember(id, actions) { RowAction("Удалить", "trash.fill", destructive = true) { actions.delete(id) } }
+    val delete = remember(id, actions) { RowAction("Удалить", "delete", destructive = true) { actions.delete(id) } }
     GroupCell(item.place, separatorInset = IosMetrics.TextInset) {
         SwipeRow(item.key, link, swipes, leading = repeat, trailing = delete) { onTap ->
             val open = onTap { actions.open(id) }
@@ -254,7 +253,7 @@ private fun FeedRow.spoken(): String =
 @Composable
 internal fun Sign(avatar: OperationAvatar) {
     val color = if (avatar is OperationAvatar.Category) avatar.color else CategoryColor.Blue
-    RowAvatar(sfSymbolOf(avatar.iconName), IosTheme.colors.category(color))
+    RowAvatar(avatar.iconName, IosTheme.colors.category(color))
 }
 
 /** The gap of «27 дек»: the two stay in one line. */
@@ -271,8 +270,8 @@ private fun AwaitingRow(row: PlannedRowUi, place: RowPlace, actions: FeedActions
 }
 
 private fun dueActions(row: PlannedRowUi, actions: FeedActions): List<RowAction> = listOf(
-    RowAction("Провести", "checkmark") { actions.post(row.key) },
-    RowAction("Пропустить", "forward.end") { actions.skip(row.key) },
+    RowAction("Провести", "check") { actions.post(row.key) },
+    RowAction("Пропустить", "event_busy") { actions.skip(row.key) },
 )
 
 private fun List<String>.joinPresent(): String = filter { it.isNotEmpty() }.joinToString(" · ")
@@ -301,7 +300,7 @@ private fun PlannedRow(
     val colors = IosTheme.colors
     GroupCell(place, separatorInset = IosMetrics.TextInset) {
         PressableRow(onClick, Modifier.spokenRow(listOf(shortTitle(title), spokenAmount(amount), subtitle).filter { it.isNotEmpty() }.joinToString(", "), actions, onClick)) {
-            RowAvatar(sfSymbolOf(icon), colors.category(color))
+            RowAvatar(icon, colors.category(color))
             Amounts(
                 Modifier.weight(1f), shortTitle(title), subtitle.takeIf { it.isNotEmpty() }, amount,
                 subtitleColor = if (late) colors.red else colors.secondary,

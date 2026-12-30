@@ -56,7 +56,7 @@ private struct MonthItems: ToolbarContent {
 
     var body: some ToolbarContent {
         ToolbarItemGroup {
-            Button("Предыдущий месяц", systemImage: "chevron.left", action: screen.previousMonth).tint(.primary)
+            Button("Предыдущий месяц", icon: "chevron_left", action: screen.previousMonth).tint(.primary)
             Menu(bar.title) {
                 ForEach(bar.months, id: \.title) { month in
                     Toggle(month.title, isOn: Binding { month.selected } set: { _ in screen.select(choice: month) })
@@ -65,7 +65,7 @@ private struct MonthItems: ToolbarContent {
             .menuOrder(.fixed)
             .tint(.primary)
             .accessibilityLabel("Месяц, \(bar.title)")
-            Button("Следующий месяц", systemImage: "chevron.right", action: screen.nextMonth).tint(.primary)
+            Button("Следующий месяц", icon: "chevron_right", action: screen.nextMonth).tint(.primary)
         }
     }
 }

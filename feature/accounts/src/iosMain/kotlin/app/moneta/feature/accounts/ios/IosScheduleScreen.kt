@@ -96,7 +96,7 @@ class IosScheduleScreen(koin: Koin, accountId: String) : IosAccountsPage(sheet =
                     is IosScheduleItem.Hero -> IosHero(item.caption, item.payment, notes = listOf(item.left))
                     IosScheduleItem.Titles -> Titles()
                     is IosScheduleItem.Payment -> Payment(item)
-                    is IosScheduleItem.Empty -> EmptyNote("calendar", item.text)
+                    is IosScheduleItem.Empty -> EmptyNote("calendar_month", item.text)
                 }
             }
         }

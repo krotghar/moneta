@@ -24,6 +24,7 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.unit.dp
 import app.moneta.core.designsystem.component.iconName
+import app.moneta.core.designsystem.icon.MtIcon
 import app.moneta.core.designsystem.ios.EmptyNote
 import app.moneta.core.designsystem.ios.GroupCell
 import app.moneta.core.designsystem.ios.GroupHeader
@@ -35,11 +36,9 @@ import app.moneta.core.designsystem.ios.IosTheme
 import app.moneta.core.designsystem.ios.LinkedList
 import app.moneta.core.designsystem.ios.RowAction
 import app.moneta.core.designsystem.ios.RowAvatar
-import app.moneta.core.designsystem.ios.SfSymbol
 import app.moneta.core.designsystem.ios.SwipeRow
 import app.moneta.core.designsystem.ios.SwipeState
 import app.moneta.core.designsystem.ios.ValueRow
-import app.moneta.core.designsystem.ios.sfSymbolOf
 import app.moneta.core.designsystem.ios.spokenAmount
 import app.moneta.feature.accounts.card.AccountCardUiState
 import app.moneta.feature.accounts.card.AccountCardViewModel
@@ -149,7 +148,7 @@ class IosAccountScreen(koin: Koin, private val accountId: String, private val na
     private fun menu(item: IosCardItem): List<RowAction> = when (item) {
         is IosCardItem.Operation -> {
             val id = item.id.value.toString()
-            listOf(RowAction("Изменить", "pencil") { navigator.openOperation(id) }) + listOfNotNull(repeat(item)) + delete(item)
+            listOf(RowAction("Изменить", "edit") { navigator.openOperation(id) }) + listOfNotNull(repeat(item)) + delete(item)
         }
         is IosCardItem.Planned -> occurrenceActions(item)
         else -> emptyList()
@@ -158,13 +157,13 @@ class IosAccountScreen(koin: Koin, private val accountId: String, private val na
     private fun repeat(item: IosCardItem.Operation): RowAction? =
         if (item.debt) null else RowAction("Повторить", "repeat") { navigator.repeatOperation(item.id.value.toString()) }
 
-    private fun delete(item: IosCardItem.Operation) = RowAction("Удалить", "trash", destructive = true) { navigator.deleteOperation(item.id.value.toString()) }
+    private fun delete(item: IosCardItem.Operation) = RowAction("Удалить", "delete", destructive = true) { navigator.deleteOperation(item.id.value.toString()) }
 
     private fun occurrenceActions(item: IosCardItem.Planned): List<RowAction> {
         val key = item.occurrence?.takeIf { item.due } ?: return emptyList()
         return listOf(
-            RowAction("Провести", "checkmark") { navigator.postOccurrence(key.recurringOperationId.value.toString(), key.date.toString()) },
-            RowAction("Пропустить", "forward.end") { card.skipInCard(key) },
+            RowAction("Провести", "check") { navigator.postOccurrence(key.recurringOperationId.value.toString(), key.date.toString()) },
+            RowAction("Пропустить", "event_busy") { card.skipInCard(key) },
         )
     }
 
@@ -187,7 +186,7 @@ class IosAccountScreen(koin: Koin, private val accountId: String, private val na
             is IosCardItem.Header -> if (item.add) GoalsHeader(item.title) else GroupHeader(item.title, item.total, item.total?.let(::spokenAmount))
             is IosCardItem.Goal -> IosListRow(
                 item.place, item.name, { navigator.openGoal(item.id.value.toString()) }, subtitle = item.line, amount = item.saved, fraction = item.fraction,
-            ) { if (!IosTheme.type.huge) Box(Modifier.padding(horizontal = 6.dp)) { SfSymbol("flag.fill", 18f, colors.tint) } }
+            ) { if (!IosTheme.type.huge) Box(Modifier.padding(horizontal = 6.dp)) { MtIcon("flag", size = 24.dp, tint = colors.tint) } }
             is IosCardItem.Line -> GroupCell(item.place) {
                 ValueRow(
                     item.title,
@@ -209,9 +208,9 @@ class IosAccountScreen(koin: Koin, private val accountId: String, private val na
                 amountColor = if (item.income) colors.income else colors.secondary,
                 subtitleColor = if (item.late) colors.red else colors.secondary,
                 actions = occurrenceActions(item),
-            ) { RowAvatar(sfSymbolOf(item.icon), colors.category(item.color)) }
+            ) { RowAvatar(item.icon, colors.category(item.color)) }
             is IosCardItem.Operation -> OperationRow(item, swipes)
-            IosCardItem.Empty -> EmptyNote("list.bullet", "Операций пока нет")
+            IosCardItem.Empty -> EmptyNote("receipt_long", "Операций пока нет")
         }
     }
 
@@ -236,7 +235,7 @@ class IosAccountScreen(koin: Koin, private val accountId: String, private val na
                     titleColor = if (item.uncategorized) colors.orange else colors.label,
                     amountColor = if (item.income) colors.income else colors.label,
                     actions = listOfNotNull(repeat, delete),
-                ) { RowAvatar(sfSymbolOf(item.avatar.iconName), colors.category(colorOf(item.avatar))) }
+                ) { RowAvatar(item.avatar.iconName, colors.category(colorOf(item.avatar))) }
             }
         }
     }

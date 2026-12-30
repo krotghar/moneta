@@ -30,9 +30,9 @@ struct PeriodSheet: View {
             .navigationTitle("Свой период")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Закрыть", systemImage: "xmark") { dismiss() }.tint(.primary) }
+                ToolbarItem(placement: .cancellationAction) { Button("Закрыть", icon: "close") { dismiss() }.tint(.primary) }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Показать", systemImage: "checkmark", role: .confirm) {
+                    Button("Показать", icon: "check", role: .confirm) {
                         _ = request.onPick(Self.iso(from), Self.iso(to))
                         dismiss()
                     }

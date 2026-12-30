@@ -102,7 +102,7 @@ internal class ReportPage<P, T>(
         }.items
     }
 
-    private fun nothing() = ReportItem.Empty("empty", "chart.bar.fill", "Пока нечего считать", "Добавить операцию", navigator::newOperation)
+    private fun nothing() = ReportItem.Empty("empty", "insights", "Пока нечего считать", "Добавить операцию", navigator::newOperation)
 
     private fun periodBar(data: ReportData<T>): ReportItem.Period {
         val period = data.period

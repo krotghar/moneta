@@ -26,8 +26,8 @@ struct RootView: View {
     }
 
     private func tab(_ section: Section, @ViewBuilder content: @escaping () -> some View) -> some TabContent<Section> {
-        Tab(section.title, systemImage: section.symbol, value: section) {
-            stack(section, content)
+        Tab(value: section) { stack(section, content) } label: {
+            Label { Text(section.title) } icon: { Image(mt: section.symbol, filled: shell.section == section) }
         }
     }
 

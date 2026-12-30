@@ -5,7 +5,6 @@ import app.moneta.core.designsystem.format.formatAmount
 import app.moneta.core.designsystem.ios.LinkedItem
 import app.moneta.core.designsystem.ios.RowAction
 import app.moneta.core.designsystem.ios.RowPlace
-import app.moneta.core.designsystem.ios.sfSymbolOf
 import app.moneta.core.designsystem.ios.spokenAmount
 import app.moneta.core.designsystem.mapping.CategoryVisual
 import app.moneta.core.designsystem.theme.CategoryColor
@@ -17,7 +16,7 @@ internal enum class Tone { Plain, Quiet, Over, Todo, Income, Tint }
 /** The sign at the start of a row: of a category in a circle, or a plain one of [tone]. */
 internal data class RowSign(val symbol: String, val color: CategoryColor? = null, val tone: Tone = Tone.Plain)
 
-internal fun CategoryVisual.sign() = RowSign(sfSymbolOf(icon), color)
+internal fun CategoryVisual.sign() = RowSign(icon, color)
 
 /** A row of the budget lists. [spoken] — the whole of it in one phrase. */
 internal data class LineUi(

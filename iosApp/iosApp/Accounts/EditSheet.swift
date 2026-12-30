@@ -89,7 +89,7 @@ struct EditSheet: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button("Закрыть", systemImage: "xmark") { model.leave() }
+                        Button("Закрыть", icon: "close") { model.leave() }
                             .tint(.primary)
                             .disabled(model.bar?.saving ?? false)
                             .confirmationDialog("Изменения не записаны", isPresented: $model.leaving, titleVisibility: .visible) {
@@ -98,7 +98,7 @@ struct EditSheet: View {
                             }
                     }
                     ToolbarItem(placement: .confirmationAction) {
-                        Button("Сохранить", systemImage: "checkmark", role: .confirm, action: save)
+                        Button("Сохранить", icon: "check", role: .confirm, action: save)
                             .disabled(!(model.bar?.canSave ?? false) || model.bar?.saving ?? false)
                     }
                 }
@@ -168,9 +168,9 @@ struct DayPicker: View {
             .navigationTitle(request.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Закрыть", systemImage: "xmark") { dismiss() }.tint(.primary) }
+                ToolbarItem(placement: .cancellationAction) { Button("Закрыть", icon: "close") { dismiss() }.tint(.primary) }
                 // Not at the first change: the wheels of the month and the year change the date too.
-                ToolbarItem(placement: .confirmationAction) { Button("Выбрать", systemImage: "checkmark", role: .confirm) { pick(chosen) } }
+                ToolbarItem(placement: .confirmationAction) { Button("Выбрать", icon: "check", role: .confirm) { pick(chosen) } }
             }
         }
         // The calendar does not scroll: with the largest text it needs the whole height.

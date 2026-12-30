@@ -30,11 +30,11 @@ import app.moneta.core.analytics.report.PlanFactReport
 import app.moneta.core.analytics.report.incomeExpense
 import app.moneta.core.analytics.report.planFact
 import app.moneta.core.designsystem.format.AmountSign
+import app.moneta.core.designsystem.icon.MtIcon
 import app.moneta.core.designsystem.ios.FittedText
 import app.moneta.core.designsystem.ios.GroupCell
 import app.moneta.core.designsystem.ios.IosTheme
 import app.moneta.core.designsystem.ios.RowPlace
-import app.moneta.core.designsystem.ios.SfSymbol
 import app.moneta.core.designsystem.ios.WholeWords
 import app.moneta.core.designsystem.ios.tabular
 import app.moneta.feature.analytics.state.RuMonths
@@ -92,7 +92,7 @@ internal fun planFactPage(koin: Koin, navigator: IosAnalyticsNavigator) = Report
 ) { data, _, _ ->
     val report = data.report as? PlanFactReport.Ready
     if (report == null) {
-        +ReportItem.Empty("not-started", "wallet.bifold.fill", "Бюджет не начат")
+        +ReportItem.Empty("not-started", "account_balance_wallet", "Бюджет не начат")
         return@ReportPage
     }
     // Steady overspending first, as the report itself puts it.
@@ -143,7 +143,7 @@ internal fun MatrixRow(ui: MatrixUi, place: RowPlace, onClick: (() -> Unit)?) {
                 val cell = cells?.get(index)
                 val style = type.subheadline.tabular().copy(textAlign = TextAlign.End)
                 Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.End), verticalAlignment = Alignment.CenterVertically) {
-                    if (cell?.over == true) SfSymbol("exclamationmark.circle.fill", 9f, colors.red)
+                    if (cell?.over == true) MtIcon("error", size = 12.dp, tint = colors.red)
                     val text = if (cells == null) RuMonths.short(month) else cell?.text ?: "—"
                     val color = if (cells == null || cell == null) colors.secondary else if (cell.over) colors.red else colors.label
                     FittedText(text, if (cell?.over == true) style.copy(fontWeight = type.headline.fontWeight) else style, color, Modifier.weight(1f, fill = false))

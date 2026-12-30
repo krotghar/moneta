@@ -37,11 +37,12 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import app.moneta.core.designsystem.icon.MtIcon
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlin.math.abs
-import kotlin.math.roundToInt
 
 /** One row of the list is open at a time; a scroll or a touch elsewhere closes it. */
 @Stable
@@ -188,6 +189,6 @@ private fun BoxScope.SwipeButton(action: RowAction, moved: Float, full: Boolean,
             .clearAndSetSemantics {},
         contentAlignment = if (full) (if (side == Alignment.CenterStart) Alignment.CenterEnd else Alignment.CenterStart) else Alignment.Center,
     ) {
-        SfSymbol(action.symbol, 18f, if (action.destructive) Color.White else colors.onTint, Modifier.padding(horizontal = if (full) 24.dp else 0.dp))
+        MtIcon(action.symbol, Modifier.padding(horizontal = if (full) 24.dp else 0.dp), size = 24.dp, tint = if (action.destructive) Color.White else colors.onTint)
     }
 }

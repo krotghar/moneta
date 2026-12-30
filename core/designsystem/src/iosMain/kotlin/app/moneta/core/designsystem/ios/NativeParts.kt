@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.UIKitInteropInteractionMode
 import androidx.compose.ui.viewinterop.UIKitInteropProperties
 import androidx.compose.ui.viewinterop.UIKitView
+import app.moneta.core.designsystem.icon.MtIcon
 import platform.UIKit.UIAction
 import platform.UIKit.UIButton
 import platform.UIKit.UIButtonTypeCustom
@@ -49,6 +50,13 @@ import platform.UIKit.UISegmentedControl
 import platform.UIKit.UIStepper
 import platform.UIKit.setAccessibilityLabel
 
+/** The icons of the system menus: the app draws them from the font of [app.moneta.core.designsystem.icon.MtIcon] and sets this at the start. */
+object NativeIcons {
+    var draw: (String) -> UIImage? = { null }
+
+    internal fun image(name: String): UIImage? = draw(name)
+}
+
 /** A line of a system menu; with [children] — a submenu, and [run] is not used. */
 class MenuChoice(
     val title: String,
@@ -59,7 +67,7 @@ class MenuChoice(
 )
 
 private fun MenuChoice.element(): UIMenuElement {
-    val image = symbol?.let { UIImage.systemImageNamed(it) }
+    val image = symbol?.let(NativeIcons::image)
     if (children.isNotEmpty()) {
         return UIMenu.menuWithTitle(title, image, identifier = null, options = 0u, children = children.map { it.element() })
     }
@@ -183,7 +191,7 @@ fun SearchField(text: String, onText: (String) -> Unit, placeholder: String, onC
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            SfSymbol("magnifyingglass", 16f, colors.secondary)
+            MtIcon("search", size = 20.dp, tint = colors.secondary)
             BasicTextField(
                 text,
                 onText,
@@ -204,7 +212,7 @@ fun SearchField(text: String, onText: (String) -> Unit, placeholder: String, onC
                 Box(
                     Modifier.size(28.dp).clickable(interactionSource = null, indication = null) { onText("") }.semantics { contentDescription = "Очистить" },
                     contentAlignment = Alignment.Center,
-                ) { SfSymbol("xmark.circle.fill", 15f, colors.secondary) }
+                ) { MtIcon("close", size = 20.dp, tint = colors.secondary) }
             }
         }
         Box(
