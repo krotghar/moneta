@@ -42,7 +42,8 @@ struct Caption: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
-            if let symbol { Image(mt: symbol).foregroundStyle(tint) }
+            // The icon has no baseline of its own: a fifth of it goes under the line, as a letter with a tail.
+            if let symbol { Image(mt: symbol, size: 20).foregroundStyle(tint).alignmentGuide(.firstTextBaseline) { $0.height * 0.8 } }
             Name(text: text).foregroundStyle(alarm ? Color.overspent : .secondary)
         }
         .font(.system(size: 15, weight: .semibold))
@@ -103,6 +104,7 @@ struct PlusSign: View {
                 Image(mt: "add_circle", size: 58, filled: true).frame(width: 52, height: 52).widgetAccentable()
             }
         }
+        .accessibilityElement()
         .accessibilityLabel("Новая операция")
     }
 }

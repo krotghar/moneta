@@ -78,9 +78,9 @@ struct PlusStrip: View {
 
     @ViewBuilder private var plus: some View {
         if action.items.count > 1 {
-            Menu { items(action.items) } label: { sign }.menuOrder(.fixed)
+            Menu { items(action.items) } label: { sign }.menuOrder(.fixed).accessibilityLabel(action.title)
         } else {
-            Menu { items(shell.quickItems) } label: { sign } primaryAction: { action.items.first?.run() }.menuOrder(.fixed)
+            Menu { items(shell.quickItems) } label: { sign } primaryAction: { action.items.first?.run() }.menuOrder(.fixed).accessibilityLabel(action.title)
         }
     }
 
@@ -94,7 +94,6 @@ struct PlusStrip: View {
             .foregroundStyle(Color(.systemBackground))
             .frame(width: 40, height: 40)
             .background(.tint, in: .circle)
-            .accessibilityLabel(action.title)
     }
 
     private func side(@ViewBuilder _ content: () -> some View) -> some View {

@@ -43,7 +43,7 @@ private struct EnvelopeView: View {
         if let (envelope, left) = shown {
             Gauge(value: left.over ? 0 : left.level) {} currentValueLabel: {
                 VStack(spacing: 0) {
-                    Image(mt: left.over ? "error" : envelope.symbol, size: 20)
+                    Image(mt: left.over ? "error" : envelope.symbol, size: 17)
                     Text(left.short ?? "").font(.system(size: 12, weight: .semibold)).monospacedDigit().minimumScaleFactor(0.6).lineLimit(1)
                 }
                 .privacySensitive()
