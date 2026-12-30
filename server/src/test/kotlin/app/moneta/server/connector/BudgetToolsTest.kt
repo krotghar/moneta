@@ -165,7 +165,7 @@ class BudgetToolsTest {
                 put("free", view.free.total.text())
                 putJsonObject("totals") {
                     put("allocated", view.envelopes.map { it.allocated.total }.sum(AMD).text())
-                    put("spent", (-lines.filter { it.amountMinor < 0 }.sum(AMD)).text())
+                    put("spent", (-view.envelopes.map { it.activity.total }.sum(AMD)).text())
                     put("refunds", refunds.text())
                     put("available", view.envelopes.map { it.available.total }.sum(AMD).text())
                 }
