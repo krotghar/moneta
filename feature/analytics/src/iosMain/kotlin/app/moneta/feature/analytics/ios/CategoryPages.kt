@@ -48,7 +48,7 @@ internal fun categoriesPage(koin: Koin, navigator: IosAnalyticsNavigator) = Repo
     tagChip(data.refs, params.tagId) { tag -> page.choose { it.copy(tagId = tag) } }
     +ReportItem.Hero("Всего ${spanText(report.clip)}", report.total.text(), listOfNotNull(deltaNote(report.totalDelta, average, againstText(base, report.clip, data.today))))
     if (report.rows.isEmpty()) {
-        +ReportItem.Empty("none", "chart.bar.fill", "Расходов нет")
+        +ReportItem.Empty("none", "bar_chart", "Расходов нет")
         return@ReportPage
     }
     val most = report.rows.maxOf { it.amount.amountMinor }.coerceAtLeast(1).toFloat()

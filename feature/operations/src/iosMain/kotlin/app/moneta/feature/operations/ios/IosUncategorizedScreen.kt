@@ -38,10 +38,10 @@ class IosUncategorizedScreen(koin: Koin, private val navigator: IosUncategorized
                 title = row.title,
                 subtitle = listOf(day, row.subtitle).filter { it.isNotEmpty() }.joinToString(" · "),
                 place = RowPlace.of(index, rows.size),
-                symbol = "questionmark.circle.fill",
+                symbol = "help",
                 value = formatAmount(row.amount, AmountSign.Minus),
                 checkable = false,
-                menu = listOf(RowAction("Изменить", "pencil") { navigator.openOperation(id) }),
+                menu = listOf(RowAction("Изменить", "edit") { navigator.openOperation(id) }),
             ) { navigator.chooseCategory(id) }
         }
     }

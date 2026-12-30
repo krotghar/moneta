@@ -24,8 +24,8 @@ private struct FeedView: View {
                 SyncProblemItem(family: family, shell: shell)
                 UndoItem(shell: shell)
                 ToolbarItemGroup {
-                    Button("Поиск", systemImage: "magnifyingglass", action: host.screen.toggleSearch).tint(.primary)
-                    Button("Регулярные платежи", systemImage: "repeat") { shell.push(Place.recurring) }.tint(.primary)
+                    Button("Поиск", icon: "search", action: host.screen.toggleSearch).tint(.primary)
+                    Button("Регулярные платежи", icon: "event_repeat") { shell.push(Place.recurring) }.tint(.primary)
                 }
             }
             .plus { nil }
@@ -81,7 +81,7 @@ private struct CategorySheet: View {
         NavigationStack {
             PickView(title: "Категория", screen: host.screen, search: host.screen.search)
                 .toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button("Закрыть", systemImage: "xmark") { dismiss() }.tint(.primary) }
+                    ToolbarItem(placement: .cancellationAction) { Button("Закрыть", icon: "close") { dismiss() }.tint(.primary) }
                 }
         }
         .onChange(of: picked.done) { dismiss() }

@@ -197,7 +197,7 @@ extension ComposeScrollController: UIContextMenuInteractionDelegate {
         let row = CGRect(x: 16, y: menu.top, width: content.view.bounds.width - 32, height: menu.height)
         let configuration = UIContextMenuConfiguration(identifier: NSValue(cgRect: row), previewProvider: nil) { _ in
             UIMenu(children: menu.actions.map { action in
-                UIAction(title: action.title, image: UIImage(systemName: action.symbol), attributes: action.destructive ? .destructive : []) { _ in action.run() }
+                UIAction(title: action.title, image: MtFont.image(action.symbol), attributes: action.destructive ? .destructive : []) { _ in action.run() }
             })
         }
         return configuration

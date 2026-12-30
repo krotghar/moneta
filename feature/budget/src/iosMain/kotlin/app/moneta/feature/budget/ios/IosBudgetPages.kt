@@ -23,8 +23,8 @@ import app.moneta.feature.budget.state.MoveChipKind
 import app.moneta.feature.budget.state.MoveEnd
 import app.moneta.feature.budget.state.MoveEndUi
 import app.moneta.feature.budget.state.QuickKind
-import app.moneta.feature.budget.state.quickAmountsOf
 import app.moneta.feature.budget.state.over
+import app.moneta.feature.budget.state.quickAmountsOf
 import app.moneta.feature.budget.ui.AmountExpression
 import app.moneta.feature.budget.ui.RuDates
 import app.moneta.feature.budget.ui.expectedSheetTitle
@@ -304,7 +304,7 @@ internal class IosMovePage(private val models: BudgetModels, id: CategoryId, pri
             value = value,
             spoken = phrase("$label: $name", if (value.isEmpty()) null else "станет $value"),
             overline = label,
-            sign = end?.let(::signOf) ?: RowSign("questionmark.circle", tone = Tone.Tint),
+            sign = end?.let(::signOf) ?: RowSign("add", tone = Tone.Tint),
             titleTone = if (end == null) Tone.Tint else Tone.Plain,
             valueTone = if (over) Tone.Over else Tone.Quiet,
             alarm = over,
@@ -421,7 +421,7 @@ internal fun canSave(state: BudgetUiState.Ready, move: EnvelopeMove): Boolean {
 
 private fun nameOf(end: MoveEndUi): String = end.envelope?.name ?: "Свободно"
 
-private fun signOf(end: MoveEndUi): RowSign = end.envelope?.visual?.sign() ?: RowSign("wallet.bifold.fill", CategoryColor.entries.first())
+private fun signOf(end: MoveEndUi): RowSign = end.envelope?.visual?.sign() ?: RowSign("account_balance_wallet", CategoryColor.entries.first())
 
 /** «Распределить»: nothing is written before ✓. The free money over the list is native. */
 internal class IosAssignPage(private val models: BudgetModels, private val host: IosBudgetNavigator) : IosBudgetPage() {
@@ -482,7 +482,7 @@ internal class IosAssignPage(private val models: BudgetModels, private val host:
             onClear = { edit { clear() } },
             doneEnabled = state != null,
             doneLabel = if (state?.isLast == true) "Скрыть клавиатуру" else "Дальше",
-            doneSymbol = if (state?.isLast == true) "keyboard.chevron.compact.down" else "arrow.down",
+            doneSymbol = if (state?.isLast == true) "keyboard_hide" else "arrow_downward",
         )
     }
 }

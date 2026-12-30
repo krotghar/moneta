@@ -102,6 +102,6 @@ private fun RuleRow(item: RuleItem.Row, onClick: () -> Unit) {
 
 @Composable
 private fun NoRules(onNew: () -> Unit) = Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-    EmptyNote("repeat", "Регулярных пока нет")
+    EmptyNote("event_repeat", "Регулярных пока нет")
     CapsuleButton("Новое правило", onNew, Modifier.padding(horizontal = 32.dp))
 }

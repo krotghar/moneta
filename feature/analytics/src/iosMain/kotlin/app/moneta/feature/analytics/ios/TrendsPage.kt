@@ -18,7 +18,7 @@ internal fun trendsPage(koin: Koin, navigator: IosAnalyticsNavigator) = ReportPa
 ) { data, _, _ ->
     val report = when (val report = data.report) {
         is TrendsReport.NotEnoughHistory -> {
-            +ReportItem.Empty("short", "chart.line.uptrend.xyaxis", "Полных месяцев ${report.fullMonths} из ${report.required}")
+            +ReportItem.Empty("short", "trending_up", "Полных месяцев ${report.fullMonths} из ${report.required}")
             return@ReportPage
         }
         is TrendsReport.Ready -> report
@@ -43,7 +43,7 @@ internal fun trendsPage(koin: Koin, navigator: IosAnalyticsNavigator) = ReportPa
         header("flat", "Без явного тренда")
         rows(report.withoutTrend.map { RowUi("flat-${it.value}", data.refs.categoryName(it), sign = data.refs.sign(it), chevron = true, onClick = open(it.text())) })
     }
-    if (report.rising.isEmpty() && report.falling.isEmpty() && report.withoutTrend.isEmpty()) +ReportItem.Empty("none", "chart.bar.fill", "Расходов нет")
+    if (report.rising.isEmpty() && report.falling.isEmpty() && report.withoutTrend.isEmpty()) +ReportItem.Empty("none", "trending_up", "Расходов нет")
 }
 
 /** «Растёт на ≈ 4 200 ֏ в месяц · 5 мес. подряд». */

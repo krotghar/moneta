@@ -1,10 +1,14 @@
 package app.moneta.feature.operations.ios
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import app.moneta.core.designsystem.icon.MtIcon
 import app.moneta.core.designsystem.ios.EmptyNote
 import app.moneta.core.designsystem.ios.FittedText
 import app.moneta.core.designsystem.ios.GroupCell
@@ -19,8 +23,6 @@ import app.moneta.core.designsystem.ios.RowAction
 import app.moneta.core.designsystem.ios.RowAvatar
 import app.moneta.core.designsystem.ios.RowPlace
 import app.moneta.core.designsystem.ios.ScrollLink
-import app.moneta.core.designsystem.ios.SfSymbol
-import app.moneta.core.designsystem.ios.sfSymbolOf
 import app.moneta.core.designsystem.ios.spokenAmount
 import app.moneta.core.designsystem.ios.spokenRow
 import app.moneta.core.designsystem.ios.tabular
@@ -30,9 +32,6 @@ import app.moneta.feature.operations.picker.PayeePickerState
 import app.moneta.feature.operations.picker.PayeePickerViewModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
 
 /** A line of the lists the entry opens: categories, payees, tags. */
 internal sealed interface PickItem : LinkedItem {
@@ -74,7 +73,7 @@ internal fun PickList(link: ScrollLink, items: List<PickItem>, emptyTitle: Strin
                 is PickItem.Row -> PickRow(item)
             }
         }
-        if (items.isEmpty()) item(key = "empty") { EmptyNote("magnifyingglass", emptyTitle) }
+        if (items.isEmpty()) item(key = "empty") { EmptyNote("search_off", emptyTitle) }
     }
 }
 
@@ -92,7 +91,7 @@ private fun PickRow(item: PickItem.Row) {
                 if (large) PickValue(item)
             }
             if (!large) PickValue(item)
-            if (item.checkable) SfSymbol("checkmark", 15f, if (item.checked) colors.tint else Color.Transparent, bold = true)
+            if (item.checkable) MtIcon("check", size = 20.dp, tint = if (item.checked) colors.tint else Color.Transparent)
         }
     }
 }
@@ -107,7 +106,7 @@ private fun PickValue(item: PickItem.Row) {
 
 /** «Nothing» as the first choice of a list. */
 internal fun noneRow(title: String, checked: Boolean, onPick: () -> Unit): List<PickItem> =
-    listOf(PickItem.Row("none", title, RowPlace.Single, symbol = "circle.slash", checked = checked, onPick = onPick), PickItem.Gap("gap-none"))
+    listOf(PickItem.Row("none", title, RowPlace.Single, symbol = "block", checked = checked, onPick = onPick), PickItem.Gap("gap-none"))
 
 /** The payees by the search: a new name first, then the known ones. */
 internal fun payeeItems(
@@ -130,7 +129,7 @@ internal fun payeeItems(
             key = item.id.value.toString(),
             title = item.name,
             place = RowPlace.of(index, list.items.size),
-            symbol = visual?.let { sfSymbolOf(it.icon) } ?: "storefront.fill",
+            symbol = visual?.icon ?: "storefront",
             color = visual?.color ?: CategoryColor.Graphite,
         ) { onPick(payees.pickOf(item)) }
     }

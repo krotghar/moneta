@@ -37,6 +37,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import app.moneta.core.designsystem.icon.MtIcon
 import app.moneta.core.designsystem.ios.BigAmount
 import app.moneta.core.designsystem.ios.CapsuleButton
 import app.moneta.core.designsystem.ios.GroupCell
@@ -49,14 +50,13 @@ import app.moneta.core.designsystem.ios.LinkedList
 import app.moneta.core.designsystem.ios.RowAction
 import app.moneta.core.designsystem.ios.RowPlace
 import app.moneta.core.designsystem.ios.ScrollLink
-import app.moneta.core.designsystem.ios.SfSymbol
 import app.moneta.core.designsystem.ios.WholeWords
 import app.moneta.core.designsystem.ios.accessibility
 import app.moneta.core.designsystem.ios.spokenAmount
 import app.moneta.core.designsystem.ios.spokenRow
 import app.moneta.core.designsystem.ios.tabular
 
-internal const val OVER_SYMBOL = "exclamationmark.circle.fill"
+internal const val OVER_SYMBOL = "error"
 
 @Composable
 internal fun Tone.color(): Color = IosTheme.colors.let {
@@ -105,7 +105,7 @@ private fun BudgetItemView(item: BudgetItem) = when (item) {
         verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        SfSymbol(item.symbol, 40f, IosTheme.colors.tertiary)
+        MtIcon(item.symbol, size = 48.dp, tint = IosTheme.colors.tertiary)
         WholeWords(item.title, IosTheme.type.title3.copy(textAlign = TextAlign.Center), IosTheme.colors.label)
         item.button?.let { CapsuleButton(it.title, it.run, prominent = true) }
     }
@@ -127,7 +127,7 @@ internal fun LineRow(ui: LineUi, place: RowPlace) {
                 if (!stacked) ui.sign?.let { Sign(it) }
                 Texts(ui, stacked)
                 if (ui.button != null && !type.large) CapsuleButton(ui.button.title, ui.button.run, small = true)
-                if (ui.checked) SfSymbol("checkmark", 15f, IosTheme.colors.tint, bold = true)
+                if (ui.checked) MtIcon("check", size = 20.dp, tint = IosTheme.colors.tint)
                 if (ui.chevron) Chevron()
             }
             ui.level?.let { LevelBar(it, ui.alarm, Modifier.padding(start = inset, end = IosMetrics.Margin, bottom = 10.dp)) }
@@ -149,14 +149,14 @@ private fun Pressable(onClick: (() -> Unit)?, modifier: Modifier, content: @Comp
 }
 
 @Composable
-internal fun Chevron() = SfSymbol("chevron.right", 13f, IosTheme.colors.tertiary, bold = true)
+internal fun Chevron() = MtIcon("chevron_right", size = 20.dp, tint = IosTheme.colors.tertiary)
 
 @Composable
 internal fun Sign(sign: RowSign) {
     if (sign.color != null) {
         IosAvatar(sign.symbol, IosTheme.colors.category(sign.color))
     } else {
-        Box(Modifier.size(IosMetrics.Avatar), contentAlignment = Alignment.Center) { SfSymbol(sign.symbol, 19f, sign.tone.color()) }
+        Box(Modifier.size(IosMetrics.Avatar), contentAlignment = Alignment.Center) { MtIcon(sign.symbol, size = 24.dp, tint = sign.tone.color()) }
     }
 }
 
@@ -167,7 +167,7 @@ private fun RowScope.Texts(ui: LineUi, stacked: Boolean) {
     val value = @Composable {
         if (ui.value.isNotEmpty()) {
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (ui.alarm) SfSymbol(OVER_SYMBOL, 13f, IosTheme.colors.red)
+                if (ui.alarm) MtIcon(OVER_SYMBOL, size = 16.dp, tint = IosTheme.colors.red)
                 val style = (if (ui.valueBold || ui.alarm) type.headline else type.body).tabular()
                 if (stacked) BigAmount(ui.value, ui.valueTone.color(), least = 0f) else IosText(ui.value, style, ui.valueTone.color(), maxLines = 1)
             }
@@ -204,7 +204,7 @@ private fun Header(item: BudgetItem.Header) {
     ) {
         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
             WholeWords(item.title, IosTheme.type.headline, IosTheme.colors.label, Modifier.weight(1f, fill = false))
-            if (open != null) SfSymbol("chevron.right", 11f, IosTheme.colors.tertiary, bold = true)
+            if (open != null) MtIcon("chevron_right", size = 20.dp, tint = IosTheme.colors.tertiary)
         }
         if (item.total != null && !IosTheme.type.accessibility) IosText(item.total, IosTheme.type.subheadline.tabular(), IosTheme.colors.secondary, maxLines = 1)
     }
@@ -215,7 +215,7 @@ private fun FreeCard(item: BudgetItem.Free) {
     val colors = IosTheme.colors
     val large = IosTheme.type.large
     GroupCell(RowPlace.Single, Modifier.padding(bottom = 12.dp)) {
-        Pressable(item.onClick, Modifier.spokenRow(phrase("${item.label} ${item.amount}"), listOf(RowAction(item.button.title, "plus", run = item.button.run)), item.onClick)) {
+        Pressable(item.onClick, Modifier.spokenRow(phrase("${item.label} ${item.amount}"), listOf(RowAction(item.button.title, "add", run = item.button.run)), item.onClick)) {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = IosMetrics.Margin, vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -320,7 +320,7 @@ private fun Toggle(item: BudgetItem.Toggle) {
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        SfSymbol(if (item.open) "chevron.down" else "chevron.right", 11f, tint, bold = true)
+        MtIcon(if (item.open) "expand_less" else "expand_more", size = 20.dp, tint = tint)
         WholeWords(item.title, IosTheme.type.subheadline, tint)
     }
 }

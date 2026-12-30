@@ -26,10 +26,10 @@ private struct FreeView: View {
     private var lock: some View {
         VStack(alignment: .leading, spacing: 1) {
             if let month = entry.month, let free = month.free {
-                Label(month.lacking ? "Не хватает" : "Свободно", systemImage: month.lacking ? "exclamationmark.circle.fill" : "wallet.bifold.fill").font(.subheadline)
+                Label(month.lacking ? "Не хватает" : "Свободно", icon: month.lacking ? "error" : "account_balance_wallet", size: 18).font(.subheadline)
                 Text(free).font(.title3.weight(.semibold)).monospacedDigit().minimumScaleFactor(0.5).privacySensitive()
             } else {
-                Label(entry.month?.spoken ?? "Откройте moneta.", systemImage: "wallet.bifold.fill").font(.subheadline)
+                Label(entry.month?.spoken ?? "Откройте moneta.", icon: "account_balance_wallet", size: 18).font(.subheadline)
             }
         }
         .lineLimit(1)

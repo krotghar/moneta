@@ -5,6 +5,6 @@ struct SectionStub: View {
     let title: String
 
     var body: some View {
-        ContentUnavailableView(title, systemImage: "square.dashed").navigationTitle(title)
+        ContentUnavailableView { Label(title, icon: "category", size: 48) }.navigationTitle(title)
     }
 }

@@ -41,6 +41,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
+import app.moneta.core.designsystem.icon.MtIcon
 
 /** The place of a row in its group: the corners of an `insetGrouped` list. */
 @Immutable
@@ -188,7 +189,7 @@ fun EmptyNote(symbol: String, text: String, modifier: Modifier = Modifier) {
         verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        SfSymbol(symbol, 36f, IosTheme.colors.tertiary)
+        MtIcon(symbol, size = 48.dp, tint = IosTheme.colors.tertiary)
         IosText(text, IosTheme.type.title3.copy(textAlign = TextAlign.Center), IosTheme.colors.label)
     }
 }

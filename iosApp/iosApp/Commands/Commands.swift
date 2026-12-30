@@ -103,7 +103,7 @@ private struct ExpenseCard: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            if let symbol { Image(systemName: symbol).font(.title3).foregroundStyle(Color.accentColor) }
+            if let symbol { Image(mt: symbol).foregroundStyle(Color.accentColor) }
             VStack(alignment: .leading, spacing: 2) {
                 Text(expense.envelope).font(.headline).lineLimit(2)
                 Text(expense.account).foregroundStyle(.secondary).lineLimit(1)
@@ -120,5 +120,5 @@ private struct ExpenseCard: View {
         .padding()
     }
 
-    private func alarm(_ text: String) -> some View { Label(text, systemImage: "exclamationmark.circle.fill").foregroundStyle(Color.overspent) }
+    private func alarm(_ text: String) -> some View { Label(text, icon: "error", size: 18).foregroundStyle(Color.overspent) }
 }

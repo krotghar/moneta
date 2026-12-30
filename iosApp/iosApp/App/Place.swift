@@ -16,11 +16,11 @@ enum Section: Hashable, CaseIterable {
 
     var symbol: String {
         switch self {
-        case .operations: "list.bullet"
-        case .accounts: "creditcard.fill"
-        case .budget: "wallet.bifold.fill"
-        case .analytics: "chart.bar.fill"
-        case .more: "ellipsis"
+        case .operations: "receipt_long"
+        case .accounts: "account_balance_wallet"
+        case .budget: "donut_large"
+        case .analytics: "bar_chart"
+        case .more: "menu"
         }
     }
 }

@@ -31,7 +31,7 @@ internal fun recurringPage(koin: Koin, navigator: IosAnalyticsNavigator) = Repor
 ) { data, _, page ->
     val report = data.report
     if (report.patterns.isEmpty()) {
-        +ReportItem.Empty("none", "repeat", "Повторов пока не видно")
+        +ReportItem.Empty("none", "event_repeat", "Повторов пока не видно")
     } else {
         val main = data.book.mainCurrency
         fun yearly(list: List<RecurringPattern>) = Money(list.sumOf { it.annualCost?.amountMinor ?: 0L }, main)
@@ -93,7 +93,7 @@ internal fun patternPage(koin: Koin, id: String, navigator: IosAnalyticsNavigato
 ) { data, _, page ->
     val pattern = data.report
     if (pattern == null) {
-        +ReportItem.Empty("none", "repeat", "Повторов пока не видно")
+        +ReportItem.Empty("none", "event_repeat", "Повторов пока не видно")
         return@ReportPage
     }
     val refs = data.refs

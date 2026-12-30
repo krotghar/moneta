@@ -19,6 +19,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import app.moneta.core.designsystem.icon.MtIcon
 import app.moneta.core.designsystem.ios.FormColumn
 import app.moneta.core.designsystem.ios.Haptics
 import app.moneta.core.designsystem.ios.IosCalcKeypad
@@ -30,7 +31,6 @@ import app.moneta.core.designsystem.ios.IosTheme
 import app.moneta.core.designsystem.ios.MenuAnchor
 import app.moneta.core.designsystem.ios.MenuChoice
 import app.moneta.core.designsystem.ios.RowPlace
-import app.moneta.core.designsystem.ios.SfSymbol
 import app.moneta.core.designsystem.ios.TypedAmountLine
 import app.moneta.core.designsystem.ios.WordsText
 import app.moneta.core.designsystem.ios.spokenAmount
@@ -126,7 +126,7 @@ class IosCalculatorScreen(koin: Koin) : IosScreen() {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IosText(text, IosTheme.type.subheadline, IosTheme.colors.label, Modifier.weight(1f, fill = false), maxLines = if (IosTheme.type.large) 2 else 1)
-                SfSymbol("chevron.up.chevron.down", 10f, IosTheme.colors.tertiary, bold = true)
+                MtIcon("arrow_drop_down", size = 18.dp, tint = IosTheme.colors.tertiary)
             }
         }
     }

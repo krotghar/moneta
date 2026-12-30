@@ -29,7 +29,7 @@ private struct AccountsView: View {
         HStack(spacing: 12) {
             if let snapshot = money.snapshot, !money.isEmpty {
                 let shown = Array(accounts(of: snapshot).prefix(4))
-                if shown.isEmpty { Note(title: chosen.isEmpty ? "Счетов пока нет" : "Выберите счета", symbol: "creditcard.fill") } else { grid(shown) }
+                if shown.isEmpty { Note(title: chosen.isEmpty ? "Счетов пока нет" : "Выберите счета", symbol: "account_balance_wallet") } else { grid(shown) }
             } else {
                 Note.openApp
             }
@@ -57,7 +57,7 @@ private struct AccountsView: View {
         Link(destination: AppLink.account(account.id).url) {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 5) {
-                    Image(systemName: account.symbol).font(.system(size: 12))
+                    Image(mt: account.symbol, size: 16)
                     Text(account.name).font(.system(size: 14)).lineLimit(1)
                 }
                 .foregroundStyle(.secondary)

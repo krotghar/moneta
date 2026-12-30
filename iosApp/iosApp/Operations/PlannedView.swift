@@ -31,7 +31,7 @@ struct PlannedView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Закрыть", systemImage: "xmark") { dismiss() }.tint(.primary)
+                    Button("Закрыть", icon: "close") { dismiss() }.tint(.primary)
                 }
             }
         }
@@ -48,7 +48,7 @@ struct PlannedView: View {
                 Button { act { shell.openRule(payment.ruleId) } } label: {
                     HStack(spacing: 0) {
                         row("Повтор", repeats, late: false, last: true)
-                        Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(.tertiary).padding(.trailing, 16)
+                        Image(mt: "chevron_right", size: 20).foregroundStyle(.tertiary).padding(.trailing, 16)
                     }
                     .contentShape(.rect)
                 }

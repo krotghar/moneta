@@ -50,7 +50,7 @@ struct RuleView: View {
 
     @ToolbarContentBuilder private var bars: some ToolbarContent {
         ToolbarItem(placement: .cancellationAction) {
-            Button("Закрыть", systemImage: "xmark") { if model.bar?.edited ?? false { model.leaving = true } else { dismiss() } }
+            Button("Закрыть", icon: "close") { if model.bar?.edited ?? false { model.leaving = true } else { dismiss() } }
                 .tint(.primary)
                 .disabled(model.bar?.saving ?? false)
                 .confirmationDialog("Правило не сохранено", isPresented: $model.leaving, titleVisibility: .visible) {
@@ -59,7 +59,7 @@ struct RuleView: View {
                 }
         }
         ToolbarItem(placement: .confirmationAction) {
-            Button("Сохранить", systemImage: "checkmark", role: .confirm, action: host.screen.save)
+            Button("Сохранить", icon: "check", role: .confirm, action: host.screen.save)
                 .disabled(model.bar.map { !$0.canSave || $0.saving } ?? true)
         }
     }

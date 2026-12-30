@@ -29,6 +29,7 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import app.moneta.core.designsystem.icon.MtIcon
 import app.moneta.core.designsystem.ios.CapsuleButton
 import app.moneta.core.designsystem.ios.FilterChip
 import app.moneta.core.designsystem.ios.GroupCell
@@ -45,10 +46,8 @@ import app.moneta.core.designsystem.ios.NativeSegments
 import app.moneta.core.designsystem.ios.RowAvatar
 import app.moneta.core.designsystem.ios.RowPlace
 import app.moneta.core.designsystem.ios.ScrollLink
-import app.moneta.core.designsystem.ios.SfSymbol
 import app.moneta.core.designsystem.ios.SwitchRow
 import app.moneta.core.designsystem.ios.WordsText
-import app.moneta.core.designsystem.ios.sfSymbolOf
 import app.moneta.core.designsystem.ios.spokenAmount
 import app.moneta.core.designsystem.theme.CategoryColor
 import app.moneta.core.model.category.CategoryId
@@ -61,10 +60,10 @@ internal enum class RowTone { Plain, Todo, Income, Picked, Alarm }
 
 internal class ButtonUi(val title: String, val run: () -> Unit)
 
-/** The round sign of a row; [symbol] — a name of SF Symbols. */
+/** The round sign of a row; [symbol] — a name of Material Symbols. */
 internal data class SignUi(val symbol: String, val color: CategoryColor)
 
-internal fun AnalyticsRefs.sign(id: CategoryId?): SignUi = avatar(id).let { SignUi(sfSymbolOf(it.icon), it.color) }
+internal fun AnalyticsRefs.sign(id: CategoryId?): SignUi = avatar(id).let { SignUi(it.icon, it.color) }
 
 /** A row of a report. [marker] — the passed part of the month on the bar, [alarm] — overspent, [picked] — `null` when the row is not a choice. */
 internal data class RowUi(
@@ -172,7 +171,7 @@ internal fun ReportItemView(item: ReportItem) = when (item) {
         verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        SfSymbol(item.symbol, 36f, IosTheme.colors.tertiary)
+        MtIcon(item.symbol, size = 48.dp, tint = IosTheme.colors.tertiary)
         WordsText(item.title, IosTheme.type.title3.copy(textAlign = TextAlign.Center), IosTheme.colors.label)
         item.button?.let { CapsuleButton(it, item.onClick, prominent = true) }
     }
@@ -225,13 +224,13 @@ private fun PlainRow(ui: RowUi, place: RowPlace?) = IosListRow(
     titleColor = (if (ui.picked == true) RowTone.Picked else ui.titleTone).color(),
     amountColor = ui.amountTone.color(),
     sign = ui.sign?.let { sign ->
-        { if (ui.picked == true) RowSymbol("checkmark.circle.fill") else RowAvatar(sign.symbol, IosTheme.colors.category(sign.color)) }
+        { if (ui.picked == true) RowSymbol("check_circle") else RowAvatar(sign.symbol, IosTheme.colors.category(sign.color)) }
     },
 )
 
 @Composable
 private fun RowSymbol(name: String) {
-    if (!IosTheme.type.huge) Box(Modifier.size(IosMetrics.Avatar), contentAlignment = Alignment.Center) { SfSymbol(name, 24f, IosTheme.colors.tint) }
+    if (!IosTheme.type.huge) Box(Modifier.size(IosMetrics.Avatar), contentAlignment = Alignment.Center) { MtIcon(name, size = 28.dp, tint = IosTheme.colors.tint) }
 }
 
 @Composable
@@ -241,14 +240,14 @@ private fun PeriodBar(item: ReportItem.Period) {
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Arrow("chevron.left", "Предыдущий ${item.unit}", item.previous)
+        Arrow("chevron_left", "Предыдущий ${item.unit}", item.previous)
         MenuAnchor("${item.unit.replaceFirstChar { it.uppercase() }}, ${item.label}", item.choices, Modifier.weight(1f, fill = false)) {
             Row(Modifier.heightIn(min = 44.dp).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 WordsText(item.label, IosTheme.type.headline, IosTheme.colors.label, Modifier.weight(1f, fill = false))
-                SfSymbol("chevron.up.chevron.down", 11f, IosTheme.colors.tertiary, bold = true)
+                MtIcon("arrow_drop_down", size = 20.dp, tint = IosTheme.colors.tertiary)
             }
         }
-        Arrow("chevron.right", "Следующий ${item.unit}", item.next)
+        Arrow("chevron_right", "Следующий ${item.unit}", item.next)
     }
 }
 
@@ -261,7 +260,7 @@ private fun Arrow(symbol: String, name: String, onClick: (() -> Unit)?) {
             if (onClick == null) disabled() else onClick { onClick(); true }
         },
         contentAlignment = Alignment.Center,
-    ) { SfSymbol(symbol, 17f, if (onClick == null) IosTheme.colors.tertiary else IosTheme.colors.label, bold = true) }
+    ) { MtIcon(symbol, size = 24.dp, tint = if (onClick == null) IosTheme.colors.tertiary else IosTheme.colors.label) }
 }
 
 @Composable
@@ -278,7 +277,7 @@ private fun CardView(item: ReportItem.Card) {
             if (item.title != null) {
                 Row(Modifier.padding(bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     WordsText(item.title, IosTheme.type.headline, IosTheme.colors.label, Modifier.weight(1f))
-                    if (open != null) SfSymbol("chevron.right", 13f, IosTheme.colors.tertiary, bold = true)
+                    if (open != null) MtIcon("chevron_right", size = 20.dp, tint = IosTheme.colors.tertiary)
                 }
             }
             item.content(this)

@@ -21,6 +21,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import app.moneta.core.designsystem.icon.MtIcon
 import app.moneta.core.designsystem.ios.IosMetrics
 import app.moneta.core.designsystem.ios.IosText
 import app.moneta.core.designsystem.ios.IosTheme
@@ -29,7 +30,6 @@ import app.moneta.core.designsystem.ios.MenuAnchor
 import app.moneta.core.designsystem.ios.MenuChoice
 import app.moneta.core.designsystem.ios.NativeSegments
 import app.moneta.core.designsystem.ios.ScrollLink
-import app.moneta.core.designsystem.ios.SfSymbol
 import app.moneta.core.designsystem.ios.tabular
 import app.moneta.core.model.account.goal.SavingsGoalId
 import app.moneta.feature.operations.entry.AmountFieldUi
@@ -128,7 +128,7 @@ private fun CurrencyMenu(state: EntryUiState.Ready, model: EntryViewModel) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IosText(code, IosTheme.type.subheadline.copy(fontWeight = FontWeight.Medium), IosTheme.colors.label)
-            SfSymbol("chevron.up.chevron.down", 9f, IosTheme.colors.secondary, bold = true)
+            MtIcon("arrow_drop_down", size = 18.dp, tint = IosTheme.colors.secondary)
         }
     }
 }

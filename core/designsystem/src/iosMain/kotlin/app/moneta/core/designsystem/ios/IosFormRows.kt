@@ -39,9 +39,9 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.ScrollAxisRange
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.ScrollAxisRange
 import androidx.compose.ui.semantics.scrollBy
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.verticalScrollAxisRange
@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.UIKitInteropInteractionMode
 import androidx.compose.ui.viewinterop.UIKitInteropProperties
 import androidx.compose.ui.viewinterop.UIKitView
+import app.moneta.core.designsystem.icon.MtIcon
 import kotlinx.coroutines.flow.collectLatest
 import platform.UIKit.UIAction
 import platform.UIKit.UIColor
@@ -169,7 +170,7 @@ fun ValueRow(
     val spoken = listOfNotNull(title, spokenAmount(value).ifEmpty { null }, subtitle?.let(::spokenAmount)).joinToString(", ")
     PressableRow(onClick, Modifier.spokenRow(spoken, onClick = onClick)) {
         TitleAndValue(title, subtitle, value, valueColor, titleColor) {
-            if (chevron) SfSymbol("chevron.right", 13f, IosTheme.colors.tertiary, bold = true)
+            if (chevron) MtIcon("chevron_right", size = 20.dp, tint = IosTheme.colors.tertiary)
         }
     }
 }
@@ -185,7 +186,7 @@ fun MenuRow(title: String, value: String, choices: List<MenuChoice>) {
     MenuAnchor("$title, $value", choices) {
         PressableRow(null) {
             TitleAndValue(title, null, value, IosTheme.colors.secondary, IosTheme.colors.label) {
-                SfSymbol("chevron.up.chevron.down", 11f, IosTheme.colors.tertiary, bold = true)
+                MtIcon("arrow_drop_down", size = 20.dp, tint = IosTheme.colors.tertiary)
             }
         }
     }

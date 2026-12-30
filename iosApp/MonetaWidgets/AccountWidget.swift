@@ -10,7 +10,7 @@ struct AccountEntity: AppEntity {
     let name: String
     var symbol: String?
 
-    var displayRepresentation: DisplayRepresentation { DisplayRepresentation(title: "\(name)", image: symbol.map { .init(systemName: $0) }) }
+    var displayRepresentation: DisplayRepresentation { DisplayRepresentation(title: "\(name)", image: symbol.map { .init(data: MtFont.image($0).pngData() ?? Data(), isTemplate: true) }) }
 }
 
 struct AccountQuery: EntityQuery {
@@ -113,7 +113,7 @@ private struct AccountView: View {
             if let account = state.shown(of: snapshot.accounts) {
                 content(account, hidden: state.hidden).widgetURL(AppLink.account(account.id).url)
             } else {
-                Note(title: "Нет счетов в бюджете", symbol: "creditcard.fill")
+                Note(title: "Нет счетов в бюджете", symbol: "account_balance_wallet")
             }
         } else {
             Note.openApp
@@ -124,7 +124,7 @@ private struct AccountView: View {
         VStack(alignment: .leading, spacing: 0) {
             Button(intent: NextAccount(chosen: chosen)) {
                 VStack(alignment: .leading, spacing: 8) {
-                    Image(systemName: account.symbol).font(.system(size: 17, weight: .semibold))
+                    Image(mt: account.symbol)
                     Name(text: account.name)
                 }
                 .foregroundStyle(.secondary)
@@ -135,7 +135,7 @@ private struct AccountView: View {
             .accessibilityHint("Следующий счёт")
             .overlay(alignment: .topTrailing) {
                 Button(intent: NewExpenseFromWidget(account: account.id)) {
-                    Image(systemName: "plus").font(.system(size: 24, weight: .semibold)).foregroundStyle(Color.main).widgetAccentable()
+                    Image(mt: "add", size: 32).foregroundStyle(Color.main).widgetAccentable()
                         .frame(width: 44, height: 44, alignment: .topTrailing)
                         .contentShape(.rect)
                 }

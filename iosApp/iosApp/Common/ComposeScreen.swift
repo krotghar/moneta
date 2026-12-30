@@ -40,7 +40,7 @@ struct UndoItem: ToolbarContent {
     var body: some ToolbarContent {
         if let undo = shell.undo {
             ToolbarItem {
-                Button("Вернуть: \(undo)", systemImage: "arrow.uturn.backward", action: shell.moneta.undoLast).tint(.primary)
+                Button("Вернуть: \(undo)", icon: "undo", action: shell.moneta.undoLast).tint(.primary)
             }
             ToolbarSpacer(.fixed)
         }

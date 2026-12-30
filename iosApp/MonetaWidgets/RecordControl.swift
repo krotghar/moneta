@@ -18,7 +18,7 @@ struct PlusWidget: Widget {
         StaticConfiguration(kind: "plus", provider: NothingProvider()) { _ in
             ZStack {
                 AccessoryWidgetBackground()
-                Image(systemName: "plus").font(.system(size: 26, weight: .semibold)).widgetAccentable()
+                Image(mt: "add", size: 34).widgetAccentable()
             }
             .containerBackground(.clear, for: .widget)
             .widgetURL(AppLink.newExpense(account: nil).url)

@@ -106,7 +106,7 @@ struct BudgetSheetView: View {
             PageView(sheet: model, step: model.root)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button("Закрыть", systemImage: "xmark") { if model.edited.isEmpty { dismiss() } else { model.leaving = true } }
+                        Button("Закрыть", icon: "close") { if model.edited.isEmpty { dismiss() } else { model.leaving = true } }
                             .tint(.primary)
                             .disabled(model.saving)
                             .confirmationDialog("Суммы не сохранены", isPresented: $model.leaving, titleVisibility: .visible) {
@@ -184,7 +184,7 @@ private struct PageView: View {
                 }
                 if step.place == .assign {
                     ToolbarItem(placement: .confirmationAction) {
-                        Button("Сохранить", systemImage: "checkmark", role: .confirm, action: host.page.save)
+                        Button("Сохранить", icon: "check", role: .confirm, action: host.page.save)
                             .disabled(!(host.bar?.canSave ?? false) || host.bar?.saving ?? false)
                     }
                 }
@@ -216,7 +216,7 @@ private struct FreeBar: View {
                 Text(free?.label ?? " ")
                 if !textSize.isAccessibilitySize { Spacer(minLength: 8) }
                 HStack(spacing: 4) {
-                    if lacking { Image(systemName: "exclamationmark.circle.fill").imageScale(.small) }
+                    if lacking { Image(mt: "error", size: 18) }
                     Text(free?.amount ?? " ").monospacedDigit().contentTransition(.numericText())
                 }
                 .foregroundStyle(lacking ? Color.overspent : Color.accentColor)

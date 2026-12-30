@@ -30,6 +30,7 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.unit.dp
+import app.moneta.core.designsystem.icon.MtIcon
 import app.moneta.core.designsystem.ios.ActionRow
 import app.moneta.core.designsystem.ios.FieldRow
 import app.moneta.core.designsystem.ios.FormColumn
@@ -43,8 +44,6 @@ import app.moneta.core.designsystem.ios.IosPageHost
 import app.moneta.core.designsystem.ios.IosTheme
 import app.moneta.core.designsystem.ios.MenuChoice
 import app.moneta.core.designsystem.ios.MenuRow
-import app.moneta.core.designsystem.ios.SfSymbol
-import app.moneta.core.designsystem.ios.sfSymbolOf
 import app.moneta.core.designsystem.mapping.categoryVisualOf
 import app.moneta.core.designsystem.theme.CategoryColor
 import app.moneta.core.model.category.Category
@@ -57,11 +56,11 @@ import app.moneta.feature.categories.state.CategoryEditorState
 import app.moneta.feature.categories.state.CategoryEditorViewModel
 import app.moneta.feature.categories.state.CategoryOutcome
 import app.moneta.feature.categories.state.DirectoryViewModel
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.launch
 import org.koin.core.Koin
 import org.koin.core.parameter.parametersOf
 import platform.UIKit.UIViewController
-import kotlin.uuid.Uuid
 
 private const val NO_GROUP = "Без группы"
 private const val ICONS_IN_LINE = 7
@@ -165,7 +164,7 @@ class IosCategoryPage(
         val parent = parents.firstOrNull { it.id == form.parentId }?.let { categoryVisualOf(it, emptyMap()) }
         val color = parent?.color ?: CategoryColor.entries[form.colorIndex]
         Box(Modifier.fillMaxWidth().padding(top = 8.dp).clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
-            IosAvatar(sfSymbolOf(form.icon ?: parent?.icon ?: PLACEHOLDER_ICON), IosTheme.colors.category(color), 76.dp)
+            IosAvatar(form.icon ?: parent?.icon ?: PLACEHOLDER_ICON, IosTheme.colors.category(color), 76.dp)
         }
     }
 
@@ -194,7 +193,7 @@ class IosCategoryPage(
                             Modifier.weight(1f).height(44.dp).clip(RoundedCornerShape(12.dp)).background(if (chosen) colors.tint else colors.cell)
                                 .choice(iconNames[icon] ?: "Значок", chosen) { model.setIcon(icon) },
                             contentAlignment = Alignment.Center,
-                        ) { SfSymbol(sfSymbolOf(icon), 17f, if (chosen) colors.onTint else colors.secondary) }
+                        ) { MtIcon(icon, size = 24.dp, tint = if (chosen) colors.onTint else colors.secondary) }
                     }
                     repeat(ICONS_IN_LINE - line.size) { Spacer(Modifier.weight(1f)) }
                 }

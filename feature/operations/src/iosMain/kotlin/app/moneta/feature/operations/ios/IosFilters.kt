@@ -22,11 +22,11 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.unit.dp
+import app.moneta.core.designsystem.icon.MtIcon
 import app.moneta.core.designsystem.ios.FilterChip
 import app.moneta.core.designsystem.ios.IosMetrics
 import app.moneta.core.designsystem.ios.IosTheme
 import app.moneta.core.designsystem.ios.MenuChoice
-import app.moneta.core.designsystem.ios.SfSymbol
 import app.moneta.core.designsystem.ios.chipHeight
 import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.category.CategoryId
@@ -121,6 +121,6 @@ private fun ResetFilters(onReset: () -> Unit, modifier: Modifier) {
             },
         contentAlignment = Alignment.Center,
     ) {
-        Box(Modifier.clip(CircleShape).background(colors.fill).size(chipHeight()), contentAlignment = Alignment.Center) { SfSymbol("xmark", 12f, colors.label) }
+        Box(Modifier.clip(CircleShape).background(colors.fill).size(chipHeight()), contentAlignment = Alignment.Center) { MtIcon("close", size = 18.dp, tint = colors.label) }
     }
 }

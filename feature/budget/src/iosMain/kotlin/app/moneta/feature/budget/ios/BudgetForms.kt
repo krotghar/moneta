@@ -44,6 +44,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.moneta.core.designsystem.format.currencySymbol
+import app.moneta.core.designsystem.icon.MtIcon
 import app.moneta.core.designsystem.ios.GroupCell
 import app.moneta.core.designsystem.ios.GroupHeader
 import app.moneta.core.designsystem.ios.IosMetrics
@@ -55,7 +56,6 @@ import app.moneta.core.designsystem.ios.LinkedList
 import app.moneta.core.designsystem.ios.QuickChip
 import app.moneta.core.designsystem.ios.RowPlace
 import app.moneta.core.designsystem.ios.ScrollLink
-import app.moneta.core.designsystem.ios.SfSymbol
 import app.moneta.core.designsystem.ios.TypedAmountLine
 import app.moneta.core.designsystem.ios.WholeWords
 import app.moneta.core.designsystem.ios.bars
@@ -147,7 +147,7 @@ internal fun MoveForm(link: ScrollLink, ui: MoveFormUi) {
                     contentAlignment = Alignment.Center,
                 ) {
                     Box(Modifier.size(36.dp).shadow(3.dp, CircleShape).background(IosTheme.colors.cell, CircleShape), contentAlignment = Alignment.Center) {
-                        SfSymbol("arrow.up.arrow.down", 14f, IosTheme.colors.label)
+                        MtIcon("swap_vert", size = 20.dp, tint = IosTheme.colors.label)
                     }
                 }
             }

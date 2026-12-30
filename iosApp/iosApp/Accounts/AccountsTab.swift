@@ -26,9 +26,9 @@ private struct AccountsView: View {
             .toolbar { UndoItem(shell: shell) }
             .plus {
                 PlusAction("Новая операция", menu: [
-                    .init(title: "Операция", symbol: "list.bullet", run: shell.newOperation),
-                    .init(title: "Долг", symbol: "person.2") { shell.newDebt() },
-                    .init(title: "Счёт", symbol: "creditcard") { model.addsAccount = true },
+                    .init(title: "Операция", symbol: "receipt_long", run: shell.newOperation),
+                    .init(title: "Долг", symbol: "handshake") { shell.newDebt() },
+                    .init(title: "Счёт", symbol: "account_balance_wallet") { model.addsAccount = true },
                 ])
             }
             .sheet(isPresented: $model.addsAccount) { AccountFormSheet(shell: shell, account: nil) }

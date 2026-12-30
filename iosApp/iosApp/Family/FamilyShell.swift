@@ -86,7 +86,7 @@ private struct FamilyForms: ViewModifier {
 
 struct CloseButton: View {
     let action: () -> Void
-    var body: some View { Button("Закрыть", systemImage: "xmark", action: action).tint(.primary) }
+    var body: some View { Button("Закрыть", icon: "close", action: action).tint(.primary) }
 }
 
 private struct FirstStart: View {
@@ -111,7 +111,7 @@ private struct FirstStart: View {
 
 private struct OutdatedCover: View {
     var body: some View {
-        ContentUnavailableView("Нужна новая версия", systemImage: "arrow.down.circle.fill", description: Text("Записанное сохранено на телефоне."))
+        ContentUnavailableView { Label("Нужна новая версия", icon: "system_update", size: 48) } description: { Text("Записанное сохранено на телефоне.") }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color(.systemGroupedBackground))
     }
@@ -138,7 +138,7 @@ private struct FormSheet: View {
                 if !busy {
                     ToolbarItem(placement: .cancellationAction) { CloseButton { family.screens.closeForm() } }
                     ToolbarItem(placement: .confirmationAction) {
-                        Button(create ? "Создать" : "Вступить", systemImage: "checkmark", role: .confirm) { if create { family.screens.submit(create: true) } else { confirming = true } }
+                        Button(create ? "Создать" : "Вступить", icon: "check", role: .confirm) { if create { family.screens.submit(create: true) } else { confirming = true } }
                             .disabled(!(family.state?.canSubmit ?? false))
                             .confirmationDialog("Данные на телефоне заменятся данными семьи", isPresented: $confirming, titleVisibility: .visible) {
                                 Button("Вступить", role: .destructive) { family.screens.submit(create: false) }
@@ -285,7 +285,7 @@ private struct SyncView: View {
             .plus { nil }
             .toolbar {
                 if family.state?.place == .inside {
-                    ToolbarItem { Button("Синхронизировать", systemImage: "arrow.clockwise") { family.screens.sync() }.tint(.primary).disabled(family.state?.busy ?? false) }
+                    ToolbarItem { Button("Синхронизировать", icon: "sync") { family.screens.sync() }.tint(.primary).disabled(family.state?.busy ?? false) }
                 }
             }
             .alert(family.question?.title ?? "", isPresented: Binding { family.question != nil } set: { if !$0 { family.question = nil } }, presenting: family.question) { question in
@@ -304,7 +304,7 @@ struct SyncProblemItem: ToolbarContent {
     var body: some ToolbarContent {
         if let problem = family.state?.problem {
             ToolbarItem {
-                Button("Не синхронизировано", systemImage: "exclamationmark.icloud.fill") { asking = true }
+                Button("Не синхронизировано", icon: "cloud_off") { asking = true }
                     .tint(.red)
                     .confirmationDialog(problem, isPresented: $asking, titleVisibility: .visible) {
                         if family.state?.place == .inside { Button("Повторить") { family.screens.sync() } }

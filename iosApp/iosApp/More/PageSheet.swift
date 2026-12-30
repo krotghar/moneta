@@ -75,7 +75,7 @@ private struct PageView: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button("Закрыть", systemImage: "xmark") { if model.bar?.edited ?? false { model.leaving = true } else { model.close() } }
+                        Button("Закрыть", icon: "close") { if model.bar?.edited ?? false { model.leaving = true } else { model.close() } }
                             .tint(.primary)
                             .disabled(model.bar?.saving ?? false)
                             .confirmationDialog("Изменения не записаны", isPresented: $model.leaving, titleVisibility: .visible) {
@@ -85,7 +85,7 @@ private struct PageView: View {
                     }
                     if !(model.bar?.readOnly ?? false) {
                         ToolbarItem(placement: .confirmationAction) {
-                            Button("Сохранить", systemImage: "checkmark", role: .confirm, action: page.save)
+                            Button("Сохранить", icon: "check", role: .confirm, action: page.save)
                                 .disabled(!(model.bar?.canSave ?? false) || model.bar?.saving ?? false)
                         }
                     }

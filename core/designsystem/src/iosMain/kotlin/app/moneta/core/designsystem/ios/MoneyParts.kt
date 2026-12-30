@@ -38,6 +38,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.moneta.core.designsystem.icon.MtIcon
 import kotlinx.coroutines.delay
 
 private const val BLINK_MILLIS = 500L
@@ -50,7 +51,7 @@ private const val SMALLEST = 0.6f
 fun BigAmount(text: String, color: Color, modifier: Modifier = Modifier, least: Float = 34f, symbol: String? = null) {
     val size = maxOf(least, IosTheme.type.body.fontSize.value)
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (symbol != null) SfSymbol(symbol, size * 0.62f, color)
+        if (symbol != null) MtIcon(symbol, size = (size * 0.8f).dp, tint = color)
         BasicText(
             text,
             Modifier.weight(1f, fill = false),

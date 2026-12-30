@@ -33,7 +33,7 @@ struct EntryView: View {
 
     @ToolbarContentBuilder private var bars: some ToolbarContent {
         ToolbarItem(placement: .cancellationAction) {
-            Button("Закрыть", systemImage: "xmark") { if model.bar?.edited ?? false { model.leaving = true } else { dismiss() } }
+            Button("Закрыть", icon: "close") { if model.bar?.edited ?? false { model.leaving = true } else { dismiss() } }
                 .tint(.primary)
                 .disabled(model.bar?.saving ?? false)
                 .confirmationDialog("Операция не записана", isPresented: $model.leaving, titleVisibility: .visible) {
@@ -44,13 +44,13 @@ struct EntryView: View {
         if let bar = model.bar {
             if bar.isEdit {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Сохранить", systemImage: "checkmark", role: .confirm, action: model.screen.save).disabled(!bar.canSave || bar.saving)
+                    Button("Сохранить", icon: "check", role: .confirm, action: model.screen.save).disabled(!bar.canSave || bar.saving)
                 }
             } else {
                 ToolbarItem(placement: .primaryAction) {
                     Button { model.choosingDate = true } label: {
                         HStack(spacing: 5) {
-                            Image(systemName: "calendar")
+                            Image(mt: "calendar_today", size: 18)
                             Text(bar.dateLabel)
                         }
                         .font(.subheadline.weight(.medium))

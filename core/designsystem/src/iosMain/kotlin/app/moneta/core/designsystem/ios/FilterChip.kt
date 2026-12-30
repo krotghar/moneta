@@ -13,6 +13,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
+import app.moneta.core.designsystem.icon.MtIcon
 
 /** One filter over a list, a system menu opens from it; [on] — it narrows the list. */
 @Composable
@@ -31,7 +32,7 @@ private fun Chip(value: String, on: Boolean) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         IosText(value, IosTheme.type.subheadline, if (on) colors.onTint else colors.label, Modifier.weight(1f, fill = false), maxLines = 1)
-        SfSymbol("chevron.up.chevron.down", 9f, if (on) colors.onTint else colors.secondary, bold = true)
+        MtIcon("arrow_drop_down", size = 18.dp, tint = if (on) colors.onTint else colors.secondary)
     }
 }
 

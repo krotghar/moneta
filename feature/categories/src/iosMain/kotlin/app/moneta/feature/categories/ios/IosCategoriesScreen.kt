@@ -18,6 +18,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.unit.dp
+import app.moneta.core.designsystem.icon.MtIcon
 import app.moneta.core.designsystem.ios.EmptyNote
 import app.moneta.core.designsystem.ios.Haptics
 import app.moneta.core.designsystem.ios.IosListRow
@@ -33,9 +34,7 @@ import app.moneta.core.designsystem.ios.NativeSegments
 import app.moneta.core.designsystem.ios.RowAction
 import app.moneta.core.designsystem.ios.RowAvatar
 import app.moneta.core.designsystem.ios.RowPlace
-import app.moneta.core.designsystem.ios.SfSymbol
 import app.moneta.core.designsystem.ios.WordsText
-import app.moneta.core.designsystem.ios.sfSymbolOf
 import app.moneta.core.designsystem.mapping.CategoryVisual
 import app.moneta.core.model.category.Category
 import app.moneta.core.model.category.CategoryId
@@ -198,14 +197,14 @@ internal fun categoryItems(state: CategoriesState, usage: DirectoryState, action
 private fun tagItems(tags: List<TagEntry>, archiveOpen: Boolean, actions: CategoryActions): List<CategoryItem> {
     fun rows(list: List<TagEntry>) = list.mapIndexed { index, tag ->
         val menu = listOfNotNull(
-            RowAction("Изменить", "pencil") { actions.openTag(tag.id) },
-            RowAction(if (tag.archived) "Показать" else "Скрыть", if (tag.archived) "eye" else "eye.slash") { actions.hideTag(tag.id, !tag.archived) },
-            RowAction("Удалить", "trash", destructive = true) { actions.deleteTag(tag.id) }.takeIf { tag.operationCount == 0 },
+            RowAction("Изменить", "edit") { actions.openTag(tag.id) },
+            RowAction(if (tag.archived) "Показать" else "Скрыть", if (tag.archived) "visibility" else "visibility_off") { actions.hideTag(tag.id, !tag.archived) },
+            RowAction("Удалить", "delete", destructive = true) { actions.deleteTag(tag.id) }.takeIf { tag.operationCount == 0 },
         )
         CategoryItem.Row("tag-${tag.id.value}", "#${tag.name}", RowPlace.of(index, list.size), null, tag.operationCount, menu) { actions.openTag(tag.id) }
     }
     val (hidden, shown) = tags.partition { it.archived }
-    if (tags.isEmpty()) return listOf(CategoryItem.Empty("number", "Меток пока нет"))
+    if (tags.isEmpty()) return listOf(CategoryItem.Empty("sell", "Меток пока нет"))
     return buildList {
         add(CategoryItem.Gap("gap-tags", 16f))
         addAll(rows(shown))
@@ -217,18 +216,18 @@ private fun tagItems(tags: List<TagEntry>, archiveOpen: Boolean, actions: Catego
 private fun groupItems(state: CategoriesState, usage: DirectoryState, actions: CategoryActions): List<CategoryItem> = buildList {
     val deletable = usage.categories.filter(usage::canDelete).map { it.category.id }.toSet()
     fun menu(category: Category) = listOfNotNull(
-        RowAction("Изменить", "pencil") { actions.open(category.id) },
+        RowAction("Изменить", "edit") { actions.open(category.id) },
         if (category.archived) {
-            RowAction("Вернуть из архива", "arrow.uturn.backward") { actions.unarchive(category.id) }
+            RowAction("Вернуть из архива", "unarchive") { actions.unarchive(category.id) }
         } else {
-            RowAction("В архив", "archivebox") { actions.archive(category) }
+            RowAction("В архив", "archive") { actions.archive(category) }
         },
-        RowAction("Удалить", "trash", destructive = true) { actions.delete(category.id) }.takeIf { category.id in deletable },
+        RowAction("Удалить", "delete", destructive = true) { actions.delete(category.id) }.takeIf { category.id in deletable },
     )
     fun rows(list: List<Pair<Category, CategoryVisual>>) = list.mapIndexed { index, (category, visual) ->
         CategoryItem.Row("cat-${category.id.text}", category.name, RowPlace.of(index, list.size), visual, null, menu(category)) { actions.open(category.id) }
     }
-    if (state.groups.isEmpty() && state.archived.isEmpty()) return@buildList Unit.also { add(CategoryItem.Empty("square.grid.2x2.fill", "Категорий пока нет")) }
+    if (state.groups.isEmpty() && state.archived.isEmpty()) return@buildList Unit.also { add(CategoryItem.Empty("category", "Категорий пока нет")) }
     val plain = mutableListOf<CategoryGroup>()
     fun flush() {
         if (plain.isEmpty()) return
@@ -241,7 +240,7 @@ private fun groupItems(state: CategoriesState, usage: DirectoryState, actions: C
             plain += group
         } else {
             flush()
-            val add = RowAction("Новая категория", "plus") { actions.add(group.parent.id) }
+            val add = RowAction("Новая категория", "add") { actions.add(group.parent.id) }
             add(CategoryItem.Title("group-${group.parent.id.text}", group.parent.name, listOf(add) + menu(group.parent)))
             addAll(rows(group.children.map { it.category to it.visual }))
         }
@@ -269,7 +268,7 @@ private fun Row(item: CategoryItem.Row) {
         titleColor = if (item.key == "archive") IosTheme.colors.tint else IosTheme.colors.label,
         spokenAmount = count?.let(::countText),
         actions = item.actions,
-        sign = if (item.visual != null && color != null) ({ RowAvatar(sfSymbolOf(item.visual.icon), color) }) else null,
+        sign = if (item.visual != null && color != null) ({ RowAvatar(item.visual.icon, color) }) else null,
     )
 }
 
@@ -289,7 +288,7 @@ private fun GroupTitle(item: CategoryItem.Title) {
             },
         )
         MenuAnchor("Группа ${item.name}", item.actions.map { MenuChoice(it.title, selected = false, symbol = it.symbol, run = it.run) }) {
-            Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) { SfSymbol("ellipsis", 15f, IosTheme.colors.tint, bold = true) }
+            Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) { MtIcon("more_horiz", size = 20.dp, tint = IosTheme.colors.tint) }
         }
     }
 }

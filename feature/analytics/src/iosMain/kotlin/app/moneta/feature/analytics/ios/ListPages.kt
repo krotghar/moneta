@@ -24,7 +24,7 @@ import org.koin.core.Koin
 private const val TOP_LIMIT = 10
 private val kinds = listOf("Расходы", "Доходы")
 
-private fun nothingOf(kind: TopKind) = ReportItem.Empty("none", "chart.bar.fill", if (kind == TopKind.INCOMES) "Доходов нет" else "Расходов нет")
+private fun nothingOf(kind: TopKind) = ReportItem.Empty("none", "format_list_numbered", if (kind == TopKind.INCOMES) "Доходов нет" else "Расходов нет")
 
 internal fun topPage(koin: Koin, navigator: IosAnalyticsNavigator) = ReportPage(
     koin, TopParams(), navigator, { book, period, params -> book.top(period, params.kind, params.excludeRecurring, TOP_LIMIT) },
@@ -37,8 +37,8 @@ internal fun topPage(koin: Koin, navigator: IosAnalyticsNavigator) = ReportPage(
     operationRows(flows, data.refs, data.book.mainCurrency, navigator) { flow -> RuMonths.day(flow.date) }
 }
 
-internal val payeeSign = SignUi("storefront.fill", CategoryColor.Graphite)
-private val noPayeeSign = SignUi("questionmark.circle.fill", CategoryColor.Graphite)
+internal val payeeSign = SignUi("storefront", CategoryColor.Graphite)
+private val noPayeeSign = SignUi("help", CategoryColor.Graphite)
 
 internal fun payeesPage(koin: Koin, navigator: IosAnalyticsNavigator) = ReportPage(
     koin, TopKind.EXPENSES, navigator, { book, period, kind -> book.payees(period, kind) },

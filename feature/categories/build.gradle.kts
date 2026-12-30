@@ -21,7 +21,7 @@ kotlin {
     }
 }
 
-// The icons the import writes: a process of the simulator reads the files of the Mac.
+// The names of the icons are read from the sources: a process of the simulator reads the files of the Mac.
 tasks.withType<KotlinNativeSimulatorTest>().configureEach {
-    environment("SIMCTL_CHILD_MONETA_ZEN_ICONS", rootProject.file("import/zenmoney/src/commonMain/kotlin/app/moneta/imports/zenmoney/mapper/ZenIcons.kt").path)
+    environment("SIMCTL_CHILD_MONETA_ROOT", rootProject.projectDir.path)
 }
