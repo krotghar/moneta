@@ -41,6 +41,7 @@ internal interface SheetForm {
 
 internal class OperationForm(val model: EntryViewModel) : SheetForm {
     private val look = IosEntryLook.chosen()
+    private val fit = IosEntryFit.chosen()
     val ready: EntryUiState.Ready? get() = model.state.value as? EntryUiState.Ready
 
     override val bar = combine(model.state, model.edited, model.saving) { state, edited, saving ->
@@ -68,7 +69,7 @@ internal class OperationForm(val model: EntryViewModel) : SheetForm {
     @Composable
     override fun Content(link: ScrollLink, onStep: (EntryStep) -> Unit) {
         val state by model.state.collectAsState()
-        (state as? EntryUiState.Ready)?.let { EntryForm(link, it, model, look, onStep) }
+        (state as? EntryUiState.Ready)?.let { EntryForm(link, it, model, look, fit, onStep) }
     }
 }
 

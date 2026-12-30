@@ -108,6 +108,9 @@ interface IosEntryNavigator {
 
     /** Asks the name of a person who is not in the list. */
     fun askPerson()
+
+    /** Probe: the comment behind its chip. */
+    fun askComment(text: String)
     fun showMessage(text: String)
 
     /** Saved or deleted, or there is nothing to show. */
@@ -219,6 +222,7 @@ class IosEntryScreen(private val koin: Koin, private val target: IosEntryTarget,
         EntryStep.Payee -> navigator.openPayee()
         EntryStep.Tags -> navigator.openTags()
         EntryStep.NewPerson -> navigator.askPerson()
+        EntryStep.Comment -> navigator.askComment(operation?.ready?.comment.orEmpty())
     }
 
     override val controller: UIViewController = content(sheet = true) {
@@ -256,6 +260,13 @@ class IosEntryScreen(private val koin: Koin, private val target: IosEntryTarget,
     fun addPerson(name: String) {
         if (name.isNotBlank()) (form.value as? DebtSheetForm)?.model?.addPerson(name)
     }
+
+    fun setComment(text: String) {
+        operation?.model?.setComment(text)
+    }
+
+    /** Probe. */
+    val keypadLeaves: Boolean = IosEntryFit.chosen() == IosEntryFit.Leave
 
     fun categories(): IosPickScreen {
         val shown = requireNotNull(form.value)

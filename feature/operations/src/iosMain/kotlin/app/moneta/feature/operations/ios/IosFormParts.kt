@@ -37,6 +37,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.moneta.core.designsystem.component.AmountFieldKind
@@ -71,7 +72,7 @@ import kotlin.uuid.Uuid
 import kotlinx.coroutines.delay
 
 /** The steps of the sheet that open natively on top of the form. */
-internal enum class EntryStep { Date, Categories, Payee, Tags, NewPerson }
+internal enum class EntryStep { Date, Categories, Payee, Tags, NewPerson, Comment }
 
 /** `null` while no account is chosen: the field has no currency then. */
 internal val AmountFieldUi.code: CurrencyCode? get() = currency.substringAfterLast(' ').takeIf { it.length == 3 }?.let(::CurrencyCode)
@@ -142,15 +143,15 @@ internal fun Line(text: String, style: TextStyle, color: Color = IosTheme.colors
     IosText(text, style.copy(textAlign = TextAlign.Center), color, Modifier.clearAndSetSemantics { contentDescription = spokenAmount(text) })
 
 @Composable
-internal fun ChipRow(content: @Composable RowScope.() -> Unit) = Row(
-    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = IosMetrics.Margin).padding(bottom = 12.dp),
+internal fun ChipRow(bottom: Dp = 12.dp, content: @Composable RowScope.() -> Unit) = Row(
+    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = IosMetrics.Margin).padding(bottom = bottom),
     horizontalArrangement = Arrangement.spacedBy(8.dp),
     content = content,
 )
 
 @Composable
-internal fun Accounts(accounts: List<AccountChipUi>, onSelect: (AccountId) -> Unit, onMore: (() -> Unit)? = null) {
-    ChipRow {
+internal fun Accounts(accounts: List<AccountChipUi>, onSelect: (AccountId) -> Unit, onMore: (() -> Unit)? = null, tight: Boolean = false) {
+    ChipRow(if (tight) 8.dp else 12.dp) {
         accounts.forEach { account -> Chip(account.name, account.icon, account.selected) { onSelect(account.id) } }
         if (onMore != null) Chip("Ещё", "add", selected = false, onMore)
     }
@@ -182,18 +183,18 @@ internal fun Chip(name: String, symbol: String, selected: Boolean, onClick: () -
 }
 
 @Composable
-internal fun Tiles(items: List<CategoryPickerItem>, selectedKey: String?, left: Map<String, Money>, onPick: (CategoryId?) -> Unit, onAll: () -> Unit) {
+internal fun Tiles(items: List<CategoryPickerItem>, selectedKey: String?, left: Map<String, Money>, onPick: (CategoryId?) -> Unit, tight: Boolean = false, dense: Boolean = false, onAll: () -> Unit) {
     if (IosTheme.type.huge) return TileRows(items, selectedKey, left, onPick, onAll)
     val columns = if (IosTheme.type.large) 3 else 4
     val shown: List<CategoryPickerItem?> = items + null
-    Column(Modifier.padding(horizontal = IosMetrics.Margin), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.padding(horizontal = IosMetrics.Margin), verticalArrangement = Arrangement.spacedBy(if (tight) 4.dp else 8.dp)) {
         shown.chunked(columns).forEach { line ->
             Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                 line.forEach { item ->
                     if (item == null) {
-                        Tile(Modifier.weight(1f), "Все", "more_horiz", null, null, selected = false, onAll)
+                        Tile(Modifier.weight(1f), "Все", "more_horiz", null, null, selected = false, dense, onAll)
                     } else {
-                        Tile(Modifier.weight(1f), item.name, item.icon, item, left[item.key], item.key == selectedKey) {
+                        Tile(Modifier.weight(1f), item.name, item.icon, item, left[item.key], item.key == selectedKey, dense) {
                             onPick(if (item.key == EntryUiMapper.NO_CATEGORY_KEY) null else CategoryId(Uuid.parse(item.key)))
                         }
                     }
@@ -205,7 +206,7 @@ internal fun Tiles(items: List<CategoryPickerItem>, selectedKey: String?, left: 
 }
 
 @Composable
-private fun Tile(modifier: Modifier, name: String, symbol: String, item: CategoryPickerItem?, left: Money?, selected: Boolean, onClick: () -> Unit) {
+private fun Tile(modifier: Modifier, name: String, symbol: String, item: CategoryPickerItem?, left: Money?, selected: Boolean, dense: Boolean, onClick: () -> Unit) {
     val colors = IosTheme.colors
     val color = if (item == null) colors.category(app.moneta.core.designsystem.theme.CategoryColor.Graphite) else colors.category(item.color)
     val amount = left?.let(::tileAmount)
@@ -213,7 +214,7 @@ private fun Tile(modifier: Modifier, name: String, symbol: String, item: Categor
     Column(
         modifier
             .clickable(interactionSource = null, indication = null, onClick = onClick)
-            .padding(vertical = 3.dp)
+            .padding(vertical = if (dense) 1.dp else 3.dp)
             .clearAndSetSemantics {
                 contentDescription = listOfNotNull(name, amount?.let { "осталось ${spokenAmount(it)}" }).joinToString(", ")
                 role = Role.Button
@@ -222,9 +223,10 @@ private fun Tile(modifier: Modifier, name: String, symbol: String, item: Categor
             },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(Modifier.size(56.dp), contentAlignment = Alignment.Center) {
-            IosAvatar(symbol, color, 46.dp)
-            if (selected) Box(Modifier.size(56.dp).border(2.5.dp, colors.tint, CircleShape))
+        val ring = if (dense) 46.dp else 56.dp
+        Box(Modifier.size(ring), contentAlignment = Alignment.Center) {
+            IosAvatar(symbol, color, if (dense) 38.dp else 46.dp)
+            if (selected) Box(Modifier.size(ring).border(2.5.dp, colors.tint, CircleShape))
         }
         val type = IosTheme.type.footnote
         IosText(

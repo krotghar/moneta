@@ -70,12 +70,12 @@ private const val SMALL = 32f
 
 /** The amounts as on Android: a card each, the text on the left, the currency on the right, the balance and the envelope around. */
 @Composable
-internal fun AmountCards(state: EntryUiState.Ready, model: EntryViewModel) {
+internal fun AmountCards(state: EntryUiState.Ready, model: EntryViewModel, tight: Boolean = false, dense: Boolean = false) {
     val foreign = state.foreign
     val first = foreign?.original ?: state.from
     val second = foreign?.account ?: state.to
-    val size = if (second == null) LARGE else SMALL
-    CardsColumn {
+    val size = if (second != null) SMALL else if (dense) 38f else LARGE
+    CardsColumn(tight) {
         val future = state.futureNote?.let { "${state.dateChip}: будет ждать «Провести»" }
         AmountCard(first, state.keypadVisible && state.focused == AmountSlot.From, size, first.balance() ?: state.fromBalance, future, { value, at -> model.placeCaret(AmountSlot.From, value, at) }) {
             if (state.currencyChip != null) CurrencyMenu(state, model) else Currency(first)
@@ -99,8 +99,8 @@ internal fun DebtAmountCard(state: DebtEntryUiState.Ready, onPlace: (String, Int
 }
 
 @Composable
-private fun CardsColumn(content: @Composable ColumnScope.() -> Unit) = Column(
-    Modifier.fillMaxWidth().padding(horizontal = IosMetrics.Margin).padding(top = 12.dp, bottom = 12.dp),
+private fun CardsColumn(tight: Boolean = false, content: @Composable ColumnScope.() -> Unit) = Column(
+    Modifier.fillMaxWidth().padding(horizontal = IosMetrics.Margin).padding(vertical = if (tight) 8.dp else 12.dp),
     verticalArrangement = Arrangement.spacedBy(8.dp),
     horizontalAlignment = Alignment.CenterHorizontally,
     content = content,
