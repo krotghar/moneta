@@ -1,6 +1,8 @@
 package app.moneta.feature.operations.ios
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -11,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
@@ -34,83 +37,126 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.moneta.core.designsystem.component.AmountFieldKind
+import app.moneta.core.designsystem.icon.MtIcon
 import app.moneta.core.designsystem.ios.FittedText
 import app.moneta.core.designsystem.ios.IosMetrics
 import app.moneta.core.designsystem.ios.IosText
 import app.moneta.core.designsystem.ios.IosTheme
+import app.moneta.core.designsystem.ios.MenuAnchor
+import app.moneta.core.designsystem.ios.MenuChoice
 import app.moneta.core.designsystem.ios.spokenAmount
 import app.moneta.core.designsystem.ios.tabular
+import app.moneta.core.model.account.AccountId
+import app.moneta.feature.operations.entry.AccountChipUi
 import app.moneta.feature.operations.entry.AmountFieldUi
 import app.moneta.feature.operations.entry.BalanceUi
 import app.moneta.feature.operations.entry.EntryUiState
 import app.moneta.feature.operations.entry.EntryViewModel
 import app.moneta.feature.operations.entry.debt.DebtEntryUiState
 import app.moneta.feature.operations.entry.logic.AmountSlot
-import platform.Foundation.NSUserDefaults
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 
-/** Probe: the entry as it was or the new one, chosen by the argument of the launch `-entryKeyboard compact`. */
-enum class IosEntryLook {
-    Current,
-    Compact,
-    ;
-
-    internal companion object {
-        fun chosen(): IosEntryLook = if (NSUserDefaults.standardUserDefaults.stringForKey("entryKeyboard") == "current") Current else Compact
-    }
-}
-
-private const val LARGE = 46f
+private const val LARGE = 38f
 private const val SMALL = 32f
+private const val BALANCE = "баланс "
 
-/** The amounts as on Android: a card each, the text on the left, the currency on the right, the balance and the envelope around. */
+/**
+ * The amounts as on Android: a card each, the text on the left, the currency on the right, the balance and the envelope around.
+ * The accounts of a transfer between currencies are chosen in the cards, the rate is between them.
+ */
 @Composable
-internal fun AmountCards(state: EntryUiState.Ready, model: EntryViewModel, tight: Boolean = false, dense: Boolean = false) {
+internal fun AmountCards(state: EntryUiState.Ready, model: EntryViewModel) {
     val foreign = state.foreign
     val first = foreign?.original ?: state.from
     val second = foreign?.account ?: state.to
-    val size = if (second != null) SMALL else if (dense) 38f else LARGE
-    CardsColumn(tight) {
-        val future = state.futureNote?.let { "${state.dateChip}: будет ждать «Провести»" }
-        AmountCard(first, state.keypadVisible && state.focused == AmountSlot.From, size, first.balance() ?: state.fromBalance, future, { value, at -> model.placeCaret(AmountSlot.From, value, at) }) {
-            if (state.currencyChip != null) CurrencyMenu(state, model) else Currency(first)
-        }
-        if (second != null) {
-            AmountCard(second, state.keypadVisible && state.focused == AmountSlot.To, SMALL, second.balance() ?: state.toBalance, null, { value, at -> model.placeCaret(AmountSlot.To, value, at) }) { Currency(second) }
-        }
+    val typed = { slot: AmountSlot -> state.keypadVisible && state.focused == slot }
+    CardsColumn {
+        AmountCard(
+            first,
+            typed(AmountSlot.From),
+            if (second == null) LARGE else SMALL,
+            first.balance(),
+            { value, at -> model.placeCaret(AmountSlot.From, value, at) },
+            account = if (state.isFx) AccountMenu(state.fromAccountName, state.fromAccounts, model::selectAccount) else null,
+        ) { if (state.currencyChip != null) CurrencyMenu(state, model) else Currency(first) }
         foreign?.source?.let { SourceLine(it.text, it.resetText != null, model::resetAccountAmount) }
-        state.rateText?.let { Line(it, IosTheme.type.footnote) }
+        if (state.isFx) RateRow(state.rateText.orEmpty(), model::swapAccounts)
+        if (second != null) {
+            AmountCard(
+                second,
+                typed(AmountSlot.To),
+                SMALL,
+                second.balance(),
+                { value, at -> model.placeCaret(AmountSlot.To, value, at) },
+                under = state.dayHint,
+                account = if (state.isFx) AccountMenu(state.toAccountName, state.toAccounts, model::selectToAccount) else null,
+            ) { Currency(second) }
+        }
     }
 }
 
 /** The amount of a debt; under it — what the debt becomes. */
 @Composable
-internal fun DebtAmountCard(state: DebtEntryUiState.Ready, onPlace: (String, Int) -> Unit) {
-    val future = state.futureNote?.let { "${state.dateChip}: будет ждать «Провести»" }
-    CardsColumn {
-        AmountCard(state.amount, state.keypadVisible, LARGE, state.amount.balance(), future, onPlace, state.hint ?: state.amount.labelEnd ?: "\u00A0") { Currency(state.amount) }
-        state.otherCurrencyNote?.let { Line(it, IosTheme.type.footnote) }
-    }
+internal fun DebtAmountCard(state: DebtEntryUiState.Ready, onPlace: (String, Int) -> Unit) = CardsColumn {
+    // The card does not change its height when the line comes.
+    val under = state.hint ?: state.amount.labelEnd ?: "\u00A0"
+    AmountCard(state.amount, state.keypadVisible, LARGE, state.amount.balance(), onPlace, under) { Currency(state.amount) }
+    state.otherCurrencyNote?.let { Line(it, IosTheme.type.footnote) }
 }
 
 @Composable
-private fun CardsColumn(tight: Boolean = false, content: @Composable ColumnScope.() -> Unit) = Column(
-    Modifier.fillMaxWidth().padding(horizontal = IosMetrics.Margin).padding(vertical = if (tight) 8.dp else 12.dp),
-    verticalArrangement = Arrangement.spacedBy(8.dp),
+private fun CardsColumn(content: @Composable ColumnScope.() -> Unit) = Column(
+    Modifier.fillMaxWidth().padding(horizontal = IosMetrics.Margin).padding(top = FormGap, bottom = FormGap - ChipRoom),
+    verticalArrangement = Arrangement.spacedBy(FormGap),
     horizontalAlignment = Alignment.CenterHorizontally,
     content = content,
 )
 
-/** Only a balance: the other words of this place explain the form. */
-private fun AmountFieldUi.balance(): BalanceUi? = labelEnd?.takeIf { it.startsWith(BALANCE) }?.let { BalanceUi(it, labelEndNegative) }
+/** The rate of a transfer between currencies and the button that swaps its accounts. */
+@Composable
+private fun RateRow(text: String, onSwap: () -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            Modifier
+                .size(44.dp)
+                .clickable(interactionSource = null, indication = null, onClick = onSwap)
+                .clearAndSetSemantics {
+                    contentDescription = "Поменять счета местами"
+                    role = Role.Button
+                    onClick { onSwap(); true }
+                },
+            contentAlignment = Alignment.Center,
+        ) { MtIcon("swap_vert", size = 24.dp, tint = IosTheme.colors.tint) }
+        if (text.isNotEmpty()) Line(text, IosTheme.type.footnote)
+    }
+}
+
+/** Where the rate comes from; [resettable] — the amount on the account was typed by hand. */
+@Composable
+private fun SourceLine(text: String, resettable: Boolean, onRate: () -> Unit) {
+    Line(text, IosTheme.type.footnote)
+    if (resettable) {
+        Box(Modifier.heightIn(min = 44.dp).clickable(interactionSource = null, indication = null, role = Role.Button, onClick = onRate), contentAlignment = Alignment.Center) {
+            IosText("По курсу", IosTheme.type.subheadline, IosTheme.colors.tint)
+        }
+    }
+}
+
+/** Only a balance or the amount of the rule: the other words of this place explain the form. */
+private fun AmountFieldUi.balance(): BalanceUi? = labelEnd?.takeIf { it.startsWith(BALANCE) || it.startsWith("по правилу") }?.let { BalanceUi(it, labelEndNegative) }
 
 @Composable
 private fun Currency(field: AmountFieldUi) = IosText(field.currency, IosTheme.type.subheadline.copy(fontWeight = FontWeight.Medium), IosTheme.colors.secondary, maxLines = 1)
+
+private class AccountMenu(val name: String, val accounts: List<AccountChipUi>, val onSelect: (AccountId) -> Unit)
 
 @Composable
 private fun AmountCard(
@@ -118,9 +164,9 @@ private fun AmountCard(
     focused: Boolean,
     size: Float,
     balance: BalanceUi?,
-    future: String?,
     onPlace: (String, Int) -> Unit,
     under: String? = null,
+    account: AccountMenu? = null,
     currency: @Composable () -> Unit,
 ) {
     val colors = IosTheme.colors
@@ -132,48 +178,56 @@ private fun AmountCard(
     }
     // Never smaller than the text around it, whatever its size.
     val large = maxOf(size, IosTheme.type.body.fontSize.value * 1.1f)
+    val shape = RoundedCornerShape(IosMetrics.Corner)
+    // Of two cards the one the keypad types into has an outline.
+    val outline = if (focused && size == SMALL) Modifier.border(2.dp, colors.tint, shape) else Modifier
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(colors.cell).padding(horizontal = 16.dp, vertical = 12.dp),
+        Modifier.fillMaxWidth().clip(shape).background(colors.cell).then(outline).padding(horizontal = 16.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        Ends(field.label, balance?.text, balance?.negative == true, small)
+        // The result of an expression takes the place of the label: the envelope under it stays, and nothing moves.
+        val sum = typedAmount(field.value, field.code).sum
+        val label = if (sum != null) small.copy(fontWeight = FontWeight.SemiBold) else small
+        if (account != null) {
+            val choices = account.accounts.map { choice -> MenuChoice(choice.name, choice.selected) { account.onSelect(choice.id) } }
+            MenuAnchor("${field.label}, ${account.name}", choices) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    IosText(field.label, small, colors.secondary, maxLines = 1)
+                    MenuPill(account.name)
+                }
+            }
+            if (sum != null || balance != null) Ends(sum.orEmpty(), balance?.text, balance?.negative == true, label, small, if (sum != null) colors.label else colors.secondary)
+        } else {
+            Ends(sum ?: field.label, balance?.text, balance?.negative == true, label, small, if (sum != null) colors.label else colors.secondary)
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f).height((large * 1.2f).dp), contentAlignment = Alignment.CenterStart) { DrawnAmount(field, focused, large, color, onPlace) }
             currency()
         }
-        val sum = typedAmount(field.value, field.code).sum
-        val envelope = field.envelope
-        when {
-            sum != null -> FittedText(sum, small.copy(fontWeight = FontWeight.SemiBold), colors.label)
-            field.hint != null -> IosText(field.hint, small, colors.secondary)
-            future != null -> IosText(future, small, colors.orange)
-            envelope != null -> Ends(envelope.label, envelope.amount, envelope.negative, small, bothRed = true)
-            under != null -> IosText(under, small, colors.secondary)
-        }
+        (field.hint ?: under)?.let { IosText(it, if (account == null) small else IosTheme.type.footnote.tabular(), colors.secondary) }
+        field.envelope?.let { Ends(it.label, it.amount, it.negative, small, small, if (it.negative) colors.red else colors.secondary) }
     }
 }
 
 @Composable
-private fun Ends(start: String, end: String?, negative: Boolean, style: TextStyle, bothRed: Boolean = false) {
-    val colors = IosTheme.colors
-    val color = if (negative) colors.red else colors.secondary
-    val spoken = spokenAmount(listOfNotNull(start, end).joinToString(", "))
-    val first = if (bothRed) color else colors.secondary
+private fun Ends(start: String, end: String?, negative: Boolean, startStyle: TextStyle, endStyle: TextStyle, color: Color) {
+    val endColor = if (negative) IosTheme.colors.red else IosTheme.colors.secondary
+    val spoken = spokenAmount(listOfNotNull(start.ifEmpty { null }, end).joinToString(", "))
     val said = Modifier.clearAndSetSemantics { contentDescription = spoken }
     if (IosTheme.type.large) {
         Column(said) {
-            IosText(start, style, first)
-            if (end != null) FittedText(end, style, color)
+            if (start.isNotEmpty()) IosText(start, startStyle, color)
+            if (end != null) FittedText(end, endStyle, endColor)
         }
     } else {
         Row(said, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            IosText(start, style, first, Modifier.weight(1f), maxLines = 1)
-            if (end != null) FittedText(end, style, color)
+            FittedText(start, startStyle, color, Modifier.weight(1f))
+            if (end != null) FittedText(end, endStyle, endColor)
         }
     }
 }
 
-/** The amount of our own keypad: the caret stands where the next digit goes, a tap moves it. */
+/** The amount typed on the keypad: the caret stands where the next digit goes, a tap moves it. */
 @Composable
 private fun DrawnAmount(field: AmountFieldUi, focused: Boolean, size: Float, color: Color, onPlace: (String, Int) -> Unit) {
     val focus = LocalFocusManager.current

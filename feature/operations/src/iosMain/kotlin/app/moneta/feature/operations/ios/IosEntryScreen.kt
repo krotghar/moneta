@@ -9,7 +9,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import app.moneta.core.designsystem.ios.Haptics
 import app.moneta.core.designsystem.ios.IosEntryKeypad
-import app.moneta.core.designsystem.ios.IosKeypad
 import app.moneta.core.designsystem.ios.IosScreen
 import app.moneta.core.designsystem.ios.RowPlace
 import app.moneta.core.model.account.Account
@@ -108,9 +107,6 @@ interface IosEntryNavigator {
 
     /** Asks the name of a person who is not in the list. */
     fun askPerson()
-
-    /** Probe: the comment behind its chip. */
-    fun askComment(text: String)
     fun showMessage(text: String)
 
     /** Saved or deleted, or there is nothing to show. */
@@ -122,9 +118,6 @@ interface IosEntryNavigator {
 class IosEntryScreen(private val koin: Koin, private val target: IosEntryTarget, private val navigator: IosEntryNavigator) : IosScreen() {
     private val form = MutableStateFlow<SheetForm?>(null)
     private val edits: OperationEdits = koin.get()
-
-    /** Probe. */
-    val look: IosEntryLook = IosEntryLook.chosen()
 
     /** The last save was answered with a message. */
     private var refused = false
@@ -222,7 +215,6 @@ class IosEntryScreen(private val koin: Koin, private val target: IosEntryTarget,
         EntryStep.Payee -> navigator.openPayee()
         EntryStep.Tags -> navigator.openTags()
         EntryStep.NewPerson -> navigator.askPerson()
-        EntryStep.Comment -> navigator.askComment(operation?.ready?.comment.orEmpty())
     }
 
     override val controller: UIViewController = content(sheet = true) {
@@ -235,17 +227,7 @@ class IosEntryScreen(private val koin: Koin, private val target: IosEntryTarget,
         val bar by remember { form.flatMapLatest { it?.bar ?: flowOf(null) } }.collectAsState(null)
         // At the bottom of its view: the keys move with its height, see `KeypadView`.
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
-            if (look == IosEntryLook.Compact) {
-                IosEntryKeypad(
-                    onKey = { shown?.onKey(it) },
-                    onDone = ::save,
-                    onClear = { shown?.clearAmount() },
-                    doneEnabled = bar?.canSave == true,
-                    doneLabel = bar?.doneLabel ?: "Записать",
-                )
-                return@Box
-            }
-            IosKeypad(
+            IosEntryKeypad(
                 onKey = { shown?.onKey(it) },
                 onDone = ::save,
                 onClear = { shown?.clearAmount() },
@@ -260,13 +242,6 @@ class IosEntryScreen(private val koin: Koin, private val target: IosEntryTarget,
     fun addPerson(name: String) {
         if (name.isNotBlank()) (form.value as? DebtSheetForm)?.model?.addPerson(name)
     }
-
-    fun setComment(text: String) {
-        operation?.model?.setComment(text)
-    }
-
-    /** Probe. */
-    val keypadLeaves: Boolean = IosEntryFit.chosen() == IosEntryFit.Leave
 
     fun categories(): IosPickScreen {
         val shown = requireNotNull(form.value)

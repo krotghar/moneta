@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -324,5 +325,58 @@ fun FieldRow(
             Box(Modifier.widthIn(max = NAME_WIDTH)) { name() }
             field(Modifier.weight(1f))
         }
+    }
+}
+
+/** A low row of a card: the sign and what stands beside it. */
+@Composable
+fun IconRow(symbol: String, modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) = Row(
+    modifier.fillMaxWidth().heightIn(min = 44.dp).padding(horizontal = 14.dp),
+    horizontalArrangement = Arrangement.spacedBy(12.dp),
+    verticalAlignment = Alignment.CenterVertically,
+) {
+    MtIcon(symbol, size = 20.dp, tint = IosTheme.colors.secondary)
+    content()
+}
+
+/** A field of text in an [IconRow]: [title] stands in it while it is empty. */
+@Composable
+fun IconFieldRow(symbol: String, title: String, text: String, onText: (String) -> Unit, onFocus: (Boolean) -> Unit, onDone: () -> Unit) {
+    val typing = rememberTypedText(text)
+    val colors = IosTheme.colors
+    val type = IosTheme.type.body
+    val focus = LocalFocusManager.current
+    val requester = remember { FocusRequester() }
+    var focused by remember { mutableStateOf(false) }
+    IconRow(symbol, Modifier.pointerInput(requester) { detectTapGestures { requester.requestFocus() } }) {
+        BasicTextField(
+            typing.shown,
+            {
+                typing.type(it)
+                onText(it)
+            },
+            Modifier
+                .weight(1f)
+                .focusRequester(requester)
+                .semantics { contentDescription = title }
+                .onFocusChanged {
+                    if (focused != it.isFocused) onFocus(it.isFocused)
+                    focused = it.isFocused
+                },
+            textStyle = type.copy(color = colors.label),
+            singleLine = true,
+            cursorBrush = SolidColor(colors.tint),
+            keyboardOptions = remember { options(FieldKeyboard.Text) },
+            keyboardActions = KeyboardActions(onDone = {
+                focus.clearFocus()
+                onDone()
+            }),
+            decorationBox = { inner ->
+                Box(contentAlignment = Alignment.CenterStart) {
+                    if (typing.shown.isEmpty()) IosText(title, type, colors.secondary, Modifier.clearAndSetSemantics {}, maxLines = 1)
+                    inner()
+                }
+            },
+        )
     }
 }

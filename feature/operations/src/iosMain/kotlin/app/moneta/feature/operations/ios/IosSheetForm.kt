@@ -40,8 +40,6 @@ internal interface SheetForm {
 }
 
 internal class OperationForm(val model: EntryViewModel) : SheetForm {
-    private val look = IosEntryLook.chosen()
-    private val fit = IosEntryFit.chosen()
     val ready: EntryUiState.Ready? get() = model.state.value as? EntryUiState.Ready
 
     override val bar = combine(model.state, model.edited, model.saving) { state, edited, saving ->
@@ -69,12 +67,11 @@ internal class OperationForm(val model: EntryViewModel) : SheetForm {
     @Composable
     override fun Content(link: ScrollLink, onStep: (EntryStep) -> Unit) {
         val state by model.state.collectAsState()
-        (state as? EntryUiState.Ready)?.let { EntryForm(link, it, model, look, fit, onStep) }
+        (state as? EntryUiState.Ready)?.let { EntryForm(link, it, model, onStep) }
     }
 }
 
 internal class DebtSheetForm(val model: DebtEntryViewModel) : SheetForm {
-    private val look = IosEntryLook.chosen()
     override val left get() = model.envelopesLeft
     override val bar = combine(model.state, model.edited, model.saving) { state, edited, saving ->
         (state as? DebtEntryUiState.Ready)?.let {
@@ -96,8 +93,7 @@ internal class DebtSheetForm(val model: DebtEntryViewModel) : SheetForm {
     @Composable
     override fun Content(link: ScrollLink, onStep: (EntryStep) -> Unit) {
         val state by model.state.collectAsState()
-        val envelopes by left.collectAsState(emptyMap())
-        (state as? DebtEntryUiState.Ready)?.let { DebtForm(link, it, envelopes, model, look, onStep) }
+        (state as? DebtEntryUiState.Ready)?.let { DebtForm(link, it, model, onStep) }
     }
 }
 

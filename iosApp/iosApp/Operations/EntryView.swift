@@ -11,21 +11,6 @@ struct EntryView: View {
         NavigationStack(path: $model.path) {
             ComposeScreen(model.bar?.title ?? "", model.screen, bottom: model.keypadHeight)
                 .overlay(alignment: .bottom) { if model.bar?.keypadVisible ?? true { KeypadView(controller: model.screen.keypad).accessibilitySortPriority(-1).transition(.move(edge: .bottom)) } }
-                .overlay(alignment: .bottomTrailing) {
-                    if model.screen.keypadLeaves, let bar = model.bar, !bar.keypadVisible, !bar.isEdit {
-                        Button(action: model.screen.save) {
-                            HStack(spacing: 6) {
-                                Image(mt: "check", size: 22)
-                                Text(bar.doneLabel).fontWeight(.semibold)
-                            }
-                            .padding(.horizontal, 8)
-                            .frame(height: 36)
-                        }
-                        .buttonStyle(.glassProminent)
-                        .disabled(!bar.canSave || bar.saving)
-                        .padding(16)
-                    }
-                }
                 .animation(.snappy(duration: 0.25), value: model.bar?.keypadVisible)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { bars }
@@ -42,11 +27,6 @@ struct EntryView: View {
             TextField("Имя", text: $model.person)
             Button("Отмена", role: .cancel) {}
             Button("Добавить") { model.screen.addPerson(name: model.person) }
-        }
-        .alert("Комментарий", isPresented: $model.askingComment) {
-            TextField("", text: $model.comment)
-            Button("Отмена", role: .cancel) {}
-            Button("Готово") { model.screen.setComment(text: model.comment) }
         }
         .onChange(of: model.closed) { dismiss() }
     }
@@ -103,8 +83,6 @@ final class EntryModel {
     var leaving = false
     var askingPerson = false
     var person = ""
-    var askingComment = false
-    var comment = ""
     var message: String?
     var closed = false
 
@@ -148,10 +126,6 @@ private final class EntryNavigator: OperationsIosEntryNavigator {
     func askPerson() {
         model?.person = ""
         model?.askingPerson = true
-    }
-    func askComment(text: String) {
-        model?.comment = text
-        model?.askingComment = true
     }
     func showMessage(text: String) { model?.message = text }
     func close() { model?.closed = true }
