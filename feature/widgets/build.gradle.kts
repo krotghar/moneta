@@ -1,5 +1,6 @@
 plugins {
     alias(libs.plugins.moneta.kmp.compose)
+    alias(libs.plugins.kotlin.serialization)
 }
 
 kotlin {
@@ -19,6 +20,10 @@ kotlin {
         }
         commonTest.dependencies {
             implementation(libs.kotlinx.coroutines.test)
+        }
+        iosMain.dependencies {
+            implementation(projects.feature.budget)
+            implementation(libs.kotlinx.serialization.json)
         }
         androidMain.dependencies {
             implementation(projects.feature.backup)

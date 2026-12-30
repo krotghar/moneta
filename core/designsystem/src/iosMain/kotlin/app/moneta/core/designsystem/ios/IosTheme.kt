@@ -14,6 +14,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -61,6 +62,9 @@ class IosColors internal constructor(val dark: Boolean, val sheet: Boolean) {
 
     companion object {
         const val CIRCLE_ALPHA = 0.18f
+        /** The same colour for what is drawn without Compose: 0xAARRGGBB. */
+        fun categoryArgb(color: CategoryColor, dark: Boolean): Long = (if (dark) darkCategories else lightCategories)[color.ordinal].toArgb().toLong() and 0xFFFFFFFF
+
         private val lightCategories = listOf(0xFF2B8A4B, 0xFF2F73C9, 0xFF966300, 0xFFCF4570, 0xFF7F5BD0, 0xFF138A93, 0xFF66727C, 0xFFB4531A).map(::Color)
         private val darkCategories = listOf(0xFF62D186, 0xFF7AB2FF, 0xFFF2BE4B, 0xFFFF8CAB, 0xFFB8A0FF, 0xFF5FD3DC, 0xFFAEB8C0, 0xFFFFA06B).map(::Color)
     }

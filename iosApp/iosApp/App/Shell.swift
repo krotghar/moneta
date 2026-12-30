@@ -48,6 +48,30 @@ final class Shell {
         paths[place.section] = NavigationPath([place])
     }
 
+    /// A place asked for outside of the app. A sheet with something typed stays: the user goes on with it.
+    func follow(_ link: AppLink) {
+        guard let root = UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.keyWindow?.rootViewController }).first,
+              let sheet = root.presentedViewController else { return open(link) }
+        let sheets = sequence(first: sheet, next: \.presentedViewController)
+        if sheets.contains(where: { $0.isModalInPresentation || $0 is UIAlertController }) { return }
+        root.dismiss(animated: false) { self.open(link) }
+    }
+
+    private func open(_ link: AppLink) {
+        switch link {
+        case .budget:
+            section = .budget
+            paths[.budget] = NavigationPath()
+        case .pace:
+            moneta.dropUndo()
+            section = .analytics
+            paths[.analytics] = NavigationPath([AnalyticsIos(moneta: moneta).pace()])
+        case .envelope(let id): show(.envelope(category: id, month: nil))
+        case .account(let id): show(.account(id))
+        case .newExpense(let account): newOperation(.expense, account: account)
+        }
+    }
+
     /// A step deeper in the tab on the screen.
     func push(_ step: some Hashable) {
         moneta.dropUndo()

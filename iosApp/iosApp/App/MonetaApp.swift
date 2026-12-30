@@ -1,5 +1,6 @@
 import MonetaCompose
 import SwiftUI
+import WidgetKit
 
 @main
 struct MonetaApp: App {
@@ -30,15 +31,17 @@ private final class Start {
     enum Result { case opened(Shell, Family), failed(String) }
 
     let result: Result
+    private let widgets: WidgetsIos?
 
     init() {
         // The folder is shared with the widgets. Another one in its place would look like lost data.
-        let group = Bundle.main.object(forInfoDictionaryKey: "MonetaAppGroup") as? String ?? ""
-        guard let folder = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) else {
-            result = .failed("Нет общей папки \(group)")
+        guard let folder = SharedFolder.url else {
+            result = .failed("Нет общей папки \(SharedFolder.group)")
+            widgets = nil
             return
         }
         let moneta = MonetaIos(directory: folder.path, version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String)
+        widgets = WidgetsIos(moneta: moneta, shared: folder.path) { WidgetCenter.shared.reloadAllTimelines() }
         if let reason = moneta.failure { result = .failed(reason) } else { result = .opened(Shell(moneta: moneta), Family(moneta: moneta)) }
     }
 }

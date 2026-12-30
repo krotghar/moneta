@@ -48,7 +48,7 @@ class MonetaIos(directory: String, version: String?) {
 
     val family: IosFamily by lazy { IosFamily(koin) }
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    internal val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val undo: UndoHistory = koin.get()
 
     /** The app is on the screen. */
@@ -56,6 +56,10 @@ class MonetaIos(directory: String, version: String?) {
 
     /** The app has left the screen, see [MonetaCore.park]. */
     fun park(onEnd: () -> Unit): Parking = core.park(onEnd)
+
+    internal fun beforeRest(block: suspend () -> Unit) {
+        core.beforeRest = block
+    }
 
     fun syncInBackground(onEnd: (Boolean) -> Unit): BackgroundSync = core.syncInBackground(onEnd)
 
