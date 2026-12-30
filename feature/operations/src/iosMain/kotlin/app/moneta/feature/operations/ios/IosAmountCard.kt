@@ -61,7 +61,7 @@ enum class IosEntryLook {
     ;
 
     internal companion object {
-        fun chosen(): IosEntryLook = if (NSUserDefaults.standardUserDefaults.stringForKey("entryKeyboard") == "compact") Compact else Current
+        fun chosen(): IosEntryLook = if (NSUserDefaults.standardUserDefaults.stringForKey("entryKeyboard") == "current") Current else Compact
     }
 }
 
