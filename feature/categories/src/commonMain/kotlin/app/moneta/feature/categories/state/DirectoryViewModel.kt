@@ -16,6 +16,7 @@ import app.moneta.feature.categories.logic.CategoryMessages
 import app.moneta.feature.categories.logic.DirectoryRow
 import app.moneta.feature.categories.logic.DirectoryRows
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -29,6 +30,7 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.yearMonth
 
@@ -106,35 +108,50 @@ class DirectoryViewModel(
         archiveOpen.update { !it }
     }
 
-    fun deleteCategory(id: CategoryId) {
-        viewModelScope.launch {
-            try {
-                edits.deleteCategory(id)
-            } catch (error: DomainException) {
-                // Something the table does not count refers to it (a budget allocation, a goal): offer the archive.
-                if (error is DomainException.Conflict) refused.update { it + id }
-                messageChannel.send(CategoryMessages.deleteCategory(error))
-            }
-        }
+    /** [onEnd] of this and the writes below learns whether it is done; a refusal comes with [messages]. */
+    fun deleteCategory(id: CategoryId, onEnd: (Boolean) -> Unit = {}) = action(
+        { error ->
+            // Something the table does not count refers to it (a budget allocation, a goal): offer the archive.
+            if (error is DomainException.Conflict) refused.update { it + id }
+            CategoryMessages.deleteCategory(error)
+        },
+        onEnd,
+    ) {
+        edits.deleteCategory(id)
+        true
     }
 
-    fun archive(id: CategoryId) = action({ CategoryMessages.saveCategory(it, hasParent = false) }) {
-        if (!edits.archiveCategory(id)) messageChannel.send(CategoryMessages.RELEASE_FAILED)
+    fun archive(id: CategoryId, onEnd: (Boolean) -> Unit = {}) = action({ CategoryMessages.saveCategory(it, hasParent = false) }, onEnd) {
+        edits.archiveCategory(id).also { if (!it) messageChannel.send(CategoryMessages.RELEASE_FAILED) }
     }
 
-    fun unarchive(id: CategoryId) = action({ CategoryMessages.saveCategory(it, hasParent = false) }) { edits.unarchiveCategory(id) }
+    fun unarchive(id: CategoryId, onEnd: (Boolean) -> Unit = {}) = action({ CategoryMessages.saveCategory(it, hasParent = false) }, onEnd) {
+        edits.unarchiveCategory(id)
+        true
+    }
 
-    fun setTagHidden(id: TagId, hidden: Boolean) = action(CategoryMessages::saveTag) { edits.setTagHidden(id, hidden) }
+    fun setTagHidden(id: TagId, hidden: Boolean, onEnd: (Boolean) -> Unit = {}) = action(CategoryMessages::saveTag, onEnd) {
+        edits.setTagHidden(id, hidden)
+        true
+    }
 
-    fun deleteTag(id: TagId) = action(CategoryMessages::deleteTag) { edits.deleteTag(id) }
+    fun deleteTag(id: TagId, onEnd: (Boolean) -> Unit = {}) = action(CategoryMessages::deleteTag, onEnd) {
+        edits.deleteTag(id)
+        true
+    }
 
-    private fun action(message: (DomainException) -> String, block: suspend () -> Unit) {
+    private fun action(message: (DomainException) -> String, onEnd: (Boolean) -> Unit, block: suspend () -> Boolean) {
         viewModelScope.launch {
-            try {
-                block()
-            } catch (error: DomainException) {
-                messageChannel.send(message(error))
+            // The write and its undo are one: a screen closed in the middle must not leave the first without the second.
+            val done = withContext(NonCancellable) {
+                try {
+                    block()
+                } catch (error: DomainException) {
+                    messageChannel.send(message(error))
+                    false
+                }
             }
+            onEnd(done)
         }
     }
 
