@@ -9,7 +9,8 @@ struct AnalyticsTab: View {
 
     var body: some View {
         ReportView(shell: shell, report: AnalyticsIos(moneta: shell.moneta).summary())
-            .navigationDestination(for: Report.self) { ReportView(shell: shell, report: $0) }
+            // A link of a widget may put another report in the place of the open one: it needs a screen of its own.
+            .navigationDestination(for: Report.self) { ReportView(shell: shell, report: $0).id($0) }
     }
 }
 
