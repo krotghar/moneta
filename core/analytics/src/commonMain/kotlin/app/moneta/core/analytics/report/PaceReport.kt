@@ -17,7 +17,7 @@ import kotlinx.datetime.plus
 import kotlinx.datetime.yearMonth
 import kotlin.math.abs
 
-enum class PaceBase { PREVIOUS_MONTH, AVERAGE_3 }
+enum class PaceBase { PREVIOUS_MONTH, AVERAGE_3, YEAR_AGO }
 
 /** [PAID] — spent exactly what was in the envelope (a bill paid as planned): neither ahead of the month nor a warning. */
 enum class PaceStatus { EVEN, FASTER, SLOWER, NO_ALLOCATION, PAID }
@@ -30,7 +30,8 @@ const val PACE_WARNING_RATIO = 0.9
 
 /**
  * Spending of the last month of the period by day. [cumulative] covers days 1..[through]; [baseCumulative] covers
- * the whole month: day d is the base total by min(d, length of the base month), averaged over [baseMonthsUsed] months.
+ * the whole month: day d is the base total by min(d, length of the base month), averaged over [baseMonthsUsed] months;
+ * the last day against [PaceBase.YEAR_AGO] is the whole base month, 29 February included.
  */
 data class PaceReport(
     val month: YearMonth,
@@ -42,7 +43,7 @@ data class PaceReport(
     val baseMonthsUsed: Int,
     val baseCumulative: List<Money>,
     val baseThroughDay: Money?,
-    /** The same day of the previous month; `null` for the average. */
+    /** The same day of the previous month or of the month a year ago; `null` for the average. */
     val baseDate: LocalDate?,
     val delta: Delta?,
     /** Empty while the budget has no start month or the month is before it. */
@@ -90,20 +91,30 @@ private fun LongArray.cumulativeUntil(days: Int): List<Long> {
     return (0 until days).map { index -> (sum + (getOrNull(index) ?: 0L)).also { sum = it } }
 }
 
-private class PaceBaseData(val monthsUsed: Int, val cumulative: List<Long>, val baseDate: LocalDate?)
+private class PaceBaseData(val monthsUsed: Int, val cumulative: List<Long>, val month: YearMonth?)
+
+/** The day of [baseMonth] that [day] of [month] is compared with. */
+private fun baseDay(day: Int, month: YearMonth, baseMonth: YearMonth, base: PaceBase): Int {
+    val last = baseMonth.lastDay.day
+    return if (base == PaceBase.YEAR_AGO && day == month.lastDay.day) last else minOf(day, last)
+}
 
 private fun AnalyticsBook.paceBase(month: YearMonth, base: PaceBase, only: CategoryId?): PaceBaseData {
     val first = historyStart?.yearMonth
-    val candidates = if (base == PaceBase.PREVIOUS_MONTH) listOf(month.plusMonths(-1)) else (1..3).map { month.plusMonths(-it) }
+    val candidates = when (base) {
+        PaceBase.PREVIOUS_MONTH -> listOf(month.plusMonths(-1))
+        PaceBase.AVERAGE_3 -> (1..3).map { month.plusMonths(-it) }
+        PaceBase.YEAR_AGO -> listOf(month.plusMonths(-12))
+    }
     val used = candidates.filter { first != null && it >= first }
     if (used.isEmpty()) return PaceBaseData(0, emptyList(), null)
     val length = month.lastDay.day
     val curves = used.map { baseMonth ->
         val full = dailyNet(baseMonth, only).cumulativeUntil(baseMonth.lastDay.day)
-        (1..length).map { day -> full[minOf(day, full.size) - 1] }
+        (1..length).map { day -> full[baseDay(day, month, baseMonth, base) - 1] }
     }
     val averaged = (0 until length).map { day -> roundDiv(curves.sumOf { it[day] }, used.size) }
-    return PaceBaseData(used.size, averaged, if (base == PaceBase.PREVIOUS_MONTH) used.first().firstDay else null)
+    return PaceBaseData(used.size, averaged, used.first().takeIf { base != PaceBase.AVERAGE_3 })
 }
 
 private fun AnalyticsBook.elapsed(month: YearMonth): Int {
@@ -157,8 +168,8 @@ fun AnalyticsBook.pace(period: AnalyticsPeriod, base: PaceBase = PaceBase.PREVIO
         baseMonthsUsed = baseData.monthsUsed,
         baseCumulative = baseData.cumulative.map { money(it) },
         baseThroughDay = baseThroughDay?.let { money(it) },
-        baseDate = baseData.baseDate?.let { date ->
-            if (elapsedDays == 0) null else date.plus(minOf(elapsedDays, date.yearMonth.lastDay.day) - 1, DateTimeUnit.DAY)
+        baseDate = baseData.month?.takeIf { elapsedDays > 0 }?.let { baseMonth ->
+            LocalDate(baseMonth.year, baseMonth.month, baseDay(elapsedDays, month, baseMonth, base))
         },
         delta = baseThroughDay?.let { delta(it, spent) },
         envelopes = envelopes,
