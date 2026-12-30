@@ -19,7 +19,41 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Проверки гоняет CI на пуш; здесь только ждём их итог для этого же коммита.
+  checks:
+    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.dry_run) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      actions: read
+    steps:
+      - name: CI этого коммита зелёный
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          MISSING=0
+          while true; do
+            STATE="$(gh run list --workflow ci.yml --event push --commit "$GITHUB_SHA" --json status,conclusion --jq '
+              if any(.[]; .conclusion == "success") then "green"
+              elif length == 0 then "missing"
+              elif any(.[]; .status != "completed") then "running"
+              else "red" end')" || STATE=unknown
+            echo "CI $GITHUB_SHA: $STATE"
+            case "$STATE" in
+              green) exit 0 ;;
+              red) echo "::error::CI коммита $GITHUB_SHA не зелёный — публикации нет"; exit 1 ;;
+              missing)
+                MISSING=$((MISSING + 1))
+                [[ $MISSING -lt 10 ]] || { echo "::error::CI для коммита $GITHUB_SHA не запускался — публикации нет"; exit 1; } ;;
+            esac
+            sleep 30
+          done
+
   release:
+    needs: checks
+    # Пробная сборка ничего не публикует и проверок не ждёт.
+    if: ${{ !cancelled() && (needs.checks.result == 'success' || needs.checks.result == 'skipped') }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     environment: release

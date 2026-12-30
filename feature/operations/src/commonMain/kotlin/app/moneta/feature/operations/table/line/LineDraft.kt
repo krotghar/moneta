@@ -40,14 +40,13 @@ internal data class LineDraft(
     val toAccountId: AccountId? = null,
     val payee: String = "",
     val categoryId: CategoryId? = null,
-    val categoryChosen: Boolean = false,
     val comment: String = "",
     val amount: String = "",
     /** By the user; otherwise the date is always today's, see [on]. */
     val dateChosen: Boolean = false,
 ) {
     val hasText: Boolean
-        get() = payee.isNotBlank() || categoryChosen || comment.isNotBlank() || amount.isNotBlank()
+        get() = payee.isNotBlank() || categoryId != null || comment.isNotBlank() || amount.isNotBlank()
 
     fun check(refs: TableRefs, goalAccounts: Set<AccountId>): LineCheck {
         val from = liveAccount(accountId, refs) ?: return LineCheck.Missing(LineField.ACCOUNT, missing(accountId, refs))

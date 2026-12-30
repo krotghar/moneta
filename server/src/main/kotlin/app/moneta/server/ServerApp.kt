@@ -33,6 +33,7 @@ import app.moneta.server.oauth.OAuthStore
 import app.moneta.server.oauth.OAuthTokenVerifier
 import app.moneta.server.oauth.isConnectorLoginPath
 import app.moneta.server.oauth.oauthRoutes
+import app.moneta.server.web.WEB_CODE_TTL_MILLIS
 import app.moneta.server.web.webLoginRoutes
 import app.moneta.server.sync.SyncService
 import app.moneta.server.sync.syncRoutes
@@ -177,7 +178,7 @@ fun Application.module(deps: ServerDeps, historyPause: Duration = 5.seconds) {
         syncRoutes(auth, syncService)
         ratesRoutes(auth, ratesRepository)
         reportRoutes(deps, auth, reportAccess, reportVideos)
-        webLoginRoutes(deps, auth, CodeLogins(deps.clock))
+        webLoginRoutes(deps, auth, CodeLogins(deps.clock, ttlMillis = WEB_CODE_TTL_MILLIS))
         if (deps.config.connectorEnabled) {
             val addresses = OAuthAddresses(deps.config.connectorUrl)
             this@module.attributes.put(ConnectorTokenVerifierKey, OAuthTokenVerifier(deps.db, deps.clock, addresses))

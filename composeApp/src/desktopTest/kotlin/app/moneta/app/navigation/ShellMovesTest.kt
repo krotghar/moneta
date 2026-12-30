@@ -194,7 +194,7 @@ class ShellMovesTest {
     @Test
     fun `WHEN the keys of the panel are pressed EXPECT their commands`() {
         // Prepare
-        val expected = listOf(ShellKey.NewOperation, ShellKey.Section(0), ShellKey.Section(4), ShellKey.Undo, null, null)
+        val expected = listOf(ShellKey.NewLine, ShellKey.Section(0), ShellKey.Section(4), ShellKey.Undo, null, null)
 
         // Do
         val actual = listOf(

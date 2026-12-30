@@ -57,6 +57,9 @@ class MtLeaveGuard {
         return { inputs -= typed }
     }
 
+    /** The open editor is being written: a move asked for now follows the write. */
+    val isWriting: Boolean get() = saving || form?.writing == true
+
     /** A move is held back: by the question, a save or the editor's own write. */
     val moveWaiting: Boolean get() = pending != null
 

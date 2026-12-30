@@ -63,8 +63,8 @@ android {
         applicationId = "app.moneta"
         minSdk = libs.versions.android.minSdk.get().toInt()
         targetSdk = libs.versions.android.targetSdk.get().toInt()
-        versionCode = 35
-        versionName = "1.3.3"
+        versionCode = 36
+        versionName = "1.3.4"
         buildConfigField("String", "UPDATE_SERVER_URL", "null")
     }
 
@@ -128,7 +128,7 @@ tasks.matching { it.name == "generateReleaseBuildConfig" }.configureEach {
     }
 }
 
-// App Links: https://<корень домена>/join открывает приложение (мессенджеры не делают ссылками moneta://). Корень —
+// App Links: https://<корень домена>/join и /weblogin открывают приложение (мессенджеры не делают ссылками moneta://). Корень —
 // адрес обновлений без «sync.»; манифест с фильтром собирается в build/ только при https-адресе, в git адреса нет.
 val appLinksHost: String? = updateServerUrl
     ?.takeIf { it.startsWith("https://") }
@@ -158,6 +158,7 @@ abstract class AppLinksManifestTask : DefaultTask() {
             |                <category android:name="android.intent.category.DEFAULT" />
             |                <category android:name="android.intent.category.BROWSABLE" />
             |                <data android:scheme="https" android:host="${host.get()}" android:path="/join" />
+            |                <data android:scheme="https" android:host="${host.get()}" android:path="/weblogin" />
             |            </intent-filter>
             |        </activity>
             |    </application>

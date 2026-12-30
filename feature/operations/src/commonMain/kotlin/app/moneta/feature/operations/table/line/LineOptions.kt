@@ -4,7 +4,6 @@ import app.moneta.core.model.account.Account
 import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.account.DefaultAccount
 import app.moneta.core.model.category.Category
-import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.money.CurrencyMinorUnits
 import app.moneta.core.model.operation.Operation
 import app.moneta.core.model.operation.OperationKind
@@ -72,16 +71,7 @@ internal object LineOptions {
 
     private fun String.lettered(): String = lowercase().replace('ё', 'е')
 
-    fun usualCategory(line: LineDraft, refs: TableRefs, operations: List<Operation>): Category? {
-        if (line.kind == EntryKind.Transfer) return null
-        val name = line.payee.trim()
-        val payee = refs.names.payees.values.firstOrNull { it.name.trim().equals(name, ignoreCase = true) } ?: return null
-        val kind = if (line.kind == EntryKind.Income) OperationKind.INCOME else OperationKind.EXPENSE
-        return PayeeStats.usualCategory(payee.id, kind, operations, refs.categories)
-    }
-
     fun byAmount(line: LineDraft, refs: TableRefs, operations: List<Operation>): List<Category> {
-        if (usualCategory(line, refs, operations) != null) return emptyList()
         val account = refs.accounts.firstOrNull { it.id == line.accountId } ?: return emptyList()
         val digits = CurrencyMinorUnits.of(account.currency)
         val minor = (AmountExpression.parse(line.amount, digits, account.currency)?.evaluate(digits) as? AmountResult.Value)?.minor
@@ -91,25 +81,18 @@ internal object LineOptions {
         return likely.mapNotNull { id -> refs.categories.firstOrNull { it.id == id } }
     }
 
-    fun withPayee(line: LineDraft, payee: String, refs: TableRefs, operations: List<Operation>): LineDraft {
-        val next = line.copy(payee = payee)
-        return if (next.categoryChosen) next else next.copy(categoryId = usualCategory(next, refs, operations)?.id)
-    }
-
-    fun withCategory(line: LineDraft, id: CategoryId?): LineDraft = line.copy(categoryId = id, categoryChosen = true)
-
     /**
      * A category chosen for another kind does not go on: an expense one would turn an income into a refund. A transfer
      * has no payee: the name typed goes to the start of its comment.
      */
     fun withKind(line: LineDraft, kind: EntryKind, refs: TableRefs, operations: List<Operation>): LineDraft {
         if (kind == line.kind) return line
-        val next = line.copy(kind = kind, categoryId = null, categoryChosen = false)
+        val next = line.copy(kind = kind, categoryId = null)
         if (kind == EntryKind.Transfer) {
             val comment = listOf(line.payee.trim(), line.comment.trim()).filter { it.isNotEmpty() }.joinToString(" · ")
             return next.copy(payee = "", comment = comment).withTarget(refs, operations)
         }
-        return next.copy(categoryId = usualCategory(next, refs, operations)?.id)
+        return next
     }
 
     fun withAccount(line: LineDraft, id: AccountId, refs: TableRefs, operations: List<Operation>): LineDraft {

@@ -30,7 +30,8 @@ internal suspend fun MtLeaveGuard.leaveForRequest(drop: () -> Unit, move: () -> 
 }
 
 internal sealed interface ShellKey {
-    data object NewOperation : ShellKey
+    /** The entry line of the operations table; the form has the button of the side panel. */
+    data object NewLine : ShellKey
     data object Undo : ShellKey
     data class Section(val index: Int) : ShellKey
 }
@@ -42,7 +43,7 @@ internal fun shellKey(shortcut: MtShortcut, panel: Boolean): ShellKey? = when {
     shortcut.shift -> null
     shortcut.command -> ShellKey.Undo.takeIf { shortcut.key == Key.Z }
     !panel -> null
-    shortcut.key == Key.N -> ShellKey.NewOperation
+    shortcut.key == Key.N -> ShellKey.NewLine
     else -> sectionKeys.indexOf(shortcut.key).takeIf { it >= 0 }?.let(ShellKey::Section)
 }
 

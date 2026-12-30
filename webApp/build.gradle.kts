@@ -42,6 +42,7 @@ kotlin {
             }
             // The distribution for /app goes without the source map of moneta.js.
             webpackTask {
+                inputs.dir(layout.projectDirectory.dir("webpack")).withPathSensitivity(PathSensitivity.RELATIVE)
                 if (mode == KotlinWebpackConfig.Mode.PRODUCTION) sourceMaps = false
             }
         }

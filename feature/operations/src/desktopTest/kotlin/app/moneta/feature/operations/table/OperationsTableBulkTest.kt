@@ -382,49 +382,6 @@ class OperationsTableBulkTest {
     }
 
     @Test
-    fun `WHEN a few rows of one payee are marked EXPECT its usual category offered`() {
-        // Prepare
-        val (card, food, shop) = stand.run { Triple(stand.account("Карта"), stand.category("Еда"), stand.payee("Лавка")) }
-        stand.run {
-            stand.add(december(1), OperationDetails.Expense(card, 100, food, shop), "образец")
-            (1..2).forEach { stand.add(december(10 + it), OperationDetails.Expense(card, 100L * it, null, shop), "лот $it") }
-        }
-        val screen = show()
-        screen.mark("лот 1", "лот 2")
-        val expected = true
-
-        // Do
-        screen.press(Key.C)
-        val actual = screen.has("Как в прошлый раз")
-
-        // Check
-        assertEquals(expected, actual)
-    }
-
-    @Test
-    fun `WHEN more than fifty rows are marked EXPECT no usual category offered`() {
-        // Prepare
-        val (card, food, shop) = stand.run { Triple(stand.account("Карта"), stand.category("Еда"), stand.payee("Лавка")) }
-        stand.run {
-            stand.add(LocalDate(2026, 11, 1), OperationDetails.Expense(card, 100, food, shop), "образец")
-            (1..51).forEach { stand.add(december(1 + it % 25), OperationDetails.Expense(card, 100L * it, null, shop), "лот $it") }
-        }
-        val screen = show()
-        screen.click("Получатель, комментарий, сумма")
-        screen.type("лот")
-        screen.press(Key.Enter)
-        screen.press(Key.A, command = true)
-        val expected = true to false
-
-        // Do
-        screen.press(Key.C)
-        val actual = screen.has(MENU) to screen.has("Как в прошлый раз")
-
-        // Check
-        assertEquals(expected, actual)
-    }
-
-    @Test
     fun `WHEN a marked row is right clicked EXPECT the menu to act on all of them`() {
         // Prepare
         seed()

@@ -58,13 +58,14 @@ fun insertDevice(
     role: Role,
     deviceName: String,
     kind: String,
+    remembered: Boolean = false,
 ): SessionResponse {
     val deviceId = UUID.randomUUID()
     val token = deps.tokens.deviceToken()
     val now = deps.clock.millis()
     c.update(
-        "insert into device (id, family_id, member_id, name, token_hash, created_at, kind) values (?, ?, ?, ?, ?, ?, ?)",
-        deviceId, familyId, memberId, deviceName, TokenHasher.hash(token), ts(now), kind,
+        "insert into device (id, family_id, member_id, name, token_hash, created_at, kind, remembered) values (?, ?, ?, ?, ?, ?, ?, ?)",
+        deviceId, familyId, memberId, deviceName, TokenHasher.hash(token), ts(now), kind, remembered,
     )
     return SessionResponse(familyId.toString(), memberId.toString(), deviceId.toString(), role, token, now)
 }
@@ -247,6 +248,7 @@ fun Route.authRoutes(deps: ServerDeps, auth: DeviceAuth) {
                 )
             }
         }
+        if (principal.byCookie && targetId == principal.deviceId) call.forgetWebCookie()
         call.respond(HttpStatusCode.NoContent)
     }
 }

@@ -60,7 +60,6 @@ import app.moneta.feature.operations.table.logic.EditAccess
 import app.moneta.feature.operations.table.logic.EditField
 import app.moneta.feature.operations.table.logic.FieldEdit
 import app.moneta.feature.operations.table.logic.TableRow
-import app.moneta.feature.operations.table.usualCategory
 import kotlinx.coroutines.delay
 import kotlinx.datetime.yearMonth
 
@@ -97,10 +96,6 @@ internal fun OperationCard(id: OperationId, host: TableHost, base: TableBase) {
                 },
                 ui.amountNote,
             )
-            val guess = remember(base, operation) { base.takeIf { operation.details.categoryId() == null }?.usualCategory(operation) }
-            if (guess != null) {
-                CardButton("Как раньше: ${guess.name}", "history") { host.edits.apply(id, FieldEdit.SetCategory(guess.id)) }
-            }
             Fields(row, operation, ui, host, base)
             if (operation.reconciled) {
                 Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {

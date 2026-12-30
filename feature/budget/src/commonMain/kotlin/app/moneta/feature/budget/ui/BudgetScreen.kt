@@ -194,7 +194,6 @@ internal fun BudgetScreen(
     var quietOpen by rememberSaveable { mutableStateOf(initialQuietOpen) }
     // Collapsed groups (ids, comma-separated): one set for all months, everything is expanded by default.
     var collapsedGroups by rememberSaveable { mutableStateOf(initialCollapsed.joinToString(",") { it.value.toString() }) }
-    val treeNoticeShown by viewModel.treeNoticeShown.collectAsStateWithLifecycle()
     // Set while the amount is being saved, so a second ✓ cannot write it twice.
     var saving by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
@@ -303,8 +302,6 @@ internal fun BudgetScreen(
                     snackbar = snackbar,
                     collapsed = collapsedGroups.split(',').filter { it.isNotEmpty() }.toSet(),
                     onToggleGroup = toggle,
-                    treeNoticeShown = treeNoticeShown,
-                    onDismissTreeNotice = viewModel::dismissTreeNotice,
                     onBack = onBack,
                     onPrevious = viewModel::showPreviousMonth,
                     onNext = viewModel::showNextMonth,
@@ -332,8 +329,6 @@ internal fun BudgetScreen(
                         collapsedGroups = set.joinToString(",")
                     },
                     onOpenGroup = { show(BudgetSheet.Envelope(it)) },
-                    treeNoticeShown = treeNoticeShown,
-                    onDismissTreeNotice = viewModel::dismissTreeNotice,
                     onBack = onBack,
                     onPrevious = viewModel::showPreviousMonth,
                     onNext = viewModel::showNextMonth,
@@ -501,8 +496,6 @@ private fun MonthContent(
     collapsed: Set<String>,
     onToggleGroup: (CategoryId) -> Unit,
     onOpenGroup: (CategoryId) -> Unit,
-    treeNoticeShown: Boolean,
-    onDismissTreeNotice: () -> Unit,
     onBack: (() -> Unit)?,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
@@ -553,14 +546,6 @@ private fun MonthContent(
                         }
                         state.expected?.let { ExpectedRow(it, onOpenExpected) }
                     }
-                    if (treeNoticeShown) {
-                        InfoPlate(
-                            TREE_NOTICE,
-                            inset = 0.dp,
-                            actionLabel = "Понятно",
-                            onAction = onDismissTreeNotice,
-                        )
-                    }
                 } else {
                     InfoPlate(beforeStartText(state.startMonth), inset = 0.dp)
                 }
@@ -579,8 +564,6 @@ private fun MonthContent(
 }
 
 private const val QUIET_SECTION_TITLE = "Без движения"
-
-internal const val TREE_NOTICE = "Перерасход подкатегорий теперь покрывается из денег родительской категории — «Свободно» могло измениться"
 
 internal fun beforeStartText(start: YearMonth): String =
     "Бюджет ведётся с ${RuDates.genitive(start)} ${start.year}. Здесь — справочно, что было запланировано и потрачено до старта."

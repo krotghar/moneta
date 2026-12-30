@@ -111,13 +111,11 @@ internal fun budgetColumns(
             if (row.child) part(20.dp)
             val visual = row.visual
             if (visual != null && folded == null) avatar(visual.icon, extended.category(visual.color))
-            val own = row.child && visual == null
-            val color = if (own) muted else content
             if (row.archived) {
-                text(row.name, color, keep = tagWidth("архив"))
+                text(row.name, keep = tagWidth("архив"))
                 tag("архив")
             } else {
-                text(row.name, color)
+                text(row.name)
             }
         }
 

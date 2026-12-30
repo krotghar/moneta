@@ -53,9 +53,9 @@ internal fun ColumnScope.EntryFxContent(state: EntryUiState.Ready, viewModel: En
             keysFocus.requestFocus()
             viewModel.focus(AmountSlot.From)
         },
-        labelContent = { AccountDropdown(state.from.label, state.fromAccountName, state.fromAccounts, viewModel::selectAccount) },
+        labelContent = { AccountDropdown(state.from.label, state.fromAccountName, state.fromAccounts, { viewModel.selectAccount(it); keysFocus.requestFocus() }, keysFocus::requestFocus) },
     )
-    RateLine(text = state.rateText.orEmpty(), onSwap = viewModel::swapAccounts)
+    RateLine(text = state.rateText.orEmpty(), onSwap = { viewModel.swapAccounts(); keysFocus.requestFocus() })
     AmountField(
         value = to.value,
         currency = to.currency,
@@ -81,7 +81,7 @@ internal fun ColumnScope.EntryFxContent(state: EntryUiState.Ready, viewModel: En
             keysFocus.requestFocus()
             viewModel.focus(AmountSlot.To)
         },
-        labelContent = { AccountDropdown(to.label, state.toAccountName, state.toAccounts, viewModel::selectToAccount) },
+        labelContent = { AccountDropdown(to.label, state.toAccountName, state.toAccounts, { viewModel.selectToAccount(it); keysFocus.requestFocus() }, keysFocus::requestFocus) },
     )
 }
 
@@ -91,12 +91,13 @@ private fun AccountDropdown(
     selectedName: String,
     accounts: List<AccountChipUi>,
     onSelect: (AccountId) -> Unit,
+    onDismiss: () -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
     Text(caption, style = MonetaTheme.typography.labelMedium, color = MonetaTheme.colors.onSurfaceVariant)
     Box {
         MtFilterChip(selectedName, selected = false, onClick = { expanded = true }, dropdown = true, compact = true)
-        DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
+        DropdownMenu(expanded, onDismissRequest = { expanded = false; onDismiss() }) {
             accounts.forEach { account ->
                 DropdownMenuItem(
                     text = { Text(account.name) },
