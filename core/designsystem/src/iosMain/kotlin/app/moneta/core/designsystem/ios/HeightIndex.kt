@@ -67,6 +67,32 @@ internal class HeightIndex {
         return index
     }
 
+    /**
+     * Where a list that has [room] over the keypad stands so that the item at [index] is seen whole and the keypad begins
+     * between two items: the nearest such place to [wanted], or [wanted] itself when there is none.
+     */
+    fun placeOnEdge(index: Int, room: Float, wanted: Float): Float {
+        val end = (total - room).coerceAtLeast(0.0).toFloat()
+        if (wanted >= end) return end
+        return (index until size).map { minOf(top(it + 1).toFloat() - room, end) }
+            .filter { it > -EDGE && it <= top(index) }
+            .minByOrNull { abs(it - wanted) }
+            ?.let { if (abs(it - wanted) <= EDGE) wanted else it }
+            ?: wanted
+    }
+
+    /**
+     * How much higher than by itself every item that [grows] has to be for a list at its top to end between two items at
+     * [room]; [now] — how much higher they are already. `null` — no change within [limits] does it.
+     */
+    fun growth(room: Float, now: Float, limits: ClosedFloatingPointRange<Float>, grows: (Int) -> Boolean): Float? {
+        var grown = 0
+        return items.indices.mapNotNull { index ->
+            if (grows(index)) grown++
+            if (grown == 0) null else ((room - top(index + 1).toFloat()) / grown + now).takeIf { it in limits }
+        }.minByOrNull(::abs)
+    }
+
     private fun recount() {
         if (tops.size < items.size + 1) tops = DoubleArray(items.size + 1)
         validTo = 0
@@ -75,5 +101,8 @@ internal class HeightIndex {
 
     private companion object {
         const val SAME = 0.05f
+
+        /** An edge is as near as the rounding to pixels lets it be. */
+        const val EDGE = 1.5f
     }
 }

@@ -41,6 +41,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.moneta.core.designsystem.format.currencySymbol
@@ -59,6 +60,7 @@ import app.moneta.core.designsystem.ios.ScrollLink
 import app.moneta.core.designsystem.ios.TypedAmountLine
 import app.moneta.core.designsystem.ios.WholeWords
 import app.moneta.core.designsystem.ios.bars
+import app.moneta.core.designsystem.ios.growth
 import app.moneta.core.designsystem.ios.reveal
 import app.moneta.core.designsystem.ios.spokenAmount
 import app.moneta.core.designsystem.ios.tabular
@@ -72,10 +74,9 @@ import app.moneta.feature.budget.state.EnvelopeRole
 import app.moneta.feature.budget.state.typedRows
 
 /** A typed amount as the forms show it; an expression goes without the currency. */
-internal class TypedUi(text: String, currency: CurrencyCode) {
+internal class TypedUi(val text: String, currency: CurrencyCode) {
     val empty: Boolean = text == "0"
-    private val expression = text.any { it == '+' || it == '\u2212' }
-    val shown: String = if (expression) text else "$text\u00A0${currencySymbol(currency)}"
+    val symbol: String? = currencySymbol(currency).takeUnless { text.any { it == '+' || it == '\u2212' } }
     val spoken: String = spokenAmount("$text ${currencySymbol(currency)}")
 }
 
@@ -108,7 +109,7 @@ internal fun EnvelopeForm(link: ScrollLink, ui: EnvelopeFormUi) {
     LinkedColumn(link) {
         Column(Modifier.padding(top = 8.dp, bottom = 24.dp)) {
             WholeWords(ui.caption, centered, colors.secondary, Modifier.fillMaxWidth().padding(horizontal = IosMetrics.Margin).clearAndSetSemantics {})
-            TypedAmountLine(ui.amount.shown, ui.amount.empty, "${ui.caption}, ${ui.amount.spoken}", Modifier.padding(horizontal = IosMetrics.Margin))
+            TypedAmountLine(ui.amount.text, ui.amount.symbol, ui.amount.empty, "${ui.caption}, ${ui.amount.spoken}", Modifier.padding(horizontal = IosMetrics.Margin))
             WholeWords(
                 "${ui.free.label}: ${ui.free.amount}",
                 centered,
@@ -128,7 +129,7 @@ internal class MoveFormUi(val amount: TypedUi, val chips: List<ChipUi>, val from
 internal fun MoveForm(link: ScrollLink, ui: MoveFormUi) {
     LinkedColumn(link) {
         Column(Modifier.padding(top = 8.dp, bottom = 24.dp)) {
-            TypedAmountLine(ui.amount.shown, ui.amount.empty, "Сумма, ${ui.amount.spoken}", Modifier.padding(horizontal = IosMetrics.Margin))
+            TypedAmountLine(ui.amount.text, ui.amount.symbol, ui.amount.empty, "Сумма, ${ui.amount.spoken}", Modifier.padding(horizontal = IosMetrics.Margin))
             Chips(ui.chips)
             Box(Modifier.padding(top = 14.dp), contentAlignment = Alignment.Center) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -239,11 +240,17 @@ internal fun AssignList(link: ScrollLink, state: AssignUiState, actions: AssignA
     // A touch of the list hides the keypad: from then on the list stands where it was left.
     var touched by remember { mutableStateOf(false) }
     LaunchedEffect(state.keypadShown) { if (!state.keypadShown) touched = true }
+    var growth by remember { mutableStateOf(0.dp) }
     LaunchedEffect(state.focus, state.keypadShown, link.bars) {
         if (focused < 0 || !state.keypadShown) return@LaunchedEffect
         // The keypad that has just come takes its room in the next frames.
         repeat(2) { withFrameNanos {} }
-        link.reveal(focused, list, density, fromTop = !touched && state.focus == first)
+        val fromTop = !touched && state.focus == first
+        if (fromTop) {
+            growth = (link.growth(list, density, growth.value, RowGrowth) { items[it] is AssignItem.Row } ?: 0f).dp
+            repeat(2) { withFrameNanos {} }
+        }
+        link.reveal(focused, list, density, fromTop, onEdge = true)
     }
     LinkedList(link, items, state = list) {
         items(items, key = { it.key }, contentType = { it::class }) { item ->
@@ -251,7 +258,7 @@ internal fun AssignList(link: ScrollLink, state: AssignUiState, actions: AssignA
                 is AssignItem.Actions -> BulkActions(state, actions)
                 is AssignItem.Title -> GroupHeader(item.name, null)
                 is AssignItem.Gap -> Box(Modifier.heightIn(min = 22.dp))
-                is AssignItem.Row -> AssignRow(item, state, actions)
+                is AssignItem.Row -> AssignRow(item, state, actions, growth)
                 AssignItem.NewCategory -> LineRow(newCategoryRow(actions.addCategory), RowPlace.Single)
             }
         }
@@ -270,11 +277,14 @@ private fun BulkActions(state: AssignUiState, actions: AssignActions) {
     }
 }
 
+/** How much a row gives or takes, in points, for the keypad to begin between two rows. */
+private val RowGrowth = -6f..6f
+
 private val FieldWidth = 104.dp
 private val LeftWidth = 92.dp
 
 @Composable
-private fun AssignRow(item: AssignItem.Row, state: AssignUiState, actions: AssignActions) {
+private fun AssignRow(item: AssignItem.Row, state: AssignUiState, actions: AssignActions, growth: Dp) {
     val row = item.row
     val type = IosTheme.type
     val field = state.fieldText(row)
@@ -286,8 +296,8 @@ private fun AssignRow(item: AssignItem.Row, state: AssignUiState, actions: Assig
         val touch = Modifier
             .fillMaxWidth()
             .clickable(interactionSource = null, indication = null) { actions.focus(row) }
-            .heightIn(min = IosMetrics.RowHeight)
-            .padding(horizontal = IosMetrics.Margin, vertical = 6.dp)
+            .heightIn(min = IosMetrics.RowHeight + growth)
+            .padding(horizontal = IosMetrics.Margin, vertical = 6.dp + growth / 2)
             .clearAndSetSemantics {
                 role = Role.Button
                 selected = focused

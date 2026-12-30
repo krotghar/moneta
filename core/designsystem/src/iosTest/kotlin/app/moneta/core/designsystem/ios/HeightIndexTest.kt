@@ -3,6 +3,7 @@ package app.moneta.core.designsystem.ios
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class HeightIndexTest {
@@ -59,5 +60,40 @@ class HeightIndexTest {
         assertEquals(0, index.indexAt(49.0))
         assertEquals(1, index.indexAt(50.0))
         assertEquals(2, index.indexAt(1_000.0))
+    }
+
+    @Test
+    fun `a list stops with the keypad between two items`() {
+        val index = index("a", "b", "c", "d", "e", "f")
+
+        assertEquals(30f, index.placeOnEdge(index = 1, room = 120f, wanted = 10f))
+        assertEquals(80f, index.placeOnEdge(index = 2, room = 120f, wanted = 70f))
+    }
+
+    @Test
+    fun `a list on an edge does not move and the asked item stays seen`() {
+        val index = index("a", "b", "c", "d", "e", "f")
+
+        assertEquals(0f, index.placeOnEdge(index = 0, room = 151f, wanted = 0f))
+        assertEquals(30f, index.placeOnEdge(index = 1, room = 120f, wanted = 50f))
+    }
+
+    @Test
+    fun `the end of a list and an item higher than the room are left as they are`() {
+        val index = index("a", "b", "c", "d", "e", "f")
+
+        assertEquals(180f, index.placeOnEdge(index = 5, room = 120f, wanted = 200f))
+        assertEquals(55f, index.placeOnEdge(index = 1, room = 40f, wanted = 55f))
+        assertEquals(0f, index.placeOnEdge(index = 5, room = 400f, wanted = 0f))
+    }
+
+    @Test
+    fun `items grow just enough for the room to end between two of them`() {
+        val index = index("a", "b", "c", "d", "e", "f")
+
+        assertEquals(5f, index.growth(room = 160f, now = 0f, limits = -6f..6f) { it > 0 })
+        assertEquals(-4f, index.growth(room = 192f, now = 0f, limits = -6f..6f) { it > 1 })
+        assertEquals(7f, index.growth(room = 160f, now = 2f, limits = -8f..8f) { it > 0 })
+        assertNull(index.growth(room = 75f, now = 0f, limits = -6f..6f) { true })
     }
 }
