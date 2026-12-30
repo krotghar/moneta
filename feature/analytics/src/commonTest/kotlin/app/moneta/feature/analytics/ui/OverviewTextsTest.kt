@@ -52,6 +52,19 @@ private val paceNovember = PaceReport(
 class OverviewTextsTest {
 
     @Test
+    fun `WHEN today is the last day of the month EXPECT the pace named against whole months`() {
+        // Prepare
+        val lastDay = paceNovember.copy(through = LocalDate(2026, 11, 30), baseDate = LocalDate(2026, 10, 31))
+        val expected = listOf("чем в октябре", "чем обычно", "чем в ноябре 2025")
+
+        // Do
+        val actual = PaceBase.entries.map { paceBaseReference(lastDay.copy(base = it)) }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN the period is a year EXPECT base options named by the year`() {
         // Prepare
         val expected = listOf("Прошлый год", "Среднее 3 периодов", "Год назад")
@@ -82,6 +95,30 @@ class OverviewTextsTest {
 
         // Do
         val actual = paceHeadNote(paceNovember.copy(base = PaceBase.AVERAGE_3, baseDate = null))
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN pace is against a year ago EXPECT the day with its year`() {
+        // Prepare
+        val expected = "на 26${T}500${NB}֏ больше, чем к 18 ноября 2025 (+8\u00A0%)"
+
+        // Do
+        val actual = paceHeadNote(paceNovember.copy(base = PaceBase.YEAR_AGO, baseDate = LocalDate(2025, 11, 18)))
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN there was no history a year ago EXPECT since when there is`() {
+        // Prepare
+        val expected = "Год назад записей нет — история начинается с марта 2026"
+
+        // Do
+        val actual = paceNoBaseNote(paceNovember.copy(base = PaceBase.YEAR_AGO, baseMonthsUsed = 0), LocalDate(2026, 3, 9))
 
         // Check
         assertEquals(expected, actual)

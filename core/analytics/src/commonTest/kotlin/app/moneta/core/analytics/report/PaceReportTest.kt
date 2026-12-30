@@ -92,6 +92,70 @@ private fun envelopeBook(vararg operations: Operation) = AnalyticsBook.build(
     baseInput.copy(operations = operations.toList(), allocations = listOf(foodNovemberAllocation)),
 )
 
+private fun foodSpending(id: Long, date: LocalDate, minor: Long) = octoberEarly.copy(
+    id = OperationId(Uuid.fromLongs(0, id)), date = date, details = OperationDetails.Expense(card, minor, food, null),
+)
+private val yearBook = AnalyticsBook.build(
+    baseInput.copy(
+        operations = listOf(
+            foodSpending(5301, LocalDate(2025, 11, 5), 60_000),
+            foodSpending(5302, LocalDate(2025, 11, 18), 5_000),
+            foodSpending(5303, LocalDate(2025, 11, 19), 90_000),
+            foodSpending(5304, LocalDate(2025, 11, 20), 8_000).copy(details = OperationDetails.Expense(card, 8_000, taxi, null)),
+            octoberEarly,
+            novemberSpending,
+        ),
+        allocations = listOf(foodNovemberAllocation),
+    ),
+)
+
+/** Spending on 28 and 29 February 2028 and the whole of the shorter February of 2027 and 2029. */
+private fun leapBook(today: LocalDate) = AnalyticsBook.build(
+    baseInput.copy(
+        operations = listOf(
+            foodSpending(5311, LocalDate(2027, 2, 28), 10_000),
+            foodSpending(5312, LocalDate(2028, 2, 28), 20_000),
+            foodSpending(5313, LocalDate(2028, 2, 29), 7_000),
+            foodSpending(5314, LocalDate(2029, 2, 10), 30_000),
+        ),
+        today = today,
+    ),
+)
+
+private val september = AnalyticsPeriod.Month(YearMonth(2027, 9))
+
+/** June to September 2027 with spending on the 30th and the 31st, and September a year before. */
+private fun septemberBook(today: LocalDate) = AnalyticsBook.build(
+    baseInput.copy(
+        operations = listOf(
+            foodSpending(5321, LocalDate(2026, 9, 30), 2_000),
+            foodSpending(5322, LocalDate(2027, 6, 30), 3_000),
+            foodSpending(5323, LocalDate(2027, 7, 10), 12_000),
+            foodSpending(5324, LocalDate(2027, 7, 31), 6_000),
+            foodSpending(5325, LocalDate(2027, 8, 10), 30_000),
+            foodSpending(5326, LocalDate(2027, 8, 30), 9_000),
+            foodSpending(5327, LocalDate(2027, 8, 31), 60_000),
+            foodSpending(5328, LocalDate(2027, 8, 31), 500).copy(details = OperationDetails.Expense(card, 500, taxi, null)),
+            foodSpending(5329, LocalDate(2027, 9, 5), 40_000),
+        ),
+        today = today,
+        budgetStartMonth = YearMonth(2027, 6),
+    ),
+)
+
+/** January and February of a common and of a leap year. */
+private fun winterBook(year: Int, today: LocalDate) = AnalyticsBook.build(
+    baseInput.copy(
+        operations = listOf(
+            foodSpending(5331, LocalDate(year, 1, 28), 1_000),
+            foodSpending(5332, LocalDate(year, 1, 29), 20_000),
+            foodSpending(5333, LocalDate(year, 1, 31), 300_000),
+            foodSpending(5334, LocalDate(year, 2, 3), 5_000),
+        ),
+        today = today,
+    ),
+)
+
 class PaceReportTest {
     @Test
     fun `WHEN 18th of november compared with october EXPECT base up to the 18th and its date`() {
@@ -311,6 +375,197 @@ class PaceReportTest {
 
         // Do
         val actual = envelopeBook(novemberFoodEven, novemberUncategorized).pace(november).envelopes.map { it.categoryId }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN 18th of november compared with a year ago EXPECT that november up to the 18th and its date`() {
+        // Prepare
+        val expected = Triple(Money(65_000, AMD), LocalDate(2025, 11, 18), Money(-25_000, AMD))
+
+        // Do
+        val report = yearBook.pace(november, PaceBase.YEAR_AGO)
+        val actual = Triple(report.baseThroughDay, report.baseDate, report.delta?.diff)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN envelope compared with a year ago EXPECT its own spending of that month`() {
+        // Prepare
+        val expected = Pair(Money(65_000, AMD), Money(155_000, AMD))
+
+        // Do
+        val detail = yearBook.envelopePace(food, november, PaceBase.YEAR_AGO)
+        val actual = Pair(detail?.baseThroughDay, detail?.baseCumulative?.last())
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN history does not reach a year back EXPECT no base and no difference`() {
+        // Prepare
+        val expected = listOf(0, null, null, null)
+
+        // Do
+        val report = book.pace(november, PaceBase.YEAR_AGO)
+        val actual = listOf(report.baseMonthsUsed, report.baseThroughDay, report.baseDate, report.delta)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN 29th of february compared with a year ago EXPECT the 28th`() {
+        // Prepare
+        val expected = Pair(Money(10_000, AMD), LocalDate(2027, 2, 28))
+
+        // Do
+        val report = leapBook(LocalDate(2028, 2, 29)).pace(AnalyticsPeriod.Month(YearMonth(2028, 2)), PaceBase.YEAR_AGO)
+        val actual = Pair(report.baseThroughDay, report.baseDate)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN 27th of february compared with a leap year EXPECT nothing of its last days`() {
+        // Prepare
+        val expected = Pair(Money(0, AMD), LocalDate(2028, 2, 27))
+
+        // Do
+        val report = leapBook(LocalDate(2029, 2, 27)).pace(AnalyticsPeriod.Month(YearMonth(2029, 2)), PaceBase.YEAR_AGO)
+        val actual = Pair(report.baseThroughDay, report.baseDate)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN ended february compared with a leap year EXPECT its 29th included as in the comparison report`() {
+        // Prepare
+        val expected = Pair(Money(27_000, AMD), Money(27_000, AMD))
+
+        // Do
+        val february = AnalyticsPeriod.Month(YearMonth(2029, 2))
+        val ended = leapBook(LocalDate(2029, 3, 10))
+        val actual = Pair(ended.pace(february, PaceBase.YEAR_AGO).baseThroughDay, ended.compare(february, ComparisonBase.YEAR_AGO).baseAmount)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN ended september compared with august EXPECT the whole august with its 31st`() {
+        // Prepare
+        val expected = Triple(Money(99_500, AMD), LocalDate(2027, 8, 31), Money(-59_500, AMD))
+
+        // Do
+        val report = septemberBook(LocalDate(2027, 10, 7)).pace(september)
+        val actual = Triple(report.baseThroughDay, report.baseDate, report.delta?.diff)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN 30th of september is today EXPECT the whole august as after the end of the month`() {
+        // Prepare
+        val ended = septemberBook(LocalDate(2027, 10, 7)).pace(september)
+        val expected = listOf(ended.baseThroughDay, ended.baseDate, ended.delta, ended.through)
+
+        // Do
+        val report = septemberBook(LocalDate(2027, 9, 30)).pace(september)
+        val actual = listOf(report.baseThroughDay, report.baseDate, report.delta, report.through)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN 29th of september is today EXPECT august up to the 29th`() {
+        // Prepare
+        val expected = Pair(Money(30_000, AMD), LocalDate(2027, 8, 29))
+
+        // Do
+        val report = septemberBook(LocalDate(2027, 9, 29)).pace(september)
+        val actual = Pair(report.baseThroughDay, report.baseDate)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN ended month compared with any base EXPECT the sum of the comparison report`() {
+        // Prepare
+        val book = septemberBook(LocalDate(2027, 10, 7))
+        val expected = listOf(Money(99_500, AMD), Money(40_167, AMD), Money(2_000, AMD)).map { it to it }
+
+        // Do
+        val actual = listOf(
+            PaceBase.PREVIOUS_MONTH to ComparisonBase.PREVIOUS,
+            PaceBase.AVERAGE_3 to ComparisonBase.AVERAGE_3,
+            PaceBase.YEAR_AGO to ComparisonBase.YEAR_AGO,
+        ).map { (pace, compare) -> book.pace(september, pace).baseThroughDay to book.compare(september, compare).baseAmount }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN month is shorter than the base EXPECT the base line to end with the whole base month`() {
+        // Prepare
+        val expected = Triple(30, Money(30_000, AMD), Money(99_500, AMD))
+
+        // Do
+        val line = septemberBook(LocalDate(2027, 9, 18)).pace(september).baseCumulative
+        val actual = Triple(line.size, line[28], line.last())
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN envelope of an ended month compared EXPECT its whole base month`() {
+        // Prepare
+        val expected = Pair(Money(99_000, AMD), Money(99_000, AMD))
+
+        // Do
+        val detail = septemberBook(LocalDate(2027, 10, 7)).envelopePace(food, september)
+        val actual = Pair(detail?.baseThroughDay, detail?.baseCumulative?.last())
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN ended february compared with january EXPECT the whole january in a common and in a leap year`() {
+        // Prepare
+        val expected = listOf(2027, 2028).map { Pair(Money(321_000, AMD), LocalDate(it, 1, 31)) }
+
+        // Do
+        val actual = listOf(2027, 2028).map { year ->
+            val report = winterBook(year, LocalDate(year, 3, 10)).pace(AnalyticsPeriod.Month(YearMonth(year, 2)))
+            Pair(report.baseThroughDay, report.baseDate)
+        }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN 28th of february is today EXPECT the whole january only when it is the last day`() {
+        // Prepare
+        val expected = listOf(Money(321_000, AMD), Money(1_000, AMD))
+
+        // Do
+        val actual = listOf(2027, 2028).map { year ->
+            winterBook(year, LocalDate(year, 2, 28)).pace(AnalyticsPeriod.Month(YearMonth(year, 2))).baseThroughDay
+        }
 
         // Check
         assertEquals(expected, actual)

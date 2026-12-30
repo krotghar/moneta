@@ -34,6 +34,7 @@ import app.moneta.core.analytics.report.CategoryShare
 import app.moneta.core.analytics.report.ComparisonBase
 import app.moneta.core.analytics.report.IncomeExpenseMonth
 import app.moneta.core.analytics.report.IncomeExpenseReport
+import app.moneta.core.analytics.report.PaceBase
 import app.moneta.core.analytics.report.PaceReport
 import app.moneta.core.analytics.report.ReservePoint
 import app.moneta.core.analytics.report.capital
@@ -68,11 +69,13 @@ import app.moneta.feature.analytics.ui.NumberText
 import app.moneta.feature.analytics.ui.OverviewLegend
 import app.moneta.feature.analytics.ui.categoriesCount
 import app.moneta.feature.analytics.ui.comparisonBaseLabel
+import app.moneta.feature.analytics.ui.comparisonBaseOptions
 import app.moneta.feature.analytics.ui.dayOfMonth
 import app.moneta.feature.analytics.ui.monthDayTicks
 import app.moneta.feature.analytics.ui.number
 import app.moneta.feature.analytics.ui.paceBaseName
 import app.moneta.feature.analytics.ui.paceHeadNote
+import app.moneta.feature.analytics.ui.paceNoBaseNote
 import app.moneta.feature.analytics.ui.percentText
 import app.moneta.feature.analytics.ui.reserveMonthsText
 import app.moneta.feature.analytics.ui.savingsRateText
@@ -80,8 +83,9 @@ import app.moneta.feature.analytics.ui.sign
 import app.moneta.feature.analytics.ui.text
 import app.moneta.feature.analytics.ui.toDeltaValue
 import app.moneta.feature.analytics.ui.whole
-import kotlinx.datetime.yearMonth
 import kotlin.math.abs
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.yearMonth
 
 private const val CHART_MONTHS = 6
 private const val NOTABLE_CHANGE = 0.15
@@ -96,11 +100,11 @@ private class OverviewData(
     val capital: CapitalReport,
 )
 
-private fun overview(book: AnalyticsBook, period: AnalyticsPeriod): OverviewData {
+private fun overview(book: AnalyticsBook, period: AnalyticsPeriod, base: PaceBase): OverviewData {
     val now = AnalyticsPeriod.Month(book.today.yearMonth)
     val usual = book.categories(period, ComparisonBase.AVERAGE_3)
     return OverviewData(
-        pace = book.pace(AnalyticsPeriod.Month(monthOf(period, book.today))),
+        pace = book.pace(AnalyticsPeriod.Month(monthOf(period, book.today)), base),
         months = book.incomeExpense(AnalyticsPeriod.Month(windowEnd(period.lastMonth, book.today.yearMonth, CHART_MONTHS)), CHART_MONTHS),
         totals = book.incomeExpense(period, 1),
         categories = if (usual.baseAvailable) usual else book.categories(period, ComparisonBase.PREVIOUS),
@@ -117,7 +121,8 @@ internal fun spentShare(pace: PaceReport): Double? {
 
 @Composable
 internal fun OverviewReport(host: WideHost) {
-    val viewModel = reportViewModel("wide-overview", Unit) { book, period, _ -> overview(book, period) }
+    val viewModel = reportViewModel("wide-overview", PaceBase.PREVIOUS_MONTH) { book, period, base -> overview(book, period, base) }
+    fun setBase(base: PaceBase) = viewModel.updateParams { base }
     WideReady(viewModel) { data ->
         BoxWithConstraints {
             // The charts stay side by side with the card open: or the clicked category would leave its place.
@@ -130,11 +135,12 @@ internal fun OverviewReport(host: WideHost) {
                 val chart = if (large) 230.dp else 190.dp
                 if (chartsBeside) {
                     Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(CardGap)) {
-                        PaceChartCard(data.report.pace, chart, Modifier.weight(1f).fillMaxHeight())
-                        MonthsChartCard(data, chart, host, Modifier.weight(1f).fillMaxHeight())
+                        PaceChartCard(data.report.pace, data.book.historyStart, chart, ::setBase, Modifier.weight(1f).fillMaxHeight())
+                        // As tall as the pace with its switch.
+                        MonthsChartCard(data, chart + denseHeight(30.dp) + 20.dp, host, Modifier.weight(1f).fillMaxHeight())
                     }
                 } else {
-                    PaceChartCard(data.report.pace, chart)
+                    PaceChartCard(data.report.pace, data.book.historyStart, chart, ::setBase)
                     MonthsChartCard(data, chart, host)
                 }
                 CategoriesBlock(data, two, if (large) 11 else 8, host)
@@ -211,7 +217,7 @@ private fun RowScope.Fact(title: String, value: String, note: String, onClick: (
 }
 
 @Composable
-private fun PaceChartCard(report: PaceReport, height: Dp, modifier: Modifier = Modifier) {
+private fun PaceChartCard(report: PaceReport, historyStart: LocalDate?, height: Dp, onBase: (PaceBase) -> Unit, modifier: Modifier = Modifier) {
     val colors = MonetaTheme.colors
     val expense = MonetaTheme.extendedColors.chartExpense
     val days = maxOf(report.month.lastDay.day, report.baseCumulative.size)
@@ -223,7 +229,13 @@ private fun PaceChartCard(report: PaceReport, height: Dp, modifier: Modifier = M
     )
     WideCard("Темп месяца", modifier, note = RuMonths.lowerNominative(report.month)) {
         WideFigure(report.spent.text())
-        WideNote(paceHeadNote(report) ?: "сравнить пока не с чем", Modifier.padding(bottom = 8.dp), maxLines = 1)
+        WideNote(paceHeadNote(report) ?: paceNoBaseNote(report, historyStart).orEmpty())
+        WideTabs(
+            comparisonBaseOptions(AnalyticsPeriod.Month(report.month)),
+            report.base.ordinal,
+            { index -> onBase(PaceBase.entries[index]) },
+            Modifier.padding(vertical = 8.dp),
+        )
         LineChart(
             series = listOfNotNull(
                 LineSeries(List(days) { report.cumulative.getOrNull(it)?.whole() }, expense),
