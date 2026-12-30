@@ -13,6 +13,9 @@ import app.moneta.core.designsystem.ios.IosColors
 import app.moneta.core.designsystem.ios.sfSymbolOf
 import app.moneta.core.designsystem.ios.spokenAmount
 import app.moneta.core.designsystem.mapping.categoryVisualOf
+import app.moneta.core.model.account.Account
+import app.moneta.core.model.account.AccountBalance
+import app.moneta.core.model.account.AccountType
 import app.moneta.core.model.category.Category
 import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.category.CategoryKind
@@ -49,7 +52,10 @@ class WidgetSnapshot(
     val envelopes: List<WidgetEnvelope>,
     /** The envelopes spent from most often, for a widget where none were chosen. */
     val favorites: List<String>,
+    /** Of the budget, in the order of the app. */
     val accounts: List<WidgetAccount>,
+    /** The other accounts, they follow in the app. */
+    val outside: List<WidgetAccount>,
 )
 
 /** [from] — the start of the day, in seconds since 1970. */
@@ -89,6 +95,7 @@ internal fun widgetSnapshotOf(
     next: BudgetSnapshot,
     categories: List<Category>,
     accounts: List<AccountLine>,
+    outside: List<AccountLine>,
 ): WidgetSnapshot {
     val byId = categories.associateBy { it.id }
     val shown = envelopesOf(categories)
@@ -105,6 +112,7 @@ internal fun widgetSnapshotOf(
         envelopes = shown.map { envelopeOf(it, byId) },
         favorites = favoritesOf(current, shown),
         accounts = accounts.map(::accountOf),
+        outside = outside.map(::accountOf),
     )
 }
 
@@ -181,6 +189,12 @@ private fun envelopeOf(category: Category, byId: Map<CategoryId, Category>): Wid
     )
 }
 
+/** The accounts out of the budget, not archived. */
+internal fun outsideLinesOf(accounts: List<Account>, balances: List<AccountBalance>): List<AccountLine> {
+    val byId = balances.associate { it.accountId to it.balance }
+    return accounts.filter { !it.archived && !it.inBudget }.map { AccountLine(it.id, it.name, it.type, byId[it.id] ?: it.startBalance) }
+}
+
 /** By the expenses of this month and the three before it. */
 private fun favoritesOf(current: BudgetSnapshot, shown: List<Category>): List<String> {
     val months = (current as? BudgetSnapshot.Ready)?.let { it.previous + it.month }.orEmpty().filterIsInstance<BudgetMonth.Active>()
@@ -198,7 +212,8 @@ private fun accountOf(line: AccountLine): WidgetAccount {
         symbol = sfSymbolOf(line.type.iconName()),
         balance = balance,
         hidden = widgetAmount(line.balance, hidden = true),
-        negative = line.balance.amountMinor < 0,
+        // A loan is below zero as it should be.
+        negative = line.balance.amountMinor < 0 && line.type != AccountType.LOAN,
         spoken = spokenAmount(balance),
     )
 }

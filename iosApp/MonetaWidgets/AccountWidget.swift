@@ -15,18 +15,25 @@ struct AccountEntity: AppEntity {
 
 struct AccountQuery: EntityQuery {
     func entities(for ids: [String]) async throws -> [AccountEntity] {
-        let accounts = Snapshot.read()?.accounts ?? []
-        return ids.map { id in accounts.first { $0.id == id }.map(entity) ?? AccountEntity(id: id, name: "Нет такого счёта") }
+        let accounts = Snapshot.read()?.allAccounts ?? []
+        return ids.map { id in accounts.first { $0.id == id }.map(AccountEntity.init) ?? AccountEntity(id: id, name: "Нет такого счёта") }
     }
 
-    func suggestedEntities() async throws -> [AccountEntity] { Snapshot.read()?.accounts.map(entity) ?? [] }
+    func suggestedEntities() async throws -> [AccountEntity] { Snapshot.read()?.allAccounts.map(AccountEntity.init) ?? [] }
+}
 
-    private func entity(_ account: Snapshot.Account) -> AccountEntity { AccountEntity(id: account.id, name: account.name, symbol: account.symbol) }
+extension AccountEntity {
+    init(_ account: Snapshot.Account) { self.init(id: account.id, name: account.name, symbol: account.symbol) }
 }
 
 struct ChooseAccount: WidgetConfigurationIntent {
     static let title: LocalizedStringResource = "Счёт"
-    @Parameter(title: "Счёт") var account: AccountEntity?
+    @Parameter(title: "Счёт", optionsProvider: BudgetAccounts()) var account: AccountEntity?
+}
+
+/// This widget turns among the accounts of the budget only.
+private struct BudgetAccounts: DynamicOptionsProvider {
+    func results() async throws -> [AccountEntity] { Snapshot.read()?.accounts.map(AccountEntity.init) ?? [] }
 }
 
 /// What was touched in a widget. iOS gives a widget no name of its own: those with the same account in the settings turn together.

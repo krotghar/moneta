@@ -57,7 +57,10 @@ final class Snapshot: Decodable {
     let months: [Month]
     let envelopes: [Envelope]
     let favorites: [String]
+    /// Of the budget.
     let accounts: [Account]
+    let outside: [Account]?
+    var allAccounts: [Account] { accounts + (outside ?? []) }
 
     /// `nil` until the first start of the app, and before the first unlock of the phone.
     static func read() -> Snapshot? {

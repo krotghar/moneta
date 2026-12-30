@@ -7,11 +7,6 @@ struct ChooseEnvelope: WidgetConfigurationIntent {
     @Parameter(title: "Конверт") var envelope: EnvelopeEntity?
 }
 
-struct ChooseEnvelopes: WidgetConfigurationIntent {
-    static let title: LocalizedStringResource = "Конверты"
-    @Parameter(title: "Конверты", size: [.systemMedium: 4]) var envelopes: [EnvelopeEntity]?
-}
-
 /// One envelope and what is left in it.
 struct EnvelopeWidget: Widget {
     var body: some WidgetConfiguration {
@@ -21,18 +16,6 @@ struct EnvelopeWidget: Widget {
         .configurationDisplayName("Конверт")
         .description("Остаток одного конверта")
         .supportedFamilies([.systemSmall, .accessoryCircular])
-    }
-}
-
-/// Four envelopes and «+».
-struct EnvelopesWidget: Widget {
-    var body: some WidgetConfiguration {
-        AppIntentConfiguration(kind: "envelopes", intent: ChooseEnvelopes.self, provider: ChosenProvider()) { entry in
-            EnvelopesView(money: entry.money, chosen: entry.choice.envelopes?.map(\.id) ?? []).widgetBackground().widgetURL(AppLink.budget.url)
-        }
-        .configurationDisplayName("Конверты")
-        .description("Остатки четырёх конвертов и новая операция")
-        .supportedFamilies([.systemMedium])
     }
 }
 
@@ -100,58 +83,6 @@ private struct EnvelopeView: View {
             }
         } else {
             Note.openApp
-        }
-    }
-}
-
-private struct EnvelopesView: View {
-    let money: MoneyEntry
-    let chosen: [String]
-
-    var body: some View {
-        HStack(spacing: 12) {
-            if let snapshot = money.snapshot, let month = money.month {
-                let shown = (chosen.isEmpty ? snapshot.favorites : chosen).compactMap(snapshot.envelope).prefix(4)
-                if month.free == nil {
-                    Note(title: month.spoken)
-                } else if shown.isEmpty {
-                    Note(title: "Выберите конверты")
-                } else {
-                    grid(Array(shown), month)
-                }
-            } else {
-                Note.openApp
-            }
-            Link(destination: AppLink.newExpense(account: nil).url) { PlusSign() }
-        }
-    }
-
-    private func grid(_ shown: [Snapshot.Envelope], _ month: Snapshot.Month) -> some View {
-        Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 14) {
-            ForEach(Array(stride(from: 0, to: shown.count, by: 2)), id: \.self) { row in
-                GridRow {
-                    ForEach(row ..< row + 2, id: \.self) { place in
-                        if place < shown.count { cell(shown[place], month.left[shown[place].id]) } else { Color.clear.gridCellUnsizedAxes(.vertical) }
-                    }
-                }
-            }
-        }
-        .frame(maxWidth: .infinity)
-    }
-
-    private func cell(_ envelope: Snapshot.Envelope, _ left: Snapshot.Left?) -> some View {
-        Link(destination: AppLink.envelope(envelope.id).url) {
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 5) {
-                    Image(systemName: envelope.symbol).font(.system(size: 12)).foregroundStyle(envelope.tint)
-                    Text(envelope.name).font(.system(size: 14)).foregroundStyle(.secondary).lineLimit(1)
-                }
-                Amount(text: left?.amount ?? "", alarm: left?.over ?? false, size: 18)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(.rect)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(left?.spoken ?? envelope.name)
         }
     }
 }

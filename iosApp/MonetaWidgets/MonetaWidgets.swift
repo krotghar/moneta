@@ -6,7 +6,7 @@ struct MonetaWidgets: WidgetBundle {
     var body: some Widget {
         FreeWidget()
         EnvelopeWidget()
-        EnvelopesWidget()
+        AccountsWidget()
         AccountWidget()
         PaceWidget()
         PlusWidget()
