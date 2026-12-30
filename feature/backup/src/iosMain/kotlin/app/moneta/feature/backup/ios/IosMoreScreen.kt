@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -22,6 +23,7 @@ import app.moneta.core.designsystem.ios.IosMetrics
 import app.moneta.core.designsystem.ios.IosPageQuestion
 import app.moneta.core.designsystem.ios.IosScreen
 import app.moneta.core.designsystem.ios.IosText
+import app.moneta.core.designsystem.ios.IosSwitch
 import app.moneta.core.designsystem.ios.IosTheme
 import app.moneta.core.designsystem.ios.MenuAnchor
 import app.moneta.core.designsystem.ios.MenuChoice
@@ -55,6 +57,9 @@ interface IosMoreNavigator {
     fun openUrl(url: String)
 
     fun ask(question: IosPageQuestion)
+
+    /** The daily reminder is turned on: iOS has to allow it. */
+    fun allowNotifications()
 }
 
 /** The root of «Ещё». [version] — of the app. */
@@ -70,6 +75,12 @@ class IosMoreScreen(koin: Koin, private val version: String, private val navigat
 
     private var inFamily by mutableStateOf(false)
 
+    /** `null` — iOS was not asked yet. */
+    private var notifications by mutableStateOf<Boolean?>(null)
+
+    /** Counts the answers: the switch goes back even when the answer has not changed. */
+    private var answers by mutableIntStateOf(0)
+
     init {
         scope.launch { model.openUrl.collect(navigator::openUrl) }
     }
@@ -79,10 +90,17 @@ class IosMoreScreen(koin: Koin, private val version: String, private val navigat
         inFamily = inside
     }
 
+    /** Whether iOS lets the app notify; `null` — it was not asked yet. */
+    fun showNotifications(allowed: Boolean?) {
+        notifications = allowed
+        answers++
+    }
+
     override val controller: UIViewController = content {
         val loaded by model.state.collectAsState()
         val sync by model.syncLine.collectAsState()
         val reports by model.reportAvailable.collectAsState()
+        val reminder by model.reminderEnabled.collectAsState()
         val (rules, payees) = counts.collectAsState().value
         val state = loaded as? SettingsUiState.Loaded ?: return@content
         FormColumn(link) {
@@ -111,10 +129,25 @@ class IosMoreScreen(koin: Koin, private val version: String, private val navigat
             )
             Rows(
                 "Приложение",
+                { Reminder(it, reminder ?: false) },
                 if (reports) ({ MoreRow(it, "exclamationmark.bubble.fill", "Сообщить о проблеме", onClick = model::onReportProblem) }) else null,
                 { MoreRow(it, "info.circle.fill", "Версия", version, onClick = null) },
             )
         }
+    }
+
+    @Composable
+    private fun Reminder(place: RowPlace, enabled: Boolean) {
+        val refused = enabled && notifications == false
+        MoreRow(
+            place, "bell.fill", "Ждут «Провести»", subtitle = if (refused) "Уведомления запрещены в системе" else null, onClick = null,
+            trailing = {
+                IosSwitch("Ждут «Провести»", enabled && notifications == true, answers) { on ->
+                    model.setReminderEnabled(on)
+                    if (on) navigator.allowNotifications()
+                }
+            },
+        )
     }
 
     private fun count(value: Int) = if (value > 0) value.toString() else ""
@@ -174,6 +207,7 @@ private fun MoreRow(
     subtitle: String? = null,
     subtitleColor: Color = IosTheme.colors.secondary,
     end: String? = null,
+    trailing: (@Composable () -> Unit)? = null,
     onClick: (() -> Unit)?,
 ) {
     val type = IosTheme.type
@@ -190,6 +224,7 @@ private fun MoreRow(
             if (!type.large && value.isNotEmpty()) {
                 IosText(value, type.body.copy(textAlign = TextAlign.End), colors.secondary, Modifier.widthIn(max = 130.dp), maxLines = 2)
             }
+            trailing?.invoke()
             if (end != null) SfSymbol(end, if (end == "chevron.right") 13f else 11f, colors.tertiary, bold = true)
         }
     }

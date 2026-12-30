@@ -57,8 +57,13 @@ class MonetaIos(directory: String, version: String?) {
     /** The app has left the screen, see [MonetaCore.park]. */
     fun park(onEnd: () -> Unit): Parking = core.park(onEnd)
 
+    /** Adds [block] to what is done before the app is suspended. */
     internal fun beforeRest(block: suspend () -> Unit) {
-        core.beforeRest = block
+        val before = core.beforeRest
+        core.beforeRest = {
+            before()
+            block()
+        }
     }
 
     fun syncInBackground(onEnd: (Boolean) -> Unit): BackgroundSync = core.syncInBackground(onEnd)

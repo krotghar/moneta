@@ -9,6 +9,7 @@ extension View {
 private struct FamilyShell: ViewModifier {
     @Environment(Family.self) private var family
     @Environment(Shell.self) private var shell
+    @Environment(\.scenePhase) private var phase
     /// A place asked for before the state of the family is known.
     @State private var asked: AppLink?
 
@@ -22,6 +23,7 @@ private struct FamilyShell: ViewModifier {
                 AskedPlace.shared.link = nil
                 asked = link
             }
+            .onChange(of: phase) { _, phase in if phase == .active { Task { await shell.reminders.refresh() } } }
             .onChange(of: asked) { follow() }
             .onChange(of: family.state == nil) { follow() }
     }

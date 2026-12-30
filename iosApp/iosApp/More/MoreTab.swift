@@ -28,6 +28,9 @@ private struct SectionsView: View {
         @Bindable var model = kept.value
         ComposeScreen("Ещё", model.host.screen)
             .onChange(of: family.state?.place == .inside, initial: true) { _, inside in model.host.screen.showFamily(inside: inside) }
+            .onChange(of: shell.reminders.access, initial: true) { _, access in
+                if let access { model.host.screen.showNotifications(allowed: access == .notAsked ? nil : KotlinBoolean(bool: access == .allowed)) }
+            }
             .onChange(of: model.link) { _, link in
                 guard let link else { return }
                 openURL(link)
@@ -93,6 +96,7 @@ private final class SectionsModel {
 
         func openUrl(url: String) { model?.link = URL(string: url) }
         func ask(question: PageQuestion) { model?.question = question }
+        func allowNotifications() { shell?.reminders.turnedOn() }
     }
 }
 
