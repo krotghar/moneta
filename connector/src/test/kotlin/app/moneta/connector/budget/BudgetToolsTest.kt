@@ -181,6 +181,28 @@ class BudgetToolsTest {
     }
 
     @Test
+    fun `WHEN a part of the spending came back EXPECT the total less the refund, as in the rows`() = runBlocking {
+        // Prepare
+        spend(1_000_000, "Еда")
+        spend(50_000, "Такси")
+        harness.seed(alice) { koin ->
+            val account = koin.get<AccountRepository>().create(accountInput("Возвраты", 0))
+            koin.get<OperationRepository>()
+                .create(OperationInput(SPENT_ON, OperationDetails.Income(account, 200_000, id("Еда"), null), null, emptySet()))
+        }
+        val expected = listOf("8500.00 AMD", "8000.00 AMD", "500.00 AMD")
+
+        // Do
+        val reply = budget()
+        val actual = listOf(
+            reply.json.obj("totals").text("spent"), reply.envelope("Еда").text("spent"), reply.envelope("Такси").text("spent"),
+        )
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN the budget is not configured EXPECT what is missing named`() = runBlocking {
         // Prepare
         val bob = principal()

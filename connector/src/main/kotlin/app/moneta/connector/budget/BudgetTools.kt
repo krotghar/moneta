@@ -79,11 +79,10 @@ private suspend fun ToolContext.budgetResponse(month: YearMonth): JsonObject {
         }
         is BudgetMonth.BeforeStart -> view.envelopes.map { Row(it.categoryId, it.allocated.total, it.activity.total, null) }
     }
-    val spending = when (view) {
+    val refunds = when (view) {
         is BudgetMonth.Active -> view.envelopes.flatMap { it.activity.lines }
         is BudgetMonth.BeforeStart -> view.envelopes.flatMap { it.activity.lines }
-    }.map { it.amount }
-    val refunds = spending.filter { it.amountMinor > 0 }.sum(main)
+    }.map { it.amount }.filter { it.amountMinor > 0 }.sum(main)
     // «Без категории» без своих денег в списке не показывается, как на экране.
     val listed = rows.filter {
         it.id != CategoryId.UNCATEGORIZED || !it.allocated.isZero || (it.available?.amountMinor ?: 0L) > 0L
@@ -98,7 +97,7 @@ private suspend fun ToolContext.budgetResponse(month: YearMonth): JsonObject {
         if (active != null) put("free", money(active.free.total)) else put("note", "Месяц до начала бюджета: справочно")
         putJsonObject("totals") {
             put("allocated", money(rows.map { it.allocated }.sum(main)))
-            put("spent", money(-spending.filter { it.amountMinor < 0 }.sum(main)))
+            put("spent", money(-rows.map { it.activity }.sum(main)))
             if (!refunds.isZero) put("refunds", money(refunds))
             if (active != null) put("available", money(rows.mapNotNull { it.available }.sum(main)))
         }
