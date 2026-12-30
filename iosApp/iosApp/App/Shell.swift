@@ -30,10 +30,12 @@ final class Shell {
 
     @ObservationIgnored let moneta: MonetaIos
     @ObservationIgnored let operations: OperationsIos
+    @ObservationIgnored let reminders: Reminders
 
     init(moneta: MonetaIos) {
         self.moneta = moneta
         operations = OperationsIos(moneta: moneta)
+        reminders = Reminders(moneta: moneta)
         moneta.observeBudget { [weak self] in self?.strip = $0 }
         moneta.observeAwaiting { [weak self] in self?.awaiting = $0.intValue }
         moneta.observeUndo { [weak self] in self?.undo = $0 } onRefused: { [weak self] in self?.message = $0 }
@@ -59,6 +61,9 @@ final class Shell {
 
     private func open(_ link: AppLink) {
         switch link {
+        case .operations:
+            section = .operations
+            paths[.operations] = NavigationPath()
         case .budget:
             section = .budget
             paths[.budget] = NavigationPath()
@@ -109,6 +114,7 @@ final class Shell {
     func open(_ target: any OperationsIosEntryTarget) {
         let sheet = EntrySheet(model: EntryModel(operations: operations, target: target))
         opened.append(sheet)
+        reminders.formOpened()
         entry = sheet
     }
 
@@ -126,7 +132,12 @@ final class Shell {
 
     func openRule(_ id: String) { showRule(operations.editRule(id: id)) }
 
-    func showRule(_ target: any OperationsIosRuleTarget) { rule = RuleSheet(target: target) }
+    func showRule(_ target: any OperationsIosRuleTarget) {
+        reminders.formOpened()
+        rule = RuleSheet(target: target)
+    }
+
+    func ruleClosed() { reminders.formClosed() }
 
     // MARK: A planned payment, over any section
 
@@ -144,6 +155,7 @@ final class Shell {
     func plannedClosed() {
         afterPlanned?()
         afterPlanned = nil
+        reminders.paymentClosed { [weak self] in self?.entry == nil && self?.rule == nil && self?.planned == nil }
     }
 
     /// The sheet has gone: its model goes too, and what it had to say is said here.
@@ -153,6 +165,7 @@ final class Shell {
             if let last = sheet.model.message { message = last }
         }
         opened.removeAll { $0.id != entry?.id }
+        if entry == nil { reminders.formClosed() }
     }
 
     /// The menu of the held «+».
