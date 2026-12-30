@@ -12,7 +12,10 @@ extension Snapshot {
                         "left": Dictionary(uniqueKeysWithValues: left.map { ($0.0, ["amount": $0.1, "over": $0.2, "level": $0.3, "spoken": ""] as [String: Any]) })]],
             "envelopes": envelopes.map { ["id": $0.0, "name": $0.1, "symbol": $0.2, "light": $0.3, "dark": $0.4] as [String: Any] },
             "favorites": envelopes.map(\.0),
-            "accounts": [["id": "1", "name": "Карта", "symbol": "creditcard.fill", "balance": "246\u{202F}800\u{A0}֏", "hidden": "•••\u{A0}֏", "negative": false, "spoken": ""]],
+            "accounts": [["id": "1", "name": "Карта", "symbol": "creditcard.fill", "balance": "246\u{202F}800\u{A0}֏", "hidden": "•••\u{A0}֏", "negative": false, "spoken": ""],
+                         ["id": "2", "name": "Наличные", "symbol": "banknote.fill", "balance": "38\u{202F}500\u{A0}֏", "hidden": "•••\u{A0}֏", "negative": false, "spoken": ""],
+                         ["id": "3", "name": "Карта USD", "symbol": "creditcard.fill", "balance": "640,25\u{A0}$", "hidden": "•••\u{A0}$", "negative": false, "spoken": ""],
+                         ["id": "4", "name": "Вклад", "symbol": "building.columns.fill", "balance": "1\u{202F}200\u{202F}000\u{A0}֏", "hidden": "•••\u{A0}֏", "negative": false, "spoken": ""]],
         ]
         return try! JSONDecoder().decode(Snapshot.self, from: JSONSerialization.data(withJSONObject: object))
     }()

@@ -5,6 +5,7 @@ import app.moneta.core.budget.BudgetMonth
 import app.moneta.core.budget.BudgetSnapshot
 import app.moneta.core.budget.Envelope
 import app.moneta.core.budget.Figure
+import app.moneta.core.model.account.Account
 import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.account.AccountType
 import app.moneta.core.model.category.Category
@@ -51,6 +52,8 @@ private val categories = listOf(
 )
 private val card = AccountLine(AccountId(Uuid.random()), "Карта", AccountType.CARD, Money(-150_050, AMD))
 
+private val loan = AccountLine(AccountId(Uuid.random()), "Кредит", AccountType.LOAN, Money(-500_000, AMD))
+
 private fun figure(drams: Long, lines: List<BreakdownLine> = emptyList()) = Figure(Money(drams * 100, AMD), lines)
 
 private fun expense(category: CategoryId) =
@@ -62,7 +65,7 @@ private fun envelope(id: CategoryId, left: Long, spent: Long, expenses: Int = 0)
 private fun ready(month: YearMonth, free: Long, vararg envelopes: Envelope) =
     BudgetSnapshot.Ready(BudgetMonth.Active(month, AMD, december, figure(free), envelopes.toList(), emptyList()))
 
-private fun snapshot(current: BudgetSnapshot, next: BudgetSnapshot = ready(january, 0)) = widgetSnapshotOf(today, current, next, categories, listOf(card))
+private fun snapshot(current: BudgetSnapshot, next: BudgetSnapshot = ready(january, 0)) = widgetSnapshotOf(today, current, next, categories, listOf(card), listOf(loan))
 
 private fun String.plain() = filter { it != '\u2006' && it != '\u2060' }.replace('\u00A0', ' ')
 
@@ -135,6 +138,30 @@ class WidgetSnapshotTest {
         assertEquals("Бюджет не начат", actual.months.first().spoken)
         assertEquals(listOf(null), actual.days.map { it.pace }.distinct())
         assertEquals(listOf("\u22121500,50 ֏" to "••• ֏"), actual.accounts.map { it.balance.plain() to it.hidden.plain() })
+    }
+
+    @Test
+    fun `WHEN a card and a loan are below zero EXPECT the alarm of the card only`() {
+        // Do
+        val actual = snapshot(ready(december, 0))
+
+        // Check
+        assertEquals(listOf("Карта" to true), actual.accounts.map { it.name to it.negative })
+        assertEquals(listOf("Кредит" to false), actual.outside.map { it.name to it.negative })
+    }
+
+    @Test
+    fun `WHEN accounts are archived or in the budget EXPECT only the others outside`() {
+        // Prepare
+        val meta = RecordMeta(Instant.fromEpochSeconds(0), Instant.fromEpochSeconds(0), null, AuthorId(Uuid.random()))
+        val deposit = Account(AccountId(Uuid.random()), "Вклад", AccountType.DEPOSIT, AMD, false, false, Money(700, AMD), LocalDate(2026, 1, 1), null, null, meta)
+        val accounts = listOf(deposit, deposit.copy(id = AccountId(Uuid.random()), archived = true), deposit.copy(id = AccountId(Uuid.random()), inBudget = true))
+
+        // Do
+        val actual = outsideLinesOf(accounts, emptyList())
+
+        // Check
+        assertEquals(listOf(AccountLine(deposit.id, "Вклад", AccountType.DEPOSIT, Money(700, AMD))), actual)
     }
 
     @OptIn(ExperimentalForeignApi::class)

@@ -66,16 +66,19 @@ class WidgetFeed(
             categories.observeCategories(includeArchived = false),
             accounts.observeAccounts(includeArchived = false),
             accounts.observeBalances(asOf = day),
-        ) { current, next, categories, accounts, balances -> widgetSnapshotOf(day, current, next, categories, accountLinesOf(accounts, balances)) }
+        ) { current, next, categories, accounts, balances -> widgetSnapshotOf(day, current, next, categories, accountLinesOf(accounts, balances), outsideLinesOf(accounts, balances)) }
     }.flowOn(Dispatchers.Default)
 
     private suspend fun snapshot(day: LocalDate, month: suspend (YearMonth) -> BudgetSnapshot): WidgetSnapshot = withContext(Dispatchers.Default) {
+        val live = accounts.observeAccounts(includeArchived = false).first()
+        val balances = accounts.observeBalances(asOf = day).first()
         widgetSnapshotOf(
             today = day,
             current = month(day.yearMonth),
             next = month(day.plus(1, DateTimeUnit.MONTH).yearMonth),
             categories = categories.observeCategories(includeArchived = false).first(),
-            accounts = accountLinesOf(accounts.observeAccounts(includeArchived = false).first(), accounts.observeBalances(asOf = day).first()),
+            accounts = accountLinesOf(live, balances),
+            outside = outsideLinesOf(live, balances),
         )
     }
 
