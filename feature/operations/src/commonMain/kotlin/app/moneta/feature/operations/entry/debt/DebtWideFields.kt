@@ -130,13 +130,13 @@ internal fun DebtEnvelopeField(state: DebtEntryUiState.Ready, onPick: (CategoryI
     val envelope = state.envelope ?: return
     val repository = koinInject<CategoryRepository>()
     val categories by remember(repository) { repository.observeCategories(includeArchived = true) }.collectAsState(emptyList())
-    val colors = MonetaTheme.extendedColors
+    val extended = MonetaTheme.extendedColors
     val entries = CategoryMenu.entries(
         mode = CategoryMode.Expense,
         categories = categories,
         current = envelope.selectedId,
         envelopes = emptyMap(),
-        colorOf = { colors.category(it) },
+        colorOf = { extended.category(it) },
         noneTitle = Words.NO_CATEGORY,
         onPick = onPick,
     )
@@ -144,6 +144,8 @@ internal fun DebtEnvelopeField(state: DebtEntryUiState.Ready, onPick: (CategoryI
         label = "Из конверта",
         value = categories.firstOrNull { it.id == envelope.selectedId }?.name ?: Words.NO_CATEGORY,
         entries = if (onNewCategory == null) entries else entries.withNewCategory(onNewCategory),
+        sign = CategoryMenu.sign(categories, envelope.selectedId).icon,
+        signColor = extended.category(CategoryMenu.sign(categories, envelope.selectedId).color),
         searchHint = "Категория",
     )
 }

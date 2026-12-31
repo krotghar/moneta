@@ -32,21 +32,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import app.moneta.core.designsystem.component.AmountKind
 import app.moneta.core.designsystem.component.ListHeader
 import app.moneta.core.designsystem.component.MtAdaptiveSheet
 import app.moneta.core.designsystem.component.MtSkeleton
-import app.moneta.core.designsystem.component.OperationAvatar
 import app.moneta.core.designsystem.component.SheetWideStyle
 import app.moneta.core.designsystem.component.SkeletonKind
 import app.moneta.core.designsystem.content.MtEmpty
 import app.moneta.core.designsystem.content.OperationRowContent
-import app.moneta.core.designsystem.content.OperationRowUi
 import app.moneta.core.designsystem.icon.MtIcon
-import app.moneta.core.designsystem.icon.MtIcons
 import app.moneta.core.designsystem.text.Words
 import app.moneta.core.designsystem.text.countLabel
-import app.moneta.core.designsystem.theme.CategoryColor
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.theme.Spacing
 import app.moneta.core.model.category.CategoryId
@@ -158,14 +153,7 @@ private fun SortRow(row: UncategorizedRow, stacked: Boolean, onChoose: () -> Uni
         contentAlignment = Alignment.CenterStart,
     ) {
         OperationRowContent(
-            OperationRowUi(
-                title = row.title,
-                subtitle = row.subtitle,
-                avatar = OperationAvatar.Category(MtIcons.UNCATEGORIZED, CategoryColor.Graphite),
-                amount = row.amount,
-                amountKind = AmountKind.Expense,
-                todo = TODO_BADGE,
-            ),
+            row.content,
             stacked,
         )
     }

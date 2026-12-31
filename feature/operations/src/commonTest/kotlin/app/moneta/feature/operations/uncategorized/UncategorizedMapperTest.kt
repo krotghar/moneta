@@ -1,13 +1,18 @@
 package app.moneta.feature.operations.uncategorized
 
 import app.moneta.core.budget.BreakdownLine
+import app.moneta.core.designsystem.component.AmountKind
+import app.moneta.core.designsystem.component.OperationAvatar
+import app.moneta.core.designsystem.content.OperationRowUi
 import app.moneta.core.designsystem.format.RuDates
+import app.moneta.core.designsystem.icon.MtIcons
+import app.moneta.core.designsystem.theme.CategoryColor
 import app.moneta.core.model.money.Money
 import app.moneta.core.model.operation.DebtDirection
 import app.moneta.core.model.operation.Operation
 import app.moneta.core.model.operation.OperationDetails
 import app.moneta.core.model.operation.OperationKind
-import app.moneta.core.model.payee.PayeeId
+import app.moneta.core.model.operation.OperationId
 import app.moneta.feature.operations.feed.AMD
 import app.moneta.feature.operations.feed.USD
 import app.moneta.feature.operations.feed.card
@@ -23,14 +28,17 @@ import app.moneta.feature.operations.feed.thirdOperationId
 import app.moneta.feature.operations.feed.today
 import app.moneta.feature.operations.feed.usdCard
 import app.moneta.feature.operations.feed.usdCardId
+import app.moneta.feature.operations.uncategorized.TODO_BADGE
 import kotlinx.datetime.LocalDate
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.uuid.Uuid
 
 private val yesterday = LocalDate(2026, 11, 29)
-/** Not among the payees: the debt row falls back to its kind. */
-private val unknownCounterparty = PayeeId(Uuid.parse("00000000-0000-0000-0000-0000000000b9"))
+private val uncategorized = OperationAvatar.Category(MtIcons.UNCATEGORIZED, CategoryColor.Graphite)
+private val debtSign = OperationAvatar.Category(MtIcons.DEBT, CategoryColor.Graphite)
+
+private fun row(id: OperationId, title: String, subtitle: String, amount: Money, avatar: OperationAvatar, kind: AmountKind) =
+    UncategorizedRow(id, OperationRowUi(title, subtitle, avatar, amount, kind, todo = TODO_BADGE))
 
 private val pizzaExpense = Operation(
     firstOperationId, today, OperationDetails.Expense(usdCardId, 1_500, null, pizzeriaId), "ужин", emptySet(), null, null, null, meta,
@@ -39,7 +47,7 @@ private val transferOut = Operation(
     secondOperationId, today, OperationDetails.Transfer(cardId, 20_000, oldAccountId, 20_000, null), null, emptySet(), null, null, null, meta,
 )
 private val debtGiven = Operation(
-    thirdOperationId, yesterday, OperationDetails.Debt(cardId, 5_000, DebtDirection.GIVEN, unknownCounterparty), null, emptySet(), null, null, null, meta,
+    thirdOperationId, yesterday, OperationDetails.Debt(cardId, 5_000, DebtDirection.GIVEN, pizzeriaId), null, emptySet(), null, null, null, meta,
 )
 private val lines = listOf(
     BreakdownLine.OperationLine(firstOperationId, today, OperationKind.EXPENSE, usdCardId, null, Money(1_500, USD), null, Money(-5_850, AMD)),
@@ -50,7 +58,7 @@ private val lines = listOf(
 class UncategorizedMapperTest {
 
     @Test
-    fun `WHEN spending without category mapped EXPECT rows by day with payee or kind titles and total in the main currency`() {
+    fun `WHEN spending without category mapped EXPECT rows by day with the titles of the feed and total in the main currency`() {
         // Prepare
         val expected = UncategorizedUiState(
             count = 3,
@@ -59,14 +67,14 @@ class UncategorizedMapperTest {
                 UncategorizedDay(
                     RuDates.dayHeader(today, today),
                     listOf(
-                        UncategorizedRow(firstOperationId, "Без категории", "Пиццерия · Карта USD · ужин", Money(1_500, USD)),
-                        UncategorizedRow(secondOperationId, "Перевод на «Старый счёт»", "Карта Ameria", Money(20_000, AMD)),
+                        row(firstOperationId, "Без категории", "Пиццерия · Карта USD · ужин", Money(1_500, USD), uncategorized, AmountKind.Expense),
+                        row(secondOperationId, "Карта Ameria → Старый счёт", "Перевод", Money(20_000, AMD), OperationAvatar.Transfer, AmountKind.Transfer),
                     ),
                     "≈ −59\u00A0֏",
                 ),
                 UncategorizedDay(
                     RuDates.dayHeader(yesterday, today),
-                    listOf(UncategorizedRow(thirdOperationId, "Дал в долг", "Карта Ameria", Money(5_000, AMD))),
+                    listOf(row(thirdOperationId, "Долг · Пиццерия", "Карта Ameria", Money(5_000, AMD), debtSign, AmountKind.Expense)),
                     "−50\u00A0֏",
                 ),
             ),
@@ -76,7 +84,7 @@ class UncategorizedMapperTest {
 
         // Do
         val actual = UncategorizedMapper.state(
-            lines, listOf(pizzaExpense, transferOut, debtGiven), listOf(card, usdCard, oldAccount), listOf(pizzeria), today,
+            lines, listOf(pizzaExpense, transferOut, debtGiven), listOf(card, usdCard, oldAccount), emptyList(), listOf(pizzeria), emptyList(), today,
         )
 
         // Check
@@ -89,7 +97,7 @@ class UncategorizedMapperTest {
         val expected = UncategorizedUiState(0, null, emptyList(), emptySet(), loaded = true)
 
         // Do
-        val actual = UncategorizedMapper.state(emptyList(), listOf(pizzaExpense), listOf(card), listOf(pizzeria), today)
+        val actual = UncategorizedMapper.state(emptyList(), listOf(pizzaExpense), listOf(card), emptyList(), listOf(pizzeria), emptyList(), today)
 
         // Check
         assertEquals(expected, actual)

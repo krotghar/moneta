@@ -154,6 +154,8 @@ private fun CategoryField(state: EntryUiState.Ready, viewModel: EntryViewModel, 
                 keysFocus.requestFocus()
             },
         ).withNewCategory(onNewCategory),
+        sign = CategoryMenu.sign(categories, state.selectedCategoryId).icon,
+        signColor = extended.category(CategoryMenu.sign(categories, state.selectedCategoryId).color),
         searchHint = "Категория: начните печатать",
         hint = state.refundNote,
     )

@@ -324,6 +324,8 @@ private fun CategoryField(state: RecurringFormUiState.Ready, viewModel: Recurrin
         label = if (transfer) "Из какого конверта" else "Категория",
         value = rule.categoryId?.let { id -> categories.firstOrNull { it.id == id } }?.name ?: noneTitle,
         entries = entries,
+        sign = CategoryMenu.sign(categories, rule.categoryId).icon,
+        signColor = extended.category(CategoryMenu.sign(categories, rule.categoryId).color),
         searchHint = "Категория: начните печатать",
     )
 }

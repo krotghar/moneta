@@ -4,6 +4,8 @@ import androidx.compose.ui.graphics.Color
 import app.moneta.core.designsystem.component.MtMenuEntry
 import app.moneta.core.designsystem.format.AmountSign
 import app.moneta.core.designsystem.format.formatAmount
+import app.moneta.core.designsystem.icon.MtIcons
+import app.moneta.core.designsystem.mapping.CategoryVisual
 import app.moneta.core.designsystem.mapping.categoryVisualOf
 import app.moneta.core.designsystem.theme.CategoryColor
 import app.moneta.core.model.category.Category
@@ -18,6 +20,11 @@ import app.moneta.feature.operations.picker.logic.CategoryTree
 /** The menu of the category cell. */
 internal object CategoryMenu {
     const val REFUND = "Возврат"
+
+    /** The sign of the chosen category for the field of a form; grey without one. */
+    fun sign(categories: List<Category>, current: CategoryId?): CategoryVisual =
+        categories.firstOrNull { it.id == current }?.let { chosen -> categoryVisualOf(chosen, categories.associateBy { it.id }) }
+            ?: CategoryVisual(MtIcons.UNCATEGORIZED, CategoryColor.Graphite)
 
     /**
      * [envelopes] — what is left in the envelopes of the month. [colorOf] — the circle of the icon. [noneTitle] — [noCategoryTitle] of the operation.

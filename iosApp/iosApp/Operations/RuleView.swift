@@ -24,10 +24,13 @@ struct RuleView: View {
         .interactiveDismissDisabled(model.bar.map { $0.edited || $0.saving } ?? false)
         .sheet(item: $model.date) { which in
             if let bar = model.bar {
-                switch which {
-                case .start: DateSheet(title: "Начало", day: bar.start, pick: host.screen.setStart)
-                case .end: DateSheet(title: "Последний повтор", day: bar.end, pick: host.screen.setEnd)
+                Group {
+                    switch which {
+                    case .start: DateSheet(title: "Начало", day: bar.start, pick: host.screen.setStart)
+                    case .end: DateSheet(title: "Последний повтор", day: bar.end, pick: host.screen.setEnd)
+                    }
                 }
+                .presentationBackground(Color(.systemGroupedBackground))
             }
         }
         .sheet(isPresented: $model.amount, onDismiss: host.screen.amountClosed) { AmountSheet(model: model, screen: host.screen) }

@@ -7,13 +7,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
-import app.moneta.core.designsystem.component.AmountKind
-import app.moneta.core.designsystem.component.OperationAvatar
 import app.moneta.core.designsystem.component.SkeletonKind
 import app.moneta.core.designsystem.content.MtEmpty
 import app.moneta.core.designsystem.content.OperationRowContent
-import app.moneta.core.designsystem.content.OperationRowUi
-import app.moneta.core.designsystem.icon.MtIcons
 import app.moneta.core.designsystem.ios.GroupCell
 import app.moneta.core.designsystem.ios.GroupHeader
 import app.moneta.core.designsystem.ios.IosMetrics
@@ -27,7 +23,6 @@ import app.moneta.core.designsystem.ios.RowAction
 import app.moneta.core.designsystem.ios.RowPlace
 import app.moneta.core.designsystem.ios.spokenAmount
 import app.moneta.core.designsystem.ios.spokenRow
-import app.moneta.core.designsystem.theme.CategoryColor
 import app.moneta.feature.operations.uncategorized.TODO_BADGE
 import app.moneta.feature.operations.uncategorized.UncategorizedRow
 import app.moneta.feature.operations.uncategorized.UncategorizedUiState
@@ -91,19 +86,13 @@ class IosUncategorizedScreen(koin: Koin, private val navigator: IosUncategorized
     private fun SortRow(item: SortItem.Row) {
         val row = item.row
         val choose = { navigator.chooseCategory(item.key) }
-        val spoken = listOf(row.title, spokenAmount(amountText(row.amount, AmountKind.Expense)), TODO_BADGE, row.subtitle)
+        val content = row.content
+        val spoken = listOf(content.title, spokenAmount(amountText(content.amount, content.amountKind)), TODO_BADGE, content.subtitle)
             .filter { it.isNotEmpty() }.joinToString(", ")
         GroupCell(item.place, separatorInset = IosMetrics.TextInset) {
             PressableRow(choose, Modifier.spokenRow(spoken, item.menu(), choose)) {
                 OperationRowContent(
-                    OperationRowUi(
-                        title = row.title,
-                        subtitle = row.subtitle,
-                        avatar = OperationAvatar.Category(MtIcons.UNCATEGORIZED, CategoryColor.Graphite),
-                        amount = row.amount,
-                        amountKind = AmountKind.Expense,
-                        todo = TODO_BADGE,
-                    ),
+                    row.content,
                     IosTheme.type.large,
                     Modifier.weight(1f),
                     showAvatar = !IosTheme.type.huge,

@@ -20,6 +20,7 @@ struct EntryView: View {
         .sheet(isPresented: $model.choosingDate) {
             if let bar = model.bar {
                 DateSheet(title: "Дата", day: bar.day, last: bar.lastDay, today: model.screen.setToday, pick: model.screen.setDate)
+                    .presentationBackground(Color(.systemGroupedBackground))
             }
         }
         .alert(model.message ?? "", isPresented: Binding { model.message != nil && !model.closed } set: { if !$0 { model.message = nil } }) {}

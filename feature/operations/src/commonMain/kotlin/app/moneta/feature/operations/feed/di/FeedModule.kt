@@ -12,6 +12,6 @@ import org.koin.dsl.module
 internal val feedModule: Module = module {
     single { FeedRequests() }
     viewModel { OperationsFeedViewModel(get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
-    viewModel { UncategorizedViewModel(get(), get(), get(), get(), get()) }
+    viewModel { UncategorizedViewModel(get(), get(), get(), get(), get(), get(), get(), get()) }
     viewModel { SyncButtonViewModel(getOrNull() ?: SyncControl.None) }
 }
