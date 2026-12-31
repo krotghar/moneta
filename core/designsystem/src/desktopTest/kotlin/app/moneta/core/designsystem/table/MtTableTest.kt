@@ -2008,13 +2008,9 @@ class MtTableTest {
     }
 
     @Test
-    fun `WHEN a sign has a circle of its own EXPECT its icon in the colour of the text`() {
+    fun `WHEN a sign has a circle of its own EXPECT its icon in the colour it was given`() {
         // Prepare
-        var text = Color.Unspecified
-        parts = {
-            text = content
-            avatar("person", content, circle = Color.Red)
-        }
+        parts = { avatar("credit_card", Color.Blue, circle = Color.Red) }
         val scene = show()
         val slot = table.view.slots.last()
         val right = (slot.x + slot.width).toInt()
@@ -2023,8 +2019,10 @@ class MtTableTest {
 
         // Do
         val image = scene.render(time).toComposeImageBitmap().toPixelMap()
-        val pixels = (slot.x.toInt() until right).flatMap { x -> (top until top + 36).map { image[x, it].toArgb() } }
-        val actual = (Color.Red.toArgb() in pixels) to (text.toArgb() in pixels)
+        val pixels = (slot.x.toInt() until right).flatMap { x -> (top until top + 36).map { image[x, it] } }
+        val circle = pixels.any { it.red > 0.8f && it.green < 0.1f && it.blue < 0.2f }
+        val icon = pixels.any { it.blue > 0.8f && it.green < 0.1f && it.red < 0.2f }
+        val actual = circle to icon
 
         // Check
         assertEquals(expected, actual)
