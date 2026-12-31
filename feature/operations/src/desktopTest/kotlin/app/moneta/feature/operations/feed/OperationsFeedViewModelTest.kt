@@ -381,7 +381,7 @@ class OperationsFeedViewModelTest {
         recurringRules.post(oneTime, november30, OperationInput(november30, OperationDetails.Expense(card, 5_000, null, null), null, emptySet()))
         advanceUntilIdle()
         val actual = (viewModel.state.value as FeedUiState.Content).operationRows
-            .associate { it.amount.amountMinor to (it.subtitleIcon != null) }
+            .associate { it.amount.amountMinor to (it.mark != null) }
 
         // Check
         assertEquals(expected, actual)

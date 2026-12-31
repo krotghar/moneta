@@ -123,7 +123,7 @@ internal fun NewOperationCard(host: TableHost, lines: LineHost, navigator: Navig
             asked = host.formAsked,
         ) { kind, typed ->
             lines.changingForm()
-            entry.goOn(kind, typed.date, typed.accountId, typed.amount.takeIf { it?.raw != debt.amount })
+            entry.goOn(kind, typed.date, typed.accountId, typed.amount.takeIf { it?.raw != debt.amount }, typed.comment.takeIf { it != debt.comment })
             state.toEntry(typed.edited)
         }
     }

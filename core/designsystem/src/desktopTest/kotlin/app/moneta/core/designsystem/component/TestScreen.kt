@@ -2,6 +2,7 @@ package app.moneta.core.designsystem.component
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.ui.geometry.Offset
@@ -77,6 +78,9 @@ internal class TestScreen(width: Int = 1000, height: Int = 600, content: @Compos
             config.getOrNull(SemanticsProperties.ContentDescription)?.contains(text) == true
 
     fun has(text: String): Boolean = nodes().any { it.says(text) }
+
+    /** Of the first node that says [text]. */
+    fun bounds(text: String): Rect = checkNotNull(nodes().firstOrNull { it.says(text) }) { "No «$text»" }.boundsInWindow
 
     fun count(text: String): Int = nodes().count { it.says(text) }
 

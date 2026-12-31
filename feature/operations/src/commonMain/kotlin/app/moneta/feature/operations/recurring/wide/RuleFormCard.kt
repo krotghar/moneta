@@ -4,9 +4,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -18,32 +20,36 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import app.moneta.core.designsystem.component.LocalFormLabels
 import app.moneta.core.designsystem.component.MtCardForm
 import app.moneta.core.designsystem.component.MtCardHeader
 import app.moneta.core.designsystem.component.MtChipsFormField
 import app.moneta.core.designsystem.component.MtDateFormField
 import app.moneta.core.designsystem.component.MtFormHeader
-import app.moneta.core.designsystem.component.MtFormPair
+import app.moneta.core.designsystem.component.MtFormLabels
 import app.moneta.core.designsystem.component.MtFormState
 import app.moneta.core.designsystem.component.MtMenuEntry
 import app.moneta.core.designsystem.component.MtMenuFormField
 import app.moneta.core.designsystem.component.MtMultiChipsFormField
+import app.moneta.core.designsystem.component.MtSegmentedButton
 import app.moneta.core.designsystem.component.MtShortcut
 import app.moneta.core.designsystem.component.MtShortcuts
+import app.moneta.core.designsystem.component.MtSwitchFormField
 import app.moneta.core.designsystem.component.MtTextFormField
 import app.moneta.core.designsystem.component.WideButton
 import app.moneta.core.designsystem.component.WideButtonStyle
+import app.moneta.core.designsystem.component.WideIconButton
+import app.moneta.core.designsystem.component.dashedBorder
 import app.moneta.core.designsystem.component.formField
 import app.moneta.core.designsystem.component.rememberMtFormState
 import app.moneta.core.designsystem.format.RuDates
 import app.moneta.core.designsystem.format.currencySymbol
-import app.moneta.core.designsystem.mapping.categoryPath
 import app.moneta.core.designsystem.theme.MonetaTheme
+import app.moneta.core.designsystem.theme.MtShapes
 import app.moneta.core.designsystem.theme.withCurrencyGlyphs
 import app.moneta.core.model.account.Account
 import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.common.PeriodUnit
-import app.moneta.core.model.operation.DebtDirection
 import app.moneta.core.model.recurring.RecurringOperationId
 import app.moneta.core.navigation.RecurringFormRoute
 import app.moneta.feature.operations.entry.logic.AmountSlot
@@ -51,25 +57,36 @@ import app.moneta.feature.operations.entry.logic.CategoryMode
 import app.moneta.feature.operations.entry.logic.EntryDefaults
 import app.moneta.feature.operations.picker.NO_CATEGORY_TITLE
 import app.moneta.feature.operations.picker.emptyTransferTitle
+import app.moneta.feature.operations.recurring.CALENDAR_MONTH_LABEL
+import app.moneta.feature.operations.recurring.COUNT_LABEL
+import app.moneta.feature.operations.recurring.DELETE_RULE
+import app.moneta.feature.operations.recurring.ENDING_LABEL
+import app.moneta.feature.operations.recurring.END_DATE_LABEL
+import app.moneta.feature.operations.recurring.EVERY_DAYS_LABEL
+import app.moneta.feature.operations.recurring.EVERY_LABEL
+import app.moneta.feature.operations.recurring.LAST_DAY_TITLE
+import app.moneta.feature.operations.recurring.MONTH_DAY_LABEL
 import app.moneta.feature.operations.recurring.NEW_RULE_TITLE
+import app.moneta.feature.operations.recurring.START_LABEL
+import app.moneta.feature.operations.recurring.UNIT_LABEL
 import app.moneta.feature.operations.recurring.RecurringFormUiState
 import app.moneta.feature.operations.recurring.RecurringFormViewModel
 import app.moneta.feature.operations.recurring.RuleField
 import app.moneta.feature.operations.recurring.RuleOutcome
+import app.moneta.feature.operations.recurring.endingTitle
+import app.moneta.feature.operations.recurring.logic.RecurringFormState
 import app.moneta.feature.operations.recurring.logic.RuleEnding
 import app.moneta.feature.operations.recurring.logic.RuleKind
+import app.moneta.feature.operations.recurring.unitTitles
 import app.moneta.feature.operations.table.logic.CategoryMenu
 import kotlinx.datetime.DayOfWeek
 import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.parameter.parametersOf
 
-private const val NEW_FOOTNOTE = "Сама не проводится: в операциях появится с кнопками «Провести» и «Пропустить»."
-private const val EDIT_FOOTNOTE = "Изменения только для будущих повторов."
-private const val NEXT_DATES = 4
 private const val SUGGESTIONS = 5
+private const val MAX_PICKED_DAY = 30
 
 private val kinds = listOf(RuleKind.Expense, RuleKind.Income, RuleKind.Transfer)
-private val units = listOf(PeriodUnit.DAY, PeriodUnit.WEEK, PeriodUnit.MONTH, PeriodUnit.YEAR)
 
 /** The form of a rule of [route] in the card: [onSaved] after «Сохранить», [onClosed] when the card has nothing to show. */
 @Composable
@@ -109,37 +126,36 @@ private fun RuleForm(
     val remove: (@Composable RowScope.() -> Unit)? = if (!state.isEdit) {
         null
     } else {
-        {
-            WideButton("Удалить", { viewModel.remove { error -> if (error == null) onClosed() else failure = error } }, style = WideButtonStyle.Text)
-            failure?.let { Note(it, error = true) }
-        }
+        { WideIconButton("delete", DELETE_RULE, { viewModel.remove { error -> if (error == null) onClosed() else failure = error } }) }
     }
-    MtCardForm(
-        title = state.title,
-        dirty = state.dirty,
-        onSave = {
-            invalid = null
-            failure = null
-            viewModel.submit { outcome ->
-                when (outcome) {
-                    is RuleOutcome.Saved -> form.saved { onSaved(outcome.id) }
-                    is RuleOutcome.Invalid -> {
-                        invalid = outcome
-                        form.failed(outcome.field.name)
-                    }
-                    is RuleOutcome.Failed -> {
-                        failure = outcome.text
-                        form.failed()
+    CompositionLocalProvider(LocalFormLabels provides MtFormLabels.Start) {
+        MtCardForm(
+            title = state.title,
+            dirty = state.dirty,
+            onSave = {
+                invalid = null
+                failure = null
+                viewModel.submit { outcome ->
+                    when (outcome) {
+                        is RuleOutcome.Saved -> form.saved { onSaved(outcome.id) }
+                        is RuleOutcome.Invalid -> {
+                            invalid = outcome
+                            form.failed(outcome.field.name)
+                        }
+                        is RuleOutcome.Failed -> {
+                            failure = outcome.text
+                            form.failed()
+                        }
                     }
                 }
-            }
-        },
-        onClose = onClosed,
-        state = form,
-        idleActions = remove,
-    ) {
-        Fields(state, viewModel, form) { field -> invalid?.takeIf { it.field == field }?.text }
-        if (state.dirty || !state.isEdit) failure?.let { Note(it, error = true) }
+            },
+            onClose = onClosed,
+            state = form,
+            headerActions = remove,
+        ) {
+            Fields(state, viewModel, form) { field -> invalid?.takeIf { it.field == field }?.text }
+            failure?.let { Note(it, error = true) }
+        }
     }
 }
 
@@ -157,30 +173,27 @@ private fun Fields(
     val isFx = rule.kind == RuleKind.Transfer && from != null && to != null && from.currency != to.currency
 
     if (rule.kind != RuleKind.Debt) {
-        MtChipsFormField("Тип", kinds, rule.kind, viewModel::setKind, ::kindTitle)
+        MtSegmentedButton(kinds.map(::kindTitle), kinds.indexOf(rule.kind), onSelect = { viewModel.setKind(kinds[it]) }, showCheck = false)
     }
-    MtFormPair {
-        MtTextFormField(
-            label = if (from == null) "Сумма" else "Сумма, ${currencySymbol(from.currency)}",
-            value = state.text(RuleField.Amount),
-            onValueChange = { viewModel.setAmountText(AmountSlot.From, it) },
-            modifier = Modifier.weight(1f).formField(form, RuleField.Amount.name, first = !state.isEdit),
-            placeholder = "0",
-            error = error(RuleField.Amount),
-            keyboardType = KeyboardType.Decimal,
-        )
-        val incoming = rule.kind == RuleKind.Income || (rule.kind == RuleKind.Debt && rule.debt?.direction != DebtDirection.GIVEN)
-        AccountField(
-            if (incoming) "На счёт" else "Со счёта",
-            from,
-            accounts,
-            viewModel::selectAccount,
-            Modifier.weight(1f).formField(form, RuleField.Account.name),
-            error(RuleField.Account),
-            // A debt keeps its account.
-            enabled = rule.kind != RuleKind.Debt,
-        )
-    }
+    MtTextFormField(
+        label = if (from == null) "Сумма" else "Сумма, ${currencySymbol(from.currency)}",
+        value = state.text(RuleField.Amount),
+        onValueChange = { viewModel.setAmountText(AmountSlot.From, it) },
+        modifier = Modifier.formField(form, RuleField.Amount.name, first = !state.isEdit),
+        placeholder = "0",
+        error = error(RuleField.Amount),
+        keyboardType = KeyboardType.Decimal,
+    )
+    AccountField(
+        if (rule.kind == RuleKind.Transfer) "Откуда" else "Счёт",
+        from,
+        accounts,
+        viewModel::selectAccount,
+        Modifier.formField(form, RuleField.Account.name),
+        error(RuleField.Account),
+        // A debt keeps its account.
+        enabled = rule.kind != RuleKind.Debt,
+    )
     if (rule.kind == RuleKind.Transfer) {
         AccountField("Куда", to, accounts, viewModel::selectToAccount, Modifier.formField(form, RuleField.ToAccount.name), error(RuleField.ToAccount))
         if (isFx) {
@@ -201,42 +214,49 @@ private fun Fields(
 
     MtFormHeader("Повтор")
     MtTextFormField(
-        label = "Раз в",
+        label = if (rule.byDays) EVERY_DAYS_LABEL else EVERY_LABEL,
         value = state.text(RuleField.Step),
         onValueChange = viewModel::setStepText,
         modifier = Modifier.formField(form, RuleField.Step.name),
         error = error(RuleField.Step),
         keyboardType = KeyboardType.Number,
     )
-    MtChipsFormField("Единица", units, rule.interval, viewModel::setInterval, ::unitTitle)
+    MtMenuFormField(
+        label = UNIT_LABEL,
+        value = unitTitles[rule.interval.ordinal],
+        entries = PeriodUnit.entries.map { unit -> MtMenuEntry.Item(unitTitles[unit.ordinal], selected = unit == rule.interval) { viewModel.setInterval(unit) } },
+    )
     if (rule.interval == PeriodUnit.WEEK) {
         MtMultiChipsFormField("Дни недели", DayOfWeek.entries, rule.weekdays, viewModel::toggleWeekday, ::weekdayTitle)
     }
-    MtFormPair {
-        if (rule.interval == PeriodUnit.MONTH) {
-            MtTextFormField(
-                label = "Число месяца",
-                value = state.text(RuleField.MonthDay),
-                onValueChange = viewModel::setMonthDayText,
-                modifier = Modifier.weight(1f).formField(form, RuleField.MonthDay.name),
-                error = error(RuleField.MonthDay),
-                hint = "31 — последний день",
-                keyboardType = KeyboardType.Number,
-            )
-        }
-        MtDateFormField(
-            label = "Начало",
-            text = state.text(RuleField.StartDate),
-            onValueChange = viewModel::setStartDateText,
-            today = state.today,
-            modifier = Modifier.weight(1f).formField(form, RuleField.StartDate.name),
-            error = error(RuleField.StartDate),
+    if (rule.interval == PeriodUnit.MONTH) {
+        MtSwitchFormField(CALENDAR_MONTH_LABEL, rule.calendarMonth, viewModel::setCalendarMonth)
+    }
+    if (rule.interval == PeriodUnit.MONTH && rule.calendarMonth) {
+        MtMenuFormField(
+            label = MONTH_DAY_LABEL,
+            value = monthDayTitle(rule.monthDay),
+            entries = ((1..MAX_PICKED_DAY) + RecurringFormState.LAST_DAY).map { day ->
+                MtMenuEntry.Item(monthDayTitle(day), selected = day == rule.monthDay) { viewModel.setMonthDay(day) }
+            },
         )
     }
-    MtChipsFormField("Окончание", RuleEnding.entries, rule.ending, viewModel::setEnding, ::endingTitle)
+    MtDateFormField(
+        label = START_LABEL,
+        text = state.text(RuleField.StartDate),
+        onValueChange = viewModel::setStartDateText,
+        today = state.today,
+        modifier = Modifier.formField(form, RuleField.StartDate.name),
+        error = error(RuleField.StartDate),
+    )
+    MtMenuFormField(
+        label = ENDING_LABEL,
+        value = endingTitle(rule.ending),
+        entries = RuleEnding.entries.map { ending -> MtMenuEntry.Item(endingTitle(ending), selected = ending == rule.ending) { viewModel.setEnding(ending) } },
+    )
     if (rule.ending == RuleEnding.Date) {
         MtDateFormField(
-            label = "Последний повтор",
+            label = END_DATE_LABEL,
             text = state.text(RuleField.EndDate),
             onValueChange = viewModel::setEndDateText,
             today = state.today,
@@ -246,7 +266,7 @@ private fun Fields(
     }
     if (rule.ending == RuleEnding.Count) {
         MtTextFormField(
-            label = "Сколько раз",
+            label = COUNT_LABEL,
             value = state.text(RuleField.Count),
             onValueChange = viewModel::setCountText,
             modifier = Modifier.formField(form, RuleField.Count.name),
@@ -254,15 +274,16 @@ private fun Fields(
             keyboardType = KeyboardType.Number,
         )
     }
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(
-            "Ближайшие: ${rule.nextDates(state.datesFrom, NEXT_DATES)}",
-            style = MonetaTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-            color = MonetaTheme.extendedColors.planned,
-        )
-        Note(if (state.isEdit) EDIT_FOOTNOTE else NEW_FOOTNOTE)
-    }
+    val planned = MonetaTheme.extendedColors.planned
+    Text(
+        "Ближайшие: ${rule.nextDates(state.datesFrom)}",
+        Modifier.fillMaxWidth().dashedBorder(1.5.dp, planned, MtShapes.md).padding(12.dp),
+        style = MonetaTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+        color = planned,
+    )
 }
+
+private fun monthDayTitle(day: Int): String = if (day == RecurringFormState.LAST_DAY) LAST_DAY_TITLE else "$day-го"
 
 @Composable
 private fun AccountField(
@@ -287,7 +308,6 @@ private fun CategoryField(state: RecurringFormUiState.Ready, viewModel: Recurrin
     val mode = rule.categoryMode(state.data.accounts)
     if (mode == CategoryMode.None) return
     val categories = state.data.categories
-    val byId = categories.associateBy { it.id }
     val transfer = mode == CategoryMode.TransferOptional
     val noneTitle = if (transfer) emptyTransferTitle(state.data.accounts.firstOrNull { it.id == rule.toAccountId }) else NO_CATEGORY_TITLE
     val extended = MonetaTheme.extendedColors
@@ -302,7 +322,7 @@ private fun CategoryField(state: RecurringFormUiState.Ready, viewModel: Recurrin
     )
     MtMenuFormField(
         label = if (transfer) "Из какого конверта" else "Категория",
-        value = rule.categoryId?.let { id -> byId[id] }?.let { categoryPath(it, byId) } ?: noneTitle,
+        value = rule.categoryId?.let { id -> categories.firstOrNull { it.id == id } }?.name ?: noneTitle,
         entries = entries,
         searchHint = "Категория: начните печатать",
     )
@@ -336,17 +356,4 @@ private fun kindTitle(kind: RuleKind): String = when (kind) {
     RuleKind.Transfer -> "Перевод"
 }
 
-private fun unitTitle(unit: PeriodUnit): String = when (unit) {
-    PeriodUnit.DAY -> "дн."
-    PeriodUnit.WEEK -> "нед."
-    PeriodUnit.MONTH -> "мес."
-    PeriodUnit.YEAR -> "г."
-}
-
 private fun weekdayTitle(day: DayOfWeek): String = RuDates.weekdayShort(day).replaceFirstChar { it.uppercase() }
-
-private fun endingTitle(ending: RuleEnding): String = when (ending) {
-    RuleEnding.Never -> "Без срока"
-    RuleEnding.Date -> "До даты"
-    RuleEnding.Count -> "Число раз"
-}

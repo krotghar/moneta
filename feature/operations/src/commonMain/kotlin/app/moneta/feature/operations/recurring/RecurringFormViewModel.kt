@@ -82,7 +82,6 @@ import kotlinx.datetime.LocalDate
 import kotlin.uuid.Uuid
 
 private const val STOP_TIMEOUT_MILLIS = 5_000L
-internal const val NEW_RULE_TITLE = "Новая регулярная"
 private const val NOT_SAVED = "Не удалось сохранить правило"
 private const val NOT_DELETED = "Не удалось удалить правило"
 private const val DELETED_ELSEWHERE = "Правило уже удалено"
@@ -98,7 +97,7 @@ internal data class RuleFormData(
 }
 
 /** The fields of the form a failed save can point at; those with a typed text also keep it. */
-internal enum class RuleField { Amount, Account, ToAccount, ToAmount, Payee, Comment, Step, MonthDay, StartDate, EndDate, Count }
+internal enum class RuleField { Amount, Account, ToAccount, ToAmount, Payee, Comment, Step, StartDate, EndDate, Count }
 
 internal sealed interface RuleOutcome {
     data class Saved(val id: RecurringOperationId) : RuleOutcome
@@ -108,6 +107,16 @@ internal sealed interface RuleOutcome {
 
 /** A text as it stands in its field; [valid] is false while the form holds no value read from it. */
 internal data class TypedText(val text: String, val valid: Boolean)
+
+/** The amounts as they stood when their sheet was opened. */
+internal data class RuleAmounts(
+    val amount: AmountExpression,
+    val toAmount: AmountExpression,
+    val focused: AmountSlot,
+    val caret: AmountCaret?,
+    val carry: MoneyCarry,
+    val typed: Map<RuleField, TypedText>,
+)
 
 internal sealed interface RecurringFormUiState {
     data object Loading : RecurringFormUiState
@@ -134,7 +143,6 @@ internal sealed interface RecurringFormUiState {
             RuleField.Payee -> data.payees.firstOrNull { it.id == form.payeeId }?.name.orEmpty()
             RuleField.Comment -> form.comment
             RuleField.Step -> form.shownStep.toString()
-            RuleField.MonthDay -> form.monthDay.toString()
             RuleField.Count -> form.count.toString()
             RuleField.StartDate -> formatShortDate(form.startDate)
             RuleField.EndDate -> formatShortDate(form.endDate)
@@ -192,6 +200,9 @@ internal class RecurringFormViewModel(
 
     /** The days of the week were switched by hand: the start no longer moves them. */
     private var weekdaysChosen = false
+
+    /** The day of the month was chosen by hand: a typed start no longer moves it. */
+    private var monthDayChosen = false
 
     /** The rule this form has created, in case it could not be read back. */
     private var createdId: RecurringOperationId? = null
@@ -309,6 +320,7 @@ internal class RecurringFormViewModel(
         val fresh = RecurringFormState.fromRule(rule, loaded.accounts)
         original = rule
         weekdaysChosen = false
+        monthDayChosen = false
         load.value = Load.Ready(true, RecurringListMapper.title(rule, loaded.refs), ready.today, fresh)
         form.value = fresh
     }
@@ -383,6 +395,16 @@ internal class RecurringFormViewModel(
 
     fun closeKeypad() {
         keypad.value = false
+    }
+
+    fun amounts(): RuleAmounts? = form.value?.let { current ->
+        RuleAmounts(current.amount, current.toAmount, current.focused, current.caret, current.carry, typed.value.filterKeys { it == RuleField.Amount || it == RuleField.ToAmount })
+    }
+
+    /** Past [change]: what was typed since is not a new choice, so the carried amounts stay. */
+    fun putBack(kept: RuleAmounts) {
+        typed.update { it - RuleField.Amount - RuleField.ToAmount + kept.typed }
+        form.update { it?.copy(amount = kept.amount, toAmount = kept.toAmount, focused = kept.focused, caret = kept.caret, carry = kept.carry) }
     }
 
     /** A field of text takes the focus: the system keyboard comes, the keypad of amounts goes. */
@@ -468,14 +490,20 @@ internal class RecurringFormViewModel(
         old.withComment(comment)
     }
 
-    fun setInterval(unit: PeriodUnit) = change { old, _ -> old.withInterval(unit) }
+    fun setInterval(unit: PeriodUnit) = change { old, _ -> old.withInterval(unit).forgettingStep(old) }
 
     fun changeStep(delta: Int) = change { old, _ ->
         forget(RuleField.Step)
         old.withStepChange(delta)
     }
 
-    fun setCalendarMonth(on: Boolean) = change { old, _ -> old.withCalendarMonth(on) }
+    fun setCalendarMonth(on: Boolean) = change { old, _ -> old.withCalendarMonth(on).forgettingStep(old) }
+
+    /** Months and days are two different steps: a typed one does not pass for the other. */
+    private fun RecurringFormState.forgettingStep(old: RecurringFormState): RecurringFormState {
+        if (byDays != old.byDays) forget(RuleField.Step)
+        return this
+    }
 
     fun toggleWeekday(day: kotlinx.datetime.DayOfWeek) = change { old, _ ->
         weekdaysChosen = true
@@ -483,7 +511,7 @@ internal class RecurringFormViewModel(
     }
 
     fun setMonthDay(day: Int) = change { old, _ ->
-        forget(RuleField.MonthDay)
+        monthDayChosen = true
         old.withMonthDay(day)
     }
 
@@ -516,10 +544,6 @@ internal class RecurringFormViewModel(
         if (old.byDays) old.copy(dayStep = step) else old.copy(step = step)
     }
 
-    fun setMonthDayText(text: String) = setNumberText(RuleField.MonthDay, text, 1..RecurringFormState.LAST_DAY) { old, day ->
-        old.withMonthDay(day)
-    }
-
     fun setCountText(text: String) = setNumberText(RuleField.Count, text, RecurringFormState.MIN_COUNT..RecurringFormState.MAX_COUNT) { old, count ->
         old.copy(count = count)
     }
@@ -534,7 +558,7 @@ internal class RecurringFormViewModel(
         change { old, _ ->
             old.copy(
                 startDate = date,
-                monthDay = if (RuleField.MonthDay in typed.value) old.monthDay else opened.monthDay,
+                monthDay = if (monthDayChosen) old.monthDay else opened.monthDay,
                 weekdays = if (weekdaysChosen) old.weekdays else opened.weekdays,
                 endDate = if (RuleField.EndDate in typed.value) old.endDate else opened.endDate,
             )
@@ -717,7 +741,6 @@ internal class RecurringFormViewModel(
             return RuleOutcome.Invalid(fieldOf(result.error, current, loaded), result.error.text)
         }
         if (unread(RuleField.Step)) return RuleOutcome.Invalid(RuleField.Step, "Интервал — от 1")
-        if (unread(RuleField.MonthDay)) return RuleOutcome.Invalid(RuleField.MonthDay, "Число — от 1 до 31")
         for (field in listOf(RuleField.StartDate, RuleField.EndDate)) {
             if (unread(field)) {
                 val blank = texts.getValue(field).text.isBlank()
@@ -763,6 +786,7 @@ internal class RecurringFormViewModel(
         if (typed.value == written.texts && form.value?.meaning() == written.form.meaning()) {
             initial = RecurringFormState.fromRule(rule, loaded.accounts)
             weekdaysChosen = false
+            monthDayChosen = false
             typed.value = emptyMap()
             form.value = initial
         }
@@ -770,7 +794,7 @@ internal class RecurringFormViewModel(
         keypad.value = false
     }
 
-    /** The card's «Удалить»: without a question, taken back by «Вернуть». [onResult] gets `null` or why it failed. */
+    /** «Удалить правило»: without a question, taken back by «Вернуть». [onResult] gets `null` or why it failed. */
     fun remove(onResult: (String?) -> Unit) {
         val rule = original ?: return onResult(NOT_DELETED)
         if (busy) return onResult(NOT_DELETED)
@@ -793,21 +817,10 @@ internal class RecurringFormViewModel(
         }
     }
 
+    /** The phone's «Удалить правило»: a failure goes to [messages], success to [closed]. */
     fun delete() {
-        val rule = original ?: return
-        if (busy) return
-        busy = true
-        viewModelScope.launch {
-            try {
-                recurring.delete(rule.id)
-                closedChannel.send(Unit)
-            } catch (error: CancellationException) {
-                throw error
-            } catch (_: Throwable) {
-                busy = false
-                messageChannel.send(NOT_DELETED)
-            }
-        }
+        if (original == null || busy) return
+        remove { error -> if (error == null) closedChannel.trySend(Unit) else messageChannel.trySend(error) }
     }
 
     /** What the form was opened on, as it is now. */
@@ -860,7 +873,6 @@ internal class RecurringFormViewModel(
     /** Whether the field takes part in the rule as it is set now. */
     private fun RecurringFormState.shows(field: RuleField, loaded: RuleFormData): Boolean = when (field) {
         RuleField.ToAmount -> isFx(this, loaded)
-        RuleField.MonthDay -> interval == PeriodUnit.MONTH && calendarMonth
         RuleField.EndDate -> ending == RuleEnding.Date
         RuleField.Count -> ending == RuleEnding.Count
         RuleField.Payee -> kind == RuleKind.Expense

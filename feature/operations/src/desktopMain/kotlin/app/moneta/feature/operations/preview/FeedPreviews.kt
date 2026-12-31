@@ -12,6 +12,7 @@ import app.moneta.feature.operations.table.line.LineDraft
 import app.moneta.feature.operations.table.line.LineField
 import app.moneta.feature.operations.table.line.LineOptions
 import app.moneta.feature.operations.table.line.LineStart
+import app.moneta.feature.operations.uncategorized.UncategorizedDestination
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import androidx.compose.foundation.layout.Box
@@ -43,6 +44,8 @@ internal fun feedPreviews(): List<PreviewScreen> = listOf(
             .first { (it.details as? OperationDetails.Expense)?.amountMinor == RENT_MINOR }
         FeedRoute(PreviewNavigator, FeedStart(sheetOfRule = rent.id))
     },
+    PreviewScreen("uncategorized") { UncategorizedDestination(PreviewNavigator) },
+    PreviewScreen("uncategorized-sheet") { UncategorizedDestination(PreviewNavigator, chooseFirst = true) },
     syncPreview("feed-sync-done", PreviewSyncControl.DONE),
     syncPreview("feed-sync-running", PreviewSyncControl.RUNNING),
     syncPreview("feed-sync-pending", PreviewSyncControl.PENDING),

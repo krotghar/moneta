@@ -69,6 +69,9 @@ private const val GIVE_LABEL = "Даёте в долг"
 private const val THEY_RETURN_LABEL = "Вам возвращают"
 private const val I_RETURN_LABEL = "Вы возвращаете"
 
+/** Cards, not fields, where there is a keyboard. */
+private val AMOUNT_LABELS = setOf(GIVE_LABEL, "Берёте в долг", THEY_RETURN_LABEL, I_RETURN_LABEL)
+
 /** The card over the real repositories, with the guard and the keys the shell gives it. */
 @OptIn(InternalComposeUiApi::class)
 private class CardScreen(
@@ -76,6 +79,7 @@ private class CardScreen(
     payeeId: PayeeId?,
     kind: String?,
     width: Int = 360,
+    private val touch: Boolean = false,
     content: (@Composable () -> Unit)? = null,
 ) : AutoCloseable {
     val saved = mutableListOf<String?>()
@@ -100,7 +104,7 @@ private class CardScreen(
             LocalViewModelStoreOwner provides models,
             LocalLifecycleOwner provides life,
             LocalLeaveGuard provides guard,
-            LocalTouchInput provides false,
+            LocalTouchInput provides touch,
         ) {
             KoinIsolatedContext(stand.application) {
                 MonetaTheme(darkTheme = false) {
@@ -162,10 +166,20 @@ private class CardScreen(
         },
     ) { "No field «$label»: ${nodes().flatMap { it.strings() }}" }
 
-    fun focused(label: String): Boolean = field(label).config.getOrNull(SemanticsProperties.Focused) == true
+    private fun amountCard(label: String): SemanticsNode = checkNotNull(
+        nodes().firstOrNull {
+            it.config.getOrNull(SemanticsProperties.Focused) != null && it.config.getOrNull(SemanticsProperties.ContentDescription)?.contains(label) == true
+        },
+    ) { "No amount «$label»: ${nodes().flatMap { it.strings() }}" }
+
+    fun focused(label: String): Boolean {
+        val node = if (!touch && label in AMOUNT_LABELS) amountCard(label) else field(label)
+        return node.config.getOrNull(SemanticsProperties.Focused) == true
+    }
 
     /** Replaces the text of the field: typed characters do not reach a field of an offscreen scene. */
     fun type(label: String, text: String, settle: Boolean = true) {
+        if (!touch && label in AMOUNT_LABELS) return typeAmount(label, text)
         field(label).config[SemanticsActions.SetText].action?.invoke(AnnotatedString(text))
         if (settle) frames()
     }
@@ -175,6 +189,15 @@ private class CardScreen(
         while (node != null && node.config.getOrNull(SemanticsActions.OnClick) == null) node = node.parent
         checkNotNull(node) { "«$text» is no button" }.config[SemanticsActions.OnClick].action?.invoke()
         frames()
+    }
+
+    /** Over what stands there, by the keys. */
+    private fun typeAmount(label: String, text: String) {
+        amountCard(label).config[SemanticsActions.RequestFocus].action?.invoke()
+        frames()
+        listOf(KeyEventType.KeyDown, KeyEventType.KeyUp).forEach { scene.sendKeyEvent(KeyEvent(Key.Delete, it)) }
+        frames()
+        text.filterNot(Char::isWhitespace).forEach { digit(Key.Unknown, it) }
     }
 
     /** The press alone, without a frame after it. */
@@ -224,8 +247,8 @@ class DebtEntryCardTest {
         stand.run { stand.add(standToday, OperationDetails.Debt(account, minor, direction, person)) }
     }
 
-    private fun show(person: PayeeId?, kind: DebtEntryKind = DebtEntryKind.GIVE): CardScreen =
-        CardScreen(stand, person, kind.name).also { screen = it }
+    private fun show(person: PayeeId?, kind: DebtEntryKind = DebtEntryKind.GIVE, touch: Boolean = false): CardScreen =
+        CardScreen(stand, person, kind.name, touch = touch).also { screen = it }
 
     private fun written(): List<OperationDetails.Debt> = stand.all().map { it.details as OperationDetails.Debt }
 
@@ -261,7 +284,7 @@ class DebtEntryCardTest {
         // Do
         screen.type(GIVE_LABEL, "100+50")
         val total = formatAmount(Money(15_000, CurrencyCode("AMD")), AmountSign.None)
-        val actual = screen.has("= $total · Станет: мне должны $total")
+        val actual = screen.has("Станет: мне должны $total")
 
         // Check
         assertEquals(true, actual)
@@ -271,13 +294,13 @@ class DebtEntryCardTest {
     fun `WHEN the amount turns unreadable EXPECT nothing written and the cursor at the amount`() {
         // Prepare
         card()
-        val screen = show(person())
+        val screen = show(person(), touch = true)
         screen.type(GIVE_LABEL, "500")
         screen.type(GIVE_LABEL, "12абв")
         val expected = emptyList<OperationDetails.Debt>() to true
 
         // Do
-        screen.enter()
+        screen.save()
         val actual = written() to screen.focused(GIVE_LABEL)
 
         // Check
@@ -301,6 +324,7 @@ class DebtEntryCardTest {
         screen.enter()
         val named = screen.has("Человек удалён или объединён с другим — выберите заново")
         val before = written().size
+        screen.click("Человек")
         screen.click("Гор")
         screen.click("Сохранить")
         screen.frames(60)
@@ -314,7 +338,7 @@ class DebtEntryCardTest {
     fun `WHEN the date is unreadable EXPECT nothing written`() {
         // Prepare
         card()
-        val screen = show(person())
+        val screen = show(person(), touch = true)
         screen.type(GIVE_LABEL, "500")
         screen.type("Дата", "31.02")
         val expected = emptyList<OperationDetails.Debt>()
@@ -332,7 +356,7 @@ class DebtEntryCardTest {
     fun `WHEN a date is typed and Enter comes at once EXPECT that date written`() {
         // Prepare
         card()
-        val screen = show(person())
+        val screen = show(person(), touch = true)
         screen.type(GIVE_LABEL, "500")
         screen.type("Дата", "24.12", settle = false)
         val expected = listOf(LocalDate(2026, 12, 24))
@@ -389,6 +413,7 @@ class DebtEntryCardTest {
         val person = person()
         debt(account, person, 50_000, DebtDirection.RECEIVED)
         val screen = show(null, DebtEntryKind.RETURN)
+        screen.click("Человек")
         screen.click("Новый человек")
         screen.type("Имя", " арам ")
         val expected = listOf(OperationDetails.Debt(account, 20_000, DebtDirection.GIVEN, person))

@@ -339,7 +339,7 @@ class OperationsTableScreenTest {
                 requests.selectAccount(null)
             },
             {
-                screen.click("Ждут «Провести» 0")
+                screen.click("Ждут «Провести» · 0")
                 screen.click("Показать все")
             },
         ).map { change ->
@@ -374,7 +374,7 @@ class OperationsTableScreenTest {
     }
 
     @Test
-    fun `WHEN the summary is shown to a mouse and to a finger EXPECT the advice and the height of each`() {
+    fun `WHEN the summary is shown to a mouse and to a finger EXPECT the lines high enough for a finger only`() {
         // Prepare
         stand.run {
             stand.startBudget()
@@ -382,17 +382,13 @@ class OperationsTableScreenTest {
             stand.add(december(20), OperationDetails.Expense(card, 100, null, null), "кофе")
             stand.add(december(19), OperationDetails.Expense(card, 200, stand.category("Еда"), null), "чай")
         }
-        val expected = listOf(
-            Triple("Категория ставится прямо в таблице: щелчком по ней или клавишей C.", 1, false),
-            Triple("Категория ставится прямо в таблице: коснитесь её.", 1, true),
-        )
+        val expected = listOf(false, true)
 
         // Do
         val actual = listOf(false, true).map { touch ->
             screen?.close()
             val shown = TableScreen(stand, 1440, touch = touch).also { screen = it }
-            val advice = shown.texts().filter { it.startsWith("Категория ставится") }
-            Triple(advice.first(), advice.size, shown.buttonHeight("Еда") >= 44f)
+            shown.buttonHeight("Еда") >= 44f
         }
 
         // Check

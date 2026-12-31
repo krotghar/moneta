@@ -83,6 +83,15 @@ fun Modifier.keypadHardwareKeys(
 }
 
 /**
+ * Digits and the other keys of an amount that nothing inside has taken, for a form that answers Enter and Esc itself.
+ */
+@Composable
+fun Modifier.amountKeys(onKey: (KeypadKey) -> Unit, onClear: () -> Unit): Modifier {
+    val gate = remember { ActionKeyGate() }
+    return onKeyEvent { handleKeypadKey(it.press, gate, onKey, onDone = null, onClear = onClear, onDismiss = null) }
+}
+
+/**
  * Physical keyboard for [CalcKeypad]: digits, `,` or `.`, `+ - * /` (and `× ÷`), Backspace, Delete — `C`, Enter or `=` —
  * `=`; Esc — [onDismiss] on release. Placed as [keypadHardwareKeys].
  */

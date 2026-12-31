@@ -24,18 +24,14 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import app.moneta.core.designsystem.format.RecurrenceText
 import app.moneta.core.designsystem.format.RuDates
-import app.moneta.core.designsystem.format.currencySymbol
 import app.moneta.core.designsystem.format.ruPlural
-import app.moneta.core.designsystem.format.ungroupAmount
 import app.moneta.core.designsystem.ios.GroupCell
 import app.moneta.core.designsystem.ios.GroupHeader
 import app.moneta.core.designsystem.ios.Haptics
 import app.moneta.core.designsystem.ios.IosMetrics
 import app.moneta.core.designsystem.ios.IosText
 import app.moneta.core.designsystem.ios.IosTheme
-import app.moneta.core.designsystem.ios.FieldKeyboard
 import app.moneta.core.designsystem.ios.FieldRow
 import app.moneta.core.designsystem.ios.FormColumn
 import app.moneta.core.designsystem.ios.MenuChoice
@@ -44,12 +40,29 @@ import app.moneta.core.designsystem.ios.NativeSegments
 import app.moneta.core.designsystem.ios.RowPlace
 import app.moneta.core.designsystem.ios.ScrollLink
 import app.moneta.core.designsystem.ios.StepperRow
+import app.moneta.core.designsystem.ios.SwitchRow
+import app.moneta.core.designsystem.component.AmountFieldKind
+import app.moneta.core.designsystem.icon.MtIcon
+import app.moneta.core.designsystem.icon.MtIcons
 import app.moneta.core.model.account.Account
 import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.common.PeriodUnit
+import app.moneta.feature.operations.entry.AmountFieldUi
+import app.moneta.feature.operations.entry.EntryUiMapper
 import app.moneta.feature.operations.entry.logic.AmountSlot
 import app.moneta.feature.operations.entry.logic.CategoryMode
 import app.moneta.feature.operations.entry.logic.EntryDefaults
+import app.moneta.feature.operations.recurring.CALENDAR_MONTH_LABEL
+import app.moneta.feature.operations.recurring.COUNT_LABEL
+import app.moneta.feature.operations.recurring.DELETE_RULE
+import app.moneta.feature.operations.recurring.ENDING_LABEL
+import app.moneta.feature.operations.recurring.END_DATE_LABEL
+import app.moneta.feature.operations.recurring.LAST_DAY_TITLE
+import app.moneta.feature.operations.recurring.MONTH_DAY_LABEL
+import app.moneta.feature.operations.recurring.START_LABEL
+import app.moneta.feature.operations.recurring.endingTitle
+import app.moneta.feature.operations.recurring.everyText
+import app.moneta.feature.operations.recurring.unitTitles
 import app.moneta.feature.operations.recurring.RecurringFormUiState
 import app.moneta.feature.operations.recurring.RecurringFormViewModel
 import app.moneta.feature.operations.recurring.RuleField
@@ -60,12 +73,11 @@ import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.LocalDate
 
 private val kinds = listOf("Расход", "Доход", "Перевод")
-private val units = listOf("День", "Неделя", "Месяц", "Год")
 private const val MAX_PICKED_DAY = 30
 
 /** A rule: what is paid, how often and until when; the nearest days follow every change. */
 @Composable
-internal fun RuleForm(link: ScrollLink, state: RecurringFormUiState.Ready, model: RecurringFormViewModel, takesFocus: Boolean, onStep: (RuleStep) -> Unit) {
+internal fun RuleForm(link: ScrollLink, state: RecurringFormUiState.Ready, model: RecurringFormViewModel, onStep: (RuleStep) -> Unit) {
     val form = state.form
     FormColumn(link) {
         Column {
@@ -73,18 +85,62 @@ internal fun RuleForm(link: ScrollLink, state: RecurringFormUiState.Ready, model
                 NativeSegments(kinds, form.kind.ordinal, { model.setKind(RuleKind.entries[it]) }, Modifier.padding(horizontal = IosMetrics.Margin))
                 Spacer(Modifier.height(16.dp))
             }
-            Rows(payment(state, model, takesFocus, onStep))
+            Amounts(state, onStep)
+            Rows(payment(state, model, onStep))
             GroupHeader("Повтор", null)
-            NativeSegments(units, form.interval.ordinal, { model.setInterval(PeriodUnit.entries[it]) }, Modifier.padding(horizontal = IosMetrics.Margin))
+            NativeSegments(unitTitles, form.interval.ordinal, { model.setInterval(PeriodUnit.entries[it]) }, Modifier.padding(horizontal = IosMetrics.Margin))
             Spacer(Modifier.height(12.dp))
             if (form.interval == PeriodUnit.WEEK) Weekdays(form.weekdays, model::toggleWeekday)
             Rows(schedule(state, model, onStep))
-            GroupHeader("Ближайшие", null)
-            GroupCell(RowPlace.Single) {
-                IosText(form.nextDates(state.datesFrom), IosTheme.type.body, IosTheme.colors.label, Modifier.padding(horizontal = 16.dp, vertical = 14.dp))
-            }
-            if (state.isEdit) DeleteRow { onStep(RuleStep.Delete) }
+            Spacer(Modifier.height(16.dp))
+            NextDates(state)
+            if (state.isEdit) DeleteRow(DELETE_RULE) { onStep(RuleStep.Delete) }
         }
+    }
+}
+
+/** The cards of the amounts: a tap opens the sheet with the keypad. */
+@Composable
+private fun Amounts(state: RecurringFormUiState.Ready, onStep: (RuleStep) -> Unit) = Column(
+    Modifier.fillMaxWidth().padding(horizontal = IosMetrics.Margin).padding(bottom = 12.dp),
+    verticalArrangement = Arrangement.spacedBy(12.dp),
+) {
+    val slots = if (state.isFx()) listOf(AmountSlot.From, AmountSlot.To) else listOf(AmountSlot.From)
+    slots.forEach { slot ->
+        val field = state.amountField(slot)
+        AmountCard(field, focused = false, size = if (slots.size == 1) 38f else 32f, balance = null, onPlace = { _, _ -> onStep(slot.step) }) { Currency(field) }
+    }
+}
+
+private val AmountSlot.step: RuleStep get() = if (this == AmountSlot.From) RuleStep.Amount else RuleStep.ToAmount
+
+/** The amount of [slot] as its card shows it. */
+internal fun RecurringFormUiState.Ready.amountField(slot: AmountSlot): AmountFieldUi {
+    val account = data.accounts.firstOrNull { it.id == if (slot == AmountSlot.From) form.accountId else form.toAccountId }
+    return AmountFieldUi(
+        label = when {
+            !isFx() -> "Сумма"
+            slot == AmountSlot.From -> "Списать с"
+            else -> "Зачислить на"
+        },
+        labelEnd = null,
+        value = form.amountOf(slot).display,
+        currency = account?.let(EntryUiMapper::currencyLabel).orEmpty(),
+        kind = when (form.kind) {
+            RuleKind.Income -> AmountFieldKind.Income
+            RuleKind.Expense, RuleKind.Debt -> AmountFieldKind.Expense
+            RuleKind.Transfer -> AmountFieldKind.Neutral
+        },
+        caret = form.caretIn(slot),
+    )
+}
+
+@Composable
+private fun NextDates(state: RecurringFormUiState.Ready) = GroupCell(RowPlace.Single) {
+    val planned = IosTheme.colors.planned
+    Row(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        MtIcon(MtIcons.PLANNED, size = 20.dp, tint = planned)
+        IosText("Ближайшие: ${state.form.nextDates(state.datesFrom)}", IosTheme.type.body.copy(fontWeight = FontWeight.Medium), planned)
     }
 }
 
@@ -94,7 +150,6 @@ private fun Rows(rows: List<@Composable () -> Unit>) = rows.forEachIndexed { ind
 private fun payment(
     state: RecurringFormUiState.Ready,
     model: RecurringFormViewModel,
-    takesFocus: Boolean,
     onStep: (RuleStep) -> Unit,
 ): List<@Composable () -> Unit> = buildList {
     val form = state.form
@@ -102,8 +157,6 @@ private fun payment(
     val from = accounts.firstOrNull { it.id == form.accountId }
     val to = accounts.firstOrNull { it.id == form.toAccountId }
     val transfer = form.kind == RuleKind.Transfer
-    add { AmountRow(if (state.isFx()) "Списать" else "Сумма", from, state.amount(RuleField.Amount), takesFocus) { model.setAmountText(AmountSlot.From, it) } }
-    if (state.isFx()) add { AmountRow("Зачислить", to, state.amount(RuleField.ToAmount)) { model.setAmountText(AmountSlot.To, it) } }
     if (form.kind != RuleKind.Debt) {
         add { MenuRow(if (transfer) "Откуда" else "Счёт", from?.name.orEmpty(), choices(accounts, form.accountId, form, model::selectAccount)) }
     }
@@ -111,49 +164,31 @@ private fun payment(
     val mode = form.categoryMode(accounts)
     if (mode != CategoryMode.None) {
         val category = state.data.categories.firstOrNull { it.id == form.categoryId }?.name ?: state.noCategory
-        add { LinkRow(if (mode == CategoryMode.Income) "Категория" else "Конверт", category) { onStep(RuleStep.Categories) } }
+        add { LinkRow(if (mode == CategoryMode.TransferOptional) "Конверт" else "Категория", category) { onStep(RuleStep.Categories) } }
     }
     if (form.kind == RuleKind.Expense) add { LinkRow("Получатель", state.text(RuleField.Payee)) { onStep(RuleStep.Payee) } }
-    add { FieldRow("Комментарий", form.comment, model::setComment) }
+    add { FieldRow("Комментарий", form.comment, model::setComment, placeholder = "Не указан") }
 }
 
 private fun choices(accounts: List<Account>, chosen: AccountId?, form: RecurringFormState, onSelect: (AccountId) -> Unit): List<MenuChoice> =
     EntryDefaults.orderedAccounts(accounts, emptyList(), setOfNotNull(form.accountId, form.toAccountId))
         .map { account -> MenuChoice(account.name, account.id == chosen) { onSelect(account.id) } }
 
-/** The amount of a field, without the gaps between the thousands until it is typed in: with them a digit less would not be a number. */
-internal fun RecurringFormUiState.Ready.amount(field: RuleField): String = text(field).let { if (field in typed) it else ungroupAmount(it) ?: it }
-
-@Composable
-private fun AmountRow(title: String, account: Account?, text: String, takesFocus: Boolean = false, onText: (String) -> Unit) = FieldRow(
-    listOfNotNull(title, account?.let { currencySymbol(it.currency) }).joinToString(", "),
-    text,
-    onText,
-    placeholder = "0",
-    keyboard = FieldKeyboard.Decimal,
-    takesFocus = takesFocus,
-)
-
 private fun schedule(state: RecurringFormUiState.Ready, model: RecurringFormViewModel, onStep: (RuleStep) -> Unit): List<@Composable () -> Unit> = buildList {
     val form = state.form
-    val every = form.rule()?.let { RecurrenceText.describe(it).substringBefore(",") }.orEmpty().replaceFirstChar { it.uppercase() }
-    add { StepperRow(every, "Период", onStep = model::changeStep) }
+    add { StepperRow(everyText(form), "Период", onStep = model::changeStep) }
+    if (form.interval == PeriodUnit.MONTH) add { SwitchRow(CALENDAR_MONTH_LABEL, form.calendarMonth, model::setCalendarMonth) }
     if (form.interval == PeriodUnit.MONTH && form.calendarMonth) {
         val last = RecurringFormState.LAST_DAY
-        val days = listOf(MenuChoice("Последний день", form.monthDay == last) { model.setMonthDay(last) }) +
+        val days = listOf(MenuChoice(LAST_DAY_TITLE.replaceFirstChar { it.uppercase() }, form.monthDay == last) { model.setMonthDay(last) }) +
             (1..MAX_PICKED_DAY).map { day -> MenuChoice("$day-го", form.monthDay == day) { model.setMonthDay(day) } }
-        add { MenuRow("Число", if (form.monthDay == last) "последний день" else "${form.monthDay}\u2011го", days) }
+        add { MenuRow(MONTH_DAY_LABEL, if (form.monthDay == last) LAST_DAY_TITLE else "${form.monthDay}\u2011го", days) }
     }
-    add { LinkRow("Начало", dayText(form.startDate, state.today)) { onStep(RuleStep.Start) } }
-    val endings = listOf("Никогда" to RuleEnding.Never, "По дату" to RuleEnding.Date, "После нескольких раз" to RuleEnding.Count)
-    val ending = when (form.ending) {
-        RuleEnding.Never -> "никогда"
-        RuleEnding.Date -> "по дату"
-        RuleEnding.Count -> "после ${form.count} ${ruPlural(form.count, "раза", "раз", "раз")}"
-    }
-    add { MenuRow("Окончание", ending, endings.map { (title, value) -> MenuChoice(title, form.ending == value) { model.setEnding(value) } }) }
-    if (form.ending == RuleEnding.Date) add { LinkRow("Последний раз", dayText(form.endDate, state.today)) { onStep(RuleStep.End) } }
-    if (form.ending == RuleEnding.Count) add { StepperRow("Сколько раз", "Сколько раз, ${form.count}", onStep = model::changeCount) }
+    add { LinkRow(START_LABEL, dayText(form.startDate, state.today)) { onStep(RuleStep.Start) } }
+    val ending = if (form.ending == RuleEnding.Count) "${form.count} ${ruPlural(form.count, "раз", "раза", "раз")}" else endingTitle(form.ending)
+    add { MenuRow(ENDING_LABEL, ending, RuleEnding.entries.map { value -> MenuChoice(endingTitle(value), form.ending == value) { model.setEnding(value) } }) }
+    if (form.ending == RuleEnding.Date) add { LinkRow(END_DATE_LABEL, dayText(form.endDate, state.today)) { onStep(RuleStep.End) } }
+    if (form.ending == RuleEnding.Count) add { StepperRow(COUNT_LABEL, "$COUNT_LABEL, ${form.count}", onStep = model::changeCount) }
 }
 
 private fun dayText(date: LocalDate, today: LocalDate): String = if (date.year == today.year) RuDates.dayMonth(date) else "${RuDates.dayMonth(date)} ${date.year}"

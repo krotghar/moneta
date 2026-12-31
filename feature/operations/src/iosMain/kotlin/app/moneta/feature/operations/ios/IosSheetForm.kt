@@ -44,7 +44,7 @@ internal class OperationForm(val model: EntryViewModel) : SheetForm {
 
     override val bar = combine(model.state, model.edited, model.saving) { state, edited, saving ->
         (state as? EntryUiState.Ready)?.let {
-            IosEntryBar(it.title, it.dateChip, IosDay(it.date), it.lastDay?.let(::IosDay), it.isEdit, it.canSave, it.keypadVisible, edited, saving, doneLabel(it.post != null, it.futureNote != null))
+            IosEntryBar(it.title, IosDay(it.date), it.lastDay?.let(::IosDay), it.isEdit, it.canSave, it.keypadVisible, edited, saving, doneLabel(it.post != null, it.futureNote != null))
         }
     }
     override val messages get() = model.messages
@@ -76,7 +76,7 @@ internal class DebtSheetForm(val model: DebtEntryViewModel) : SheetForm {
     override val bar = combine(model.state, model.edited, model.saving) { state, edited, saving ->
         (state as? DebtEntryUiState.Ready)?.let {
             val title = if (it.isEdit) "Изменить долг" else if (it.post != null) "Провести" else "Долг"
-            IosEntryBar(title, it.dateChip, IosDay(it.date), it.lastDay?.let(::IosDay), it.isEdit, it.canSave, it.keypadVisible, edited, saving, doneLabel(it.post != null, it.futureNote != null))
+            IosEntryBar(title, IosDay(it.date), it.lastDay?.let(::IosDay), it.isEdit, it.canSave, it.keypadVisible, edited, saving, doneLabel(it.post != null, it.futureNote != null))
         }
     }
     override val messages get() = model.messages

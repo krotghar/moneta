@@ -56,6 +56,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.UIKitInteropInteractionMode
 import androidx.compose.ui.viewinterop.UIKitInteropProperties
 import androidx.compose.ui.viewinterop.UIKitView
+import app.moneta.core.designsystem.component.rememberTypedText
 import app.moneta.core.designsystem.icon.MtIcon
 import kotlinx.coroutines.flow.collectLatest
 import platform.UIKit.UIAction

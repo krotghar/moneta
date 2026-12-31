@@ -26,14 +26,11 @@ struct RuleView: View {
             if let bar = model.bar {
                 switch which {
                 case .start: DateSheet(title: "Начало", day: bar.start, pick: host.screen.setStart)
-                case .end: DateSheet(title: "Последний раз", day: bar.end, pick: host.screen.setEnd)
+                case .end: DateSheet(title: "Последний повтор", day: bar.end, pick: host.screen.setEnd)
                 }
             }
         }
-        .confirmationDialog("Удалить правило? Проведённые операции останутся.", isPresented: $model.deleting, titleVisibility: .visible) {
-            Button("Удалить", role: .destructive, action: host.screen.delete)
-            Button("Отмена", role: .cancel) {}
-        }
+        .sheet(isPresented: $model.amount, onDismiss: host.screen.amountClosed) { AmountSheet(model: model, screen: host.screen) }
         .alert(model.message ?? "", isPresented: Binding { model.message != nil } set: { if !$0 { closeMessage() } }) {}
         .onChange(of: model.closed) { if model.message == nil { dismiss() } }
         .onAppear {
@@ -58,6 +55,27 @@ struct RuleView: View {
         ToolbarItem(placement: .confirmationAction) {
             Button("Сохранить", icon: "check", role: .confirm, action: host.screen.save)
                 .disabled(model.bar.map { !$0.canSave || $0.saving } ?? true)
+        }
+    }
+
+    /// The amount of the rule with its keypad: ✓ keeps what is typed, ✕ and a swipe bring the old amount back.
+    private struct AmountSheet: View {
+        let model: RuleModel
+        let screen: OperationsIosRuleScreen
+
+        var body: some View {
+            NavigationStack {
+                ComposeView(controller: screen.amount)
+                    .background { Color(.systemGroupedBackground).ignoresSafeArea() }
+                    .overlay(alignment: .bottom) { KeypadView(controller: screen.amountKeypad).accessibilitySortPriority(-1) }
+                    .navigationTitle(model.bar?.amountTitle ?? "")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Закрыть", icon: "close") { model.amount = false }.tint(.primary)
+                        }
+                    }
+            }
         }
     }
 
@@ -87,7 +105,7 @@ final class RuleModel {
     var path: [Step] = []
     var bar: OperationsIosRuleBar?
     var date: Day?
-    var deleting = false
+    var amount = false
     var leaving = false
     var message: String?
     var closed = false
@@ -103,7 +121,8 @@ private final class RuleNavigator: OperationsIosRuleNavigator {
     func openPayee() { model?.path = [.payee] }
     func openStart() { model?.date = .start }
     func openEnd() { model?.date = .end }
-    func askDelete() { model?.deleting = true }
+    func openAmount() { model?.amount = true }
+    func closeAmount() { model?.amount = false }
     func showMessage(text: String) { model?.message = text }
     func close() { model?.closed = true }
 }

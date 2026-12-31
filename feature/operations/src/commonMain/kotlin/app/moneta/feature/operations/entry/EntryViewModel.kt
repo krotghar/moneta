@@ -284,12 +284,15 @@ internal class EntryViewModel(
 
     private val goalPick = MutableStateFlow(firstGoal)
 
+    /** The payee the switch to an income has filled in: not something the user has chosen. */
+    private var autoPayee: PayeeId? = null
+
     /** The draft as loaded, defaults included: [edited] is the difference from it. */
     private val loadedDraft = MutableStateFlow<EntryDraft?>(null)
 
     /** Something typed or chosen would be lost on leaving. */
     val edited: StateFlow<Boolean> = combine(draft, loadedDraft, goalPick) { current, loaded, goal ->
-        current != null && loaded != null && (current.typed() != loaded.typed() || goal != firstGoal)
+        current != null && loaded != null && (current.typed(autoPayee) != loaded.asOfKind(current.kind).typed(null) || goal != firstGoal)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     /** The goal the edited operation was linked to when the screen opened. */
@@ -490,11 +493,13 @@ internal class EntryViewModel(
     fun discard() {
         goalPick.value = firstGoal
         rememberAmount.value = false
+        autoPayee = null
         draft.value = loadedDraft.value ?: return
     }
 
     /** Without what fills itself in: an amount counted by the rate, the focus, the order of the tiles. */
-    private fun EntryDraft.typed(): EntryDraft = copy(
+    private fun EntryDraft.typed(filled: PayeeId?): EntryDraft = copy(
+        payeeId = payeeId.takeUnless { it == filled },
         focusedField = AmountSlot.From,
         categoryOrder = null,
         pristine = false,
@@ -508,10 +513,24 @@ internal class EntryViewModel(
         toAmount = if (currency != null && !accountAmountManual) AmountExpression() else toAmount,
     )
 
+    /** The choice of a kind alone is no edit of a new operation: it is compared with what the switch itself makes of the loaded one. */
+    private fun EntryDraft.asOfKind(kind: EntryKind): EntryDraft {
+        if (editId != null || post != null || this.kind == kind) return this
+        return data.value?.let { switched(this, kind, it) } ?: this
+    }
+
     fun setKind(kind: EntryKind) = change { old, loaded ->
         if (old.kind == kind || post != null) return@change old
+        var next = switched(old, kind, loaded)
+        if (kind == EntryKind.Income) {
+            next = next.copy(payeeId = loadedIncomePayee)
+            autoPayee = loadedIncomePayee
+        }
+        next
+    }
+
+    private fun switched(old: EntryDraft, kind: EntryKind, loaded: EntryData): EntryDraft {
         var next = old.copy(kind = kind, focusedField = AmountSlot.From)
-        if (kind == EntryKind.Income) next = next.copy(payeeId = loadedIncomePayee)
         if (old.currency != null) {
             next = when {
                 kind == EntryKind.Transfer -> next.inAccountCurrency(loaded)
@@ -523,7 +542,7 @@ internal class EntryViewModel(
         if (kind == EntryKind.Transfer && from != null && (old.toAccountId == null || old.toAccountId == from.id)) {
             next = next.copy(toAccountId = EntryDefaults.defaultTransferTarget(from, loaded.accounts, loaded.operations)?.id)
         }
-        next.fitted(loaded).reconciled(old, loaded)
+        return next.fitted(loaded).reconciled(old, loaded)
     }
 
     fun onKey(key: KeypadKey) = change { old, loaded ->
@@ -533,12 +552,30 @@ internal class EntryViewModel(
         val caret = edit.caret?.let { AmountCaret(slot, edit.amount, it) }
         // A key without effect is not typing: the rate and the source of the amounts stay.
         if (edit.amount == old.amountOf(slot)) return@change old.copy(caret = caret)
-        if (slot == AmountSlot.From) {
-            old.copy(amount = edit.amount, caret = caret, pristine = false)
-        } else {
-            old.copy(toAmount = edit.amount, caret = caret).withTypedAccountAmount(old, loaded)
-        }
+        old.typedInto(slot, edit.amount, caret, loaded)
     }
+
+    /** Ctrl/Cmd+V into the amount the keypad types into; a text that is not an amount changes nothing. */
+    fun paste(text: String) = change { old, loaded ->
+        val slot = effectiveSlot(old, loaded)
+        val account = accountOf(if (slot == AmountSlot.From) old.accountId else old.toAccountId, loaded)
+        val currency = when {
+            !isForeign(old, loaded) -> account?.currency
+            slot == AmountSlot.From -> old.currency
+            else -> accountOf(old.accountId, loaded)?.currency
+        }
+        val amount = old.amountOf(slot)
+        val edit = amount.pasted(text, minorDigits(old, loaded, slot), currency ?: CurrencyCode("XXX"), old.caret.positionIn(slot, amount))
+            ?: return@change old
+        old.typedInto(slot, edit.amount, edit.caret?.let { AmountCaret(slot, edit.amount, it) }, loaded)
+    }
+
+    private fun EntryDraft.typedInto(slot: AmountSlot, typed: AmountExpression, at: AmountCaret?, loaded: EntryData): EntryDraft =
+        if (slot == AmountSlot.From) {
+            copy(amount = typed, caret = at, pristine = false)
+        } else {
+            copy(toAmount = typed, caret = at).withTypedAccountAmount(this, loaded)
+        }
 
     fun clearAmount() = change { old, loaded ->
         val slot = effectiveSlot(old, loaded)
@@ -703,9 +740,15 @@ internal class EntryViewModel(
     }
 
     /** The payee never changes the category (6.8). */
-    fun applyPayee(pick: PayeePick) = change { old, _ -> old.copy(payeeId = pick.id) }
+    fun applyPayee(pick: PayeePick) = change { old, _ ->
+        autoPayee = null
+        old.copy(payeeId = pick.id)
+    }
 
-    fun clearPayee() = change { old, _ -> old.copy(payeeId = null) }
+    fun clearPayee() = change { old, _ ->
+        autoPayee = null
+        old.copy(payeeId = null)
+    }
 
     fun setTags(tagIds: Set<TagId>) = change { old, _ -> old.copy(tagIds = tagIds) }
 
@@ -723,7 +766,7 @@ internal class EntryViewModel(
     val accountChosen: Boolean get() = draft.value?.accountId != loadedDraft.value?.accountId
 
     /** Back from the debt form to [kind] with what was typed there; [amount] `null` — the same as here. */
-    fun goOn(kind: EntryKind, date: LocalDate, accountId: AccountId?, amount: AmountExpression?) {
+    fun goOn(kind: EntryKind, date: LocalDate, accountId: AccountId?, amount: AmountExpression?, comment: String? = null) {
         accountId?.let(::selectAccount)
         setDate(date)
         if (amount != null) {
@@ -732,6 +775,7 @@ internal class EntryViewModel(
                 own.copy(amount = amount, caret = null, focusedField = AmountSlot.From, carry = MoneyCarry(), pristine = false)
             }
         }
+        comment?.let(::setComment)
         setKind(kind)
     }
 

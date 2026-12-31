@@ -1,4 +1,4 @@
-package app.moneta.core.designsystem.ios
+package app.moneta.core.designsystem.component
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect

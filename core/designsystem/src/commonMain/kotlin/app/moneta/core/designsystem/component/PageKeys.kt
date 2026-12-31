@@ -86,6 +86,9 @@ internal object KeyOwners : KeyOwner {
 
     private val top: KeyOwner? get() = layers.lastOrNull() ?: base
 
+    /** A menu or a dialog is open. */
+    val isLayered: Boolean get() = layers.isNotEmpty()
+
     fun setBase(owner: KeyOwner) {
         base = owner
         listen()

@@ -21,11 +21,18 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun MtUnsavedDialog(onStay: () -> Unit, onDiscard: () -> Unit) {
     MtOrdinaryKeys()
+    val wide = isWideLayout()
     AlertDialog(
         onDismissRequest = onStay,
-        title = { Text(Words.UNSAVED, style = MonetaTheme.typography.titleMedium) },
-        confirmButton = { WideButton(Words.STAY, onStay) },
-        dismissButton = { WideButton(Words.DISCARD, onDiscard, style = WideButtonStyle.Text) },
+        title = { Text(Words.UNSAVED, style = if (wide) MonetaTheme.typography.titleMedium else MonetaTheme.roles.title) },
+        confirmButton = { if (wide) WideButton(Words.STAY, onStay) else MtButton(Words.STAY, onStay) },
+        dismissButton = {
+            if (wide) {
+                WideButton(Words.DISCARD, onDiscard, style = WideButtonStyle.Text)
+            } else {
+                MtButton(Words.DISCARD, onDiscard, variant = ButtonVariant.Text)
+            }
+        },
     )
 }
 

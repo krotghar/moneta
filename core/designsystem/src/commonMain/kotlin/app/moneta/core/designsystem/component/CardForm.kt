@@ -93,6 +93,8 @@ class MtFormState : MtGuardedForm {
     internal val failedField: Any? get() = failure
     internal val failedHandle: FormFieldHandle? get() = failure?.let { fields[it.field] }
 
+    internal var asksInDialog = false
+
     /** `onSave` was called and is not answered yet. */
     val saving: Boolean get() = guard.saving
 
@@ -151,7 +153,8 @@ fun Modifier.formField(state: MtFormState, name: String, first: Boolean = false)
  * A form in the card: header, scrolled [content], «Сохранить» and «Отмена» fixed at the bottom. Leaving it with
  * something typed ([dirty]) asks in the same place. Enter in a one-line field and Ctrl/Cmd+Enter anywhere save; Esc
  * closes an unchanged form, asks on a changed one and leaves the question. [idleActions] take the place of the buttons
- * until the first change. [onClose] is called when the form is dropped or left.
+ * until the first change. [headerActions] stand in the header before «×». [onClose] is called when the form is dropped
+ * or left. With [asksInDialog] the leave question is the dialog of [MtLeaveQuestion], which has no «Сохранить».
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -162,12 +165,15 @@ fun MtCardForm(
     onClose: () -> Unit,
     state: MtFormState = rememberMtFormState(),
     idleActions: (@Composable RowScope.() -> Unit)? = null,
+    headerActions: (@Composable RowScope.() -> Unit)? = null,
+    asksInDialog: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val shell = LocalLeaveGuard.current
     val guard = shell ?: remember { MtLeaveGuard() }
     state.guard = guard
     state.composedDirty = dirty
+    state.asksInDialog = asksInDialog
     SideEffect {
         state.onSave = onSave
         state.onClose = onClose
@@ -202,6 +208,7 @@ fun MtCardForm(
     LaunchedEffect(asking) {
         if (asking) {
             asked[0] = true
+            if (asksInDialog) return@LaunchedEffect
             withFrameNanos {}
             question.requestFocus()
         } else if (asked[0]) {
@@ -226,7 +233,7 @@ fun MtCardForm(
                 .onFocusChanged { keys.focusIn(it.hasFocus) }
                 .onPreviewKeyEvent { event ->
                     if (!event.isEnter || !(event.isCtrlPressed || event.isMetaPressed)) return@onPreviewKeyEvent false
-                    if (event.type == KeyEventType.KeyDown) guard.save()
+                    if (event.type == KeyEventType.KeyDown) keys.save()
                     true
                 }
                 // Only what nothing below took: a button keeps its Enter, a multiline field its new line.
@@ -234,11 +241,11 @@ fun MtCardForm(
                     if (!event.isEnter || event.isAltPressed || event.isShiftPressed || (idle && !state.isTouched && !guard.asksAbout(state))) {
                         return@onKeyEvent false
                     }
-                    if (event.type == KeyEventType.KeyDown) guard.save()
+                    if (event.type == KeyEventType.KeyDown) keys.save()
                     true
                 },
         ) {
-            MtCardHeader(title, onClose = { dismiss() })
+            MtCardHeader(title, onClose = { dismiss() }, actions = headerActions ?: {})
             Column(
                 Modifier
                     .weight(1f)
@@ -248,19 +255,23 @@ fun MtCardForm(
                 verticalArrangement = Arrangement.spacedBy(13.dp),
             ) { content() }
             Box(Modifier.fillMaxWidth().height(1.dp).background(colors.outlineVariant))
-            if (asking) {
+            if (asking && asksInDialog) MtUnsavedDialog(onStay = guard::stay, onDiscard = guard::discard)
+            if (asking && !asksInDialog) {
                 CompositionLocalProvider(LocalFormKeys provides null) { Question(question, guard) }
             } else {
+                val atEnd = LocalFormLabels.current == MtFormLabels.Start
                 Row(
                     Modifier.fillMaxWidth().heightIn(min = 54.dp).padding(horizontal = 12.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp, if (atEnd) Alignment.End else Alignment.Start),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (idleActions != null && !dirty) {
                         idleActions()
                     } else {
-                        WideButton("Сохранить", guard::save, keyHint = "Enter", enabled = !guard.saving)
+                        val save = @Composable { WideButton("Сохранить", guard::save, keyHint = "Enter", enabled = !guard.saving) }
+                        if (!atEnd) save()
                         WideButton("Отмена", guard::discard, style = WideButtonStyle.Text, keyHint = "Esc")
+                        if (atEnd) save()
                     }
                 }
             }

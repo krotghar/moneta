@@ -225,20 +225,21 @@ fun ListHeader(
     iconTint: Color = Color.Unspecified,
     trailing: String? = null,
     planned: Boolean = false,
+    /** With a large text: the title is whole and [trailing] stands under it. */
+    stacked: Boolean = false,
 ) {
     val colors = MonetaTheme.colors
     val accent = if (planned) MonetaTheme.extendedColors.planned else colors.onSurface
     val leadingIcon = icon ?: if (planned) MtIcons.PLANNED else null
-    Row(
-        modifier.fillMaxWidth().padding(start = Spacing.space4, end = Spacing.space4, top = Spacing.space4, bottom = Spacing.space1),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(Spacing.space1), verticalAlignment = Alignment.CenterVertically) {
+    val titleRow = @Composable { place: Modifier ->
+        Row(place, horizontalArrangement = Arrangement.spacedBy(Spacing.space1), verticalAlignment = Alignment.CenterVertically) {
             if (leadingIcon != null) {
                 MtIcon(leadingIcon, size = 18.dp, tint = if (iconTint != Color.Unspecified) iconTint else accent)
             }
-            Text(title, style = MonetaTheme.typography.titleSmall, color = accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, style = MonetaTheme.typography.titleSmall, color = accent, maxLines = if (stacked) Int.MAX_VALUE else 1, overflow = TextOverflow.Ellipsis)
         }
+    }
+    val total = @Composable {
         if (trailing != null) {
             Text(
                 withCurrencyGlyphs(trailing),
@@ -247,6 +248,18 @@ fun ListHeader(
                 maxLines = 1,
                 softWrap = false,
             )
+        }
+    }
+    val place = modifier.fillMaxWidth().padding(start = Spacing.space4, end = Spacing.space4, top = Spacing.space4, bottom = Spacing.space1)
+    if (stacked) {
+        Column(place) {
+            titleRow(Modifier)
+            total()
+        }
+    } else {
+        Row(place, verticalAlignment = Alignment.CenterVertically) {
+            titleRow(Modifier.weight(1f))
+            total()
         }
     }
 }

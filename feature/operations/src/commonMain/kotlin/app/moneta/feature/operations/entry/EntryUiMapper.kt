@@ -258,7 +258,7 @@ internal object EntryUiMapper {
                 AmountFieldKind.Income,
             )
         } else {
-            AmountFieldUi("Сумма в чеке", "на чеке, в валюте покупки", originalDisplay, currencyLabel(currency), AmountFieldKind.Expense)
+            AmountFieldUi("Сумма в чеке", null, originalDisplay, currencyLabel(currency), AmountFieldKind.Expense)
         }
         val accountField = AmountFieldUi(
             if (income) "Придёт на счёт" else "Спишется со счёта",
@@ -330,7 +330,7 @@ internal object EntryUiMapper {
                 AmountFieldKind.Income,
                 negative,
             )
-            else -> AmountFieldUi("Сумма перевода", "одна валюта — одна сумма", display, currency, AmountFieldKind.Neutral)
+            else -> AmountFieldUi("Сумма перевода", null, display, currency, AmountFieldKind.Neutral)
         }
     }
 

@@ -3,6 +3,7 @@ package app.moneta.feature.operations.table.card
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -11,8 +12,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -29,6 +28,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.moneta.core.designsystem.component.AmountKind
 import app.moneta.core.designsystem.component.CategoryAvatar
@@ -44,10 +44,13 @@ import app.moneta.core.designsystem.component.WideSize
 import app.moneta.core.designsystem.component.denseHeight
 import app.moneta.core.designsystem.component.iconName
 import app.moneta.core.designsystem.component.menuAnchor
+import app.moneta.core.designsystem.content.OperationRowContent
+import app.moneta.core.designsystem.content.OperationRowUi
 import app.moneta.core.designsystem.format.RuDates
 import app.moneta.core.designsystem.icon.MtIcon
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.theme.MtShapes
+import app.moneta.core.designsystem.theme.withCurrencyGlyphs
 import app.moneta.core.model.operation.Operation
 import app.moneta.core.model.operation.OperationId
 import app.moneta.core.model.operation.categoryId
@@ -56,6 +59,8 @@ import app.moneta.feature.operations.table.TableBase
 import app.moneta.feature.operations.table.TableHost
 import app.moneta.feature.operations.table.TableMenu
 import app.moneta.feature.operations.table.hasCategory
+import app.moneta.feature.operations.table.mainText
+import app.moneta.feature.operations.uncategorized.TODO_BADGE
 import app.moneta.feature.operations.table.logic.EditAccess
 import app.moneta.feature.operations.table.logic.EditField
 import app.moneta.feature.operations.table.logic.FieldEdit
@@ -127,15 +132,15 @@ private fun Fields(row: TableRow, operation: Operation, ui: OperationCardUi, hos
         CardField("Дата") {
             Field(row, EditField.Date, host, onChange = { picking = true }) { CardText(RuDates.dayWithWeekday(row.date)) }
         }
-        if (ui.toAccount != null) {
-            CardField("Куда") { Field(row, EditField.Account, host, onChange = {}) { CardText(ui.toAccount) } }
-        }
         CardField("Категория") { CategoryField(row, host) }
         CardField("Счёт") {
             var anchor by remember { mutableStateOf(Rect.Zero) }
             Field(
                 row, EditField.Account, host, { host.menu = TableMenu.Account(row.key, anchor) }, Modifier.menuAnchor { anchor = it },
             ) { CardText(row.accountName) }
+        }
+        if (ui.toAccount != null) {
+            CardField("Куда") { Field(row, EditField.Account, host, onChange = {}) { CardText(ui.toAccount) } }
         }
         CardField("Комментарий") { CommentField(operation.id, row.comment, host, asked = host.commentAsked == row.key) }
         CardField("Метки") {
@@ -144,8 +149,8 @@ private fun Fields(row: TableRow, operation: Operation, ui: OperationCardUi, hos
                 if (row.tags.isEmpty()) CardText("Добавить", color = colors.onSurfaceVariant) else Tags(row.tags)
             }
         }
-        CardField(ui.authorLabel) { CardValue(boxed = false, onClick = null) { CardText(ui.author, maxLines = 2) } }
     }
+    Text(withCurrencyGlyphs(ui.recorded), style = MonetaTheme.roles.small, color = colors.onSurfaceVariant)
     if (picking) {
         RuDatePickerDialog(
             initial = row.date,
@@ -233,9 +238,12 @@ private fun EnvelopeBox(operation: Operation, ui: OperationCardUi, host: TableHo
     val colors = MonetaTheme.colors
     CardBox {
         CardText(title)
-        CardMeter(envelope.share, if (envelope.overspent) colors.error else colors.primary)
         CardText(envelope.spent, color = colors.onSurfaceVariant, maxLines = 2)
-        CardText(envelope.left, color = if (envelope.overspent) colors.error else colors.onSurface)
+        Text(
+            withCurrencyGlyphs(envelope.left),
+            style = cardTextStyle().copy(fontWeight = FontWeight.SemiBold),
+            color = if (envelope.overspent) colors.error else colors.onSurface,
+        )
     }
 }
 
@@ -247,18 +255,29 @@ private fun Others(operation: Operation, host: TableHost, base: TableBase) {
     Column {
         CardCaption("Ещё у этого получателя")
         others.forEach { other ->
-            Row(
+            Box(
                 Modifier
                     .fillMaxWidth()
                     .clip(MtShapes.sm)
                     .clickable(role = Role.Button) { host.card.show(other.key) }
-                    .heightIn(min = denseHeight(30.dp))
-                    .wrapContentHeight(),
-                verticalAlignment = Alignment.CenterVertically,
+                    .heightIn(min = denseHeight(36.dp))
+                    .padding(vertical = 4.dp),
+                contentAlignment = Alignment.CenterStart,
             ) {
-                val muted = MonetaTheme.colors.onSurfaceVariant
-                CardText(other.dateText, Modifier.width(60.dp).alignByBaseline(), muted)
-                CardLine(other.category, other.amountText, MonetaTheme.colors.onSurface, muted, modifier = Modifier.weight(1f).alignByBaseline())
+                OperationRowContent(
+                    OperationRowUi(
+                        title = other.category,
+                        subtitle = other.dateText,
+                        avatar = other.visual,
+                        amount = other.amount,
+                        amountKind = other.amountKind,
+                        mark = other.mark,
+                        second = other.mainText(base),
+                        tags = other.tags,
+                        todo = TODO_BADGE.takeIf { other.uncategorized },
+                    ),
+                    stacked = false,
+                )
             }
         }
     }

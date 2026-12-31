@@ -68,6 +68,11 @@ private fun listenPage(
     const muteRelease = (code) => {
         const release = (event) => {
             if (event.code !== code) return;
+            // A key taken and still held: its repeats are for nobody.
+            if (event.type === 'keydown' && event.repeat) {
+                take(event);
+                return;
+            }
             if (event.type === 'keyup') {
                 take(event);
                 tell(event);

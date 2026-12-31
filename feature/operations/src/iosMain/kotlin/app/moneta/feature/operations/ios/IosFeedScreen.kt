@@ -39,6 +39,9 @@ interface IosFeedNavigator {
     /** The list of the operations without a category. */
     fun openUncategorized()
 
+    /** The search field has been opened or closed: the bar hides its magnifier under it. */
+    fun showSearching(on: Boolean)
+
     fun showMessage(text: String)
 }
 
@@ -66,6 +69,7 @@ class IosFeedScreen(koin: Koin, private val navigator: IosFeedNavigator) : IosSc
         if (searchText == null) {
             searchText = ""
             searchOpened = true
+            navigator.showSearching(true)
         } else {
             closeSearch()
         }
@@ -81,6 +85,7 @@ class IosFeedScreen(koin: Koin, private val navigator: IosFeedNavigator) : IosSc
     private fun closeSearch() {
         searchText = null
         query.value = ""
+        navigator.showSearching(false)
     }
 
     private val actions = FeedActions(
@@ -98,6 +103,8 @@ class IosFeedScreen(koin: Koin, private val navigator: IosFeedNavigator) : IosSc
             query.value = it
         },
         closeSearch = ::closeSearch,
+        toggleAwaiting = { awaitingOpen = !awaitingOpen },
+        newOperation = { navigator.openEntry(IosEntryTarget.New()) },
         filters = FilterActions(feed::setMonth, feed::setAccount, feed::setCategory, feed::setTag, feed::resetChips),
         searchTakesFocus = { searchOpened.also { searchOpened = false } },
     )
@@ -109,6 +116,9 @@ class IosFeedScreen(koin: Koin, private val navigator: IosFeedNavigator) : IosSc
     private var searchOpened = false
     private var searchText by mutableStateOf<String?>(null)
 
+    /** «Ждут «Провести»» stays folded while the app lives. */
+    private var awaitingOpen by mutableStateOf(true)
+
     override val controller: UIViewController = content {
         val state by feed.state.collectAsState()
         val loose by uncategorized.state.collectAsState()
@@ -116,7 +126,7 @@ class IosFeedScreen(koin: Koin, private val navigator: IosFeedNavigator) : IosSc
         val feedContent = state as? FeedUiState.Content
         val now = day
         if (feedContent != null && now != null) {
-            val items = remember(feedContent, loose, searchText) { iosFeed(feedContent, loose, searchText) }
+            val items = remember(feedContent, loose, searchText, awaitingOpen) { iosFeed(feedContent, loose, searchText, awaitingOpen) }
             FeedList(link, items, feedContent.hasMore, actions)
             val shown = feedContent.filter to (searchText != null)
             LaunchedEffect(shown) {

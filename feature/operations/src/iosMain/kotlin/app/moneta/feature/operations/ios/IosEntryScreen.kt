@@ -82,7 +82,6 @@ data class IosDay(val year: Int, val month: Int, val day: Int) {
 /** The state of the native bar of the sheet. */
 class IosEntryBar(
     val title: String,
-    val dateLabel: String,
     val day: IosDay,
     /** The last day the calendar offers; `null` — any. */
     val lastDay: IosDay?,

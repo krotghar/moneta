@@ -10,6 +10,7 @@ import app.moneta.core.designsystem.mapping.PlannedRowUi
 import app.moneta.core.designsystem.text.Words
 import app.moneta.core.designsystem.text.countLabel
 import app.moneta.core.model.money.Money
+import app.moneta.core.model.operation.OperationId
 import app.moneta.feature.operations.feed.FeedItem
 import app.moneta.feature.operations.feed.FeedChips
 import app.moneta.feature.operations.feed.FeedFilter
@@ -27,9 +28,9 @@ internal sealed interface IosFeedItem : LinkedItem {
         override val height = 56f
     }
 
-    data class Uncategorized(val count: Int, val total: String) : IosFeedItem {
+    data class Uncategorized(val count: Int, val total: Money) : IosFeedItem {
         override val key = "uncategorized"
-        override val height = 64f
+        override val height = 59f
     }
 
     data class Filters(val chips: FeedChips, val menus: FeedMenus, val chosen: FeedFilter) : IosFeedItem {
@@ -37,9 +38,9 @@ internal sealed interface IosFeedItem : LinkedItem {
         override val height = 46f
     }
 
-    data class Found(val text: String) : IosFeedItem {
+    data class Found(val title: String, val amounts: String?) : IosFeedItem {
         override val key = "found"
-        override val height = 28f
+        override val height = 47f
     }
 
     /** The line at the anchor: what is planned lies above. */
@@ -48,7 +49,8 @@ internal sealed interface IosFeedItem : LinkedItem {
         override val height = 44f
     }
 
-    data class Header(override val key: String, val title: String, val total: String?) : IosFeedItem {
+    /** [expanded] — of the block of the awaited payments, the one that folds; `null` for a day. */
+    data class Header(override val key: String, val title: String, val total: String?, val expanded: Boolean? = null) : IosFeedItem {
         override val height = 51f
     }
 
@@ -63,12 +65,13 @@ internal sealed interface IosFeedItem : LinkedItem {
         override val height = 58f
     }
 
-    data class Operation(val row: FeedRow, val place: RowPlace) : IosFeedItem {
+    data class Operation(val row: FeedRow, val place: RowPlace, val todo: Boolean = false) : IosFeedItem {
         override val key = "operation-${row.operationId.value}"
         override val height = 58f
     }
 
-    data class Empty(val title: String, val search: Boolean) : IosFeedItem {
+    /** [narrowed] — by a filter or by the search. */
+    data class Empty(val title: String, val narrowed: Boolean) : IosFeedItem {
         override val key = "empty"
         override val height = 380f
     }
@@ -76,12 +79,13 @@ internal sealed interface IosFeedItem : LinkedItem {
 
 /**
  * The feed of the iPhone from the shared one: the planned days first, then what the list opens at, see [feedAnchor].
- * [search] — the text of the open search field.
+ * [search] — the text of the open search field; [awaitingOpen] — the block of the awaited payments is not folded.
  */
 internal fun iosFeed(
     content: FeedUiState.Content,
     uncategorized: UncategorizedUiState,
     search: String?,
+    awaitingOpen: Boolean = true,
 ): List<IosFeedItem> = buildList {
     val narrowed = content.filter.isActive
     val items = content.timeline.items
@@ -91,22 +95,22 @@ internal fun iosFeed(
     if (plannedShown && anchor > 0) addPlanned(items.subList(0, anchor))
     val total = uncategorized.total
     if (search == null && uncategorized.count > 0 && total != null) {
-        add(IosFeedItem.Uncategorized(uncategorized.count, formatAmount(total, AmountSign.Minus)))
+        add(IosFeedItem.Uncategorized(uncategorized.count, total))
     }
     add(IosFeedItem.Filters(content.chips, content.menus, content.filter))
     // Under a filter what is only planned is hidden: without an operation there is nothing to show.
     val empty = if (narrowed) items.none { it is FeedItem.Operation } else content.isEmpty
     val found = content.found
     if (found != null && !empty) {
-        add(IosFeedItem.Found(listOfNotNull(found.title, found.amounts).joinToString(" · ")))
+        add(IosFeedItem.Found(found.title, found.amounts))
     }
     if (plannedShown) {
         (items.getOrNull(anchor) as? FeedItem.Anchor)?.let { add(IosFeedItem.Above(it.title)) }
         addPlanned(items.subList(anchor + 1, items.size))
     }
-    if (!narrowed) addAwaited(items)
-    addDays(items)
-    if (empty) add(IosFeedItem.Empty(content.emptyTitle, content.filter.query.isNotBlank()))
+    if (!narrowed) addAwaited(items, awaitingOpen)
+    addDays(items, uncategorized.ids)
+    if (empty) add(IosFeedItem.Empty(content.emptyTitle, narrowed))
 }
 
 /** The item the list opens at when planned days lie above it. */
@@ -132,15 +136,16 @@ private fun MutableList<IosFeedItem>.addPlanned(items: List<FeedItem>) {
     }
 }
 
-private fun MutableList<IosFeedItem>.addAwaited(items: List<FeedItem>) {
+private fun MutableList<IosFeedItem>.addAwaited(items: List<FeedItem>, open: Boolean) {
     val awaited = items.filterIsInstance<FeedItem.Recurring>().filter { it.row.actionable }
     if (awaited.isEmpty()) return
     val spending = items.filterIsInstance<FeedItem.Awaiting>().firstOrNull()?.total
-    add(IosFeedItem.Header("awaiting", countLabel(Words.AWAITING, awaited.size), spending))
+    add(IosFeedItem.Header("awaiting", countLabel(Words.AWAITING, awaited.size), spending, expanded = open))
+    if (!open) return
     awaited.forEachIndexed { index, item -> add(IosFeedItem.Occurrence(item.row, RowPlace.of(index, awaited.size), due = true)) }
 }
 
-private fun MutableList<IosFeedItem>.addDays(items: List<FeedItem>) {
+private fun MutableList<IosFeedItem>.addDays(items: List<FeedItem>, todo: Set<OperationId>) {
     var index = 0
     while (index < items.size) {
         val header = items[index++] as? FeedItem.Header ?: continue
@@ -149,13 +154,13 @@ private fun MutableList<IosFeedItem>.addDays(items: List<FeedItem>) {
         val rows = index - start
         if (rows == 0) continue
         add(IosFeedItem.Header(header.key, header.title, header.total))
-        for (row in 0 until rows) add(IosFeedItem.Operation((items[start + row] as FeedItem.Operation).row, RowPlace.of(row, rows)))
+        for (at in 0 until rows) {
+            val row = (items[start + at] as FeedItem.Operation).row
+            add(IosFeedItem.Operation(row, RowPlace.of(at, rows), todo = row.operationId in todo))
+        }
     }
 }
 
 internal fun amountText(money: Money, kind: AmountKind): String = formatAmount(money, kind.sign)
 
 internal val AmountKind.isIncome: Boolean get() = this == AmountKind.Income || this == AmountKind.PlannedIncome
-
-/** The name of the envelope alone: its group is a level above, in the filter and in the budget. */
-internal fun shortTitle(title: String): String = title.substringAfterLast(" / ")

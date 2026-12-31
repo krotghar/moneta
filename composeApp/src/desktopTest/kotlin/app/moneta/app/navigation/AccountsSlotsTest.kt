@@ -4,6 +4,9 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.ui.semantics.SemanticsActions
@@ -192,13 +195,17 @@ class AccountsSlotsTest {
         frames(60)
     }
 
+    /** The amount of a debt is a card the keys type into. */
     private fun typeAmount(text: String) {
-        val field = nodes().first {
-            it.config.getOrNull(SemanticsProperties.EditableText) != null &&
-                it.config.getOrNull(SemanticsProperties.ContentDescription)?.contains("Вам возвращают") == true
+        val card = nodes().first {
+            it.config.getOrNull(SemanticsProperties.Focused) != null && it.config.getOrNull(SemanticsProperties.ContentDescription)?.contains("Вам возвращают") == true
         }
-        field.config[SemanticsActions.SetText].action?.invoke(AnnotatedString(text))
+        card.config[SemanticsActions.RequestFocus].action?.invoke()
         frames()
+        text.forEach { char ->
+            listOf(KeyEventType.KeyDown, KeyEventType.KeyUp).forEach { scene?.sendKeyEvent(KeyEvent(Key.Unknown, it, codePoint = char.code)) }
+            frames()
+        }
     }
 
     private fun money(minor: Long): String = formatAmount(Money(minor, AMD), AmountSign.None)

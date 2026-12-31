@@ -189,7 +189,7 @@ private class ListFollower(private val link: ScrollLink, private val state: Lazy
 @Composable
 fun LinkedColumn(link: ScrollLink, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     val density = LocalDensity.current
-    Box(modifier.fillMaxSize()) {
+    Box(modifier.fillMaxSize().onSizeChanged { link.screenHeight = it.height / density.density }) {
         Box(
             Modifier
                 .fillMaxWidth()

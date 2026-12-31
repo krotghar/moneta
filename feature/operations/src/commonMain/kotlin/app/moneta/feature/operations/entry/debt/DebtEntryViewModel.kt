@@ -2,6 +2,7 @@ package app.moneta.feature.operations.entry.debt
 
 import app.moneta.core.budget.BudgetService
 import app.moneta.core.budget.DraftChange
+import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.money.Money
 import app.moneta.feature.operations.entry.logic.BudgetState
 import app.moneta.feature.operations.entry.logic.EnvelopeLine
@@ -369,16 +370,36 @@ internal class DebtEntryViewModel(
 
     fun selectCategory(id: CategoryId?) = change { it.copy(categoryId = id) }
 
+    /** The typed amount and account as they are now. */
+    val typed: DebtDraft? get() = draft.value
+
+    /** «Сохранить» with a name still in its field: the person is settled before the write. */
+    fun saveWithPerson(name: String) {
+        val trimmed = name.trim()
+        viewModelScope.launch {
+            val existing = payees.findByName(trimmed)
+            change { it.withPerson(existing, trimmed.takeIf { _ -> existing == null && trimmed.isNotEmpty() }) }
+            save()
+        }
+    }
+
     /** Also while the envelope is out of sight: a taken debt keeps it for the way back. */
     fun takeOffCategory(id: CategoryId) = change { if (it.categoryId == id) it.copy(categoryId = null) else it }
 
-    /** Shown on the iPhone; elsewhere it is only written with the debt. */
     fun setComment(text: String) = change { it.copy(comment = text.ifEmpty { null }) }
 
     fun setDate(date: LocalDate) = change { if (it.date == date) it else it.copy(date = date) }
 
     fun onKey(key: KeypadKey) = change { old ->
         val edit = old.amount.edit(key, minorDigits(old), old.caret.positionIn(AmountSlot.From, old.amount))
+        old.copy(amount = edit.amount, caret = edit.caret?.let { AmountCaret(AmountSlot.From, edit.amount, it) })
+    }
+
+    /** Ctrl/Cmd+V into the amount; a text that is not an amount changes nothing. */
+    fun paste(text: String) = change { old ->
+        val currency = data.value?.accounts?.firstOrNull { it.id == old.accountId }?.currency ?: CurrencyCode("XXX")
+        val edit = old.amount.pasted(text, minorDigits(old), currency, old.caret.positionIn(AmountSlot.From, old.amount))
+            ?: return@change old
         old.copy(amount = edit.amount, caret = edit.caret?.let { AmountCaret(AmountSlot.From, edit.amount, it) })
     }
 

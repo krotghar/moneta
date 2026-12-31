@@ -107,7 +107,7 @@ internal object AccountOperationsMapper {
         val lookup = PlannedLookup(accountsById, categoriesById, payeesById)
         val recurring = occurrences.mapNotNull { occurrence ->
             val row = PlannedOccurrenceUi.row(occurrence, today, lookup, forAccount = account.id) ?: return@mapNotNull null
-            val sheet = PlannedOccurrenceUi.sheet(occurrence, lookup) ?: return@mapNotNull null
+            val sheet = PlannedOccurrenceUi.sheet(occurrence, today, lookup) ?: return@mapNotNull null
             AccountPlannedRow.Recurring(row, sheet, Money(effectOn(occurrence.rule.details, account.id), account.currency))
         }
         val future = operations.mapNotNull { operation ->

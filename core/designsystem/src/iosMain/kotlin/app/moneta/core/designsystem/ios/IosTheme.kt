@@ -25,6 +25,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
+import app.moneta.core.designsystem.content.LocalRowLook
+import app.moneta.core.designsystem.content.RowLook
 import app.moneta.core.designsystem.theme.AmountTypography
 import app.moneta.core.designsystem.theme.CategoryColor
 import app.moneta.core.designsystem.theme.FontFamilies
@@ -183,6 +185,8 @@ private fun rememberIosType(): IosType {
     return type
 }
 
+private val iosRowLook = RowLook.Ios.copy(stackedFit = { WordFit(it) })
+
 /** [sheet] — the content of a sheet, a step lighter in the dark. */
 @Composable
 fun IosTheme(sheet: Boolean = false, content: @Composable () -> Unit) {
@@ -199,6 +203,7 @@ fun IosTheme(sheet: Boolean = false, content: @Composable () -> Unit) {
     CompositionLocalProvider(
         LocalIosColors provides colors,
         LocalIosType provides type,
+        LocalRowLook provides iosRowLook,
         // The sizes of IosType are already scaled.
         LocalDensity provides Density(density.density, fontScale = 1f),
     ) {

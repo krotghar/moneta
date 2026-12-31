@@ -1,10 +1,8 @@
 package app.moneta.app.navigation
 
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -80,6 +78,7 @@ import app.moneta.core.navigation.DebtsRoute
 import app.moneta.core.navigation.OperationEditorRoute
 import app.moneta.core.navigation.OperationsRoute
 import app.moneta.core.navigation.Route
+import app.moneta.core.navigation.RecurringRoute
 import app.moneta.core.navigation.SettingsRoute
 import app.moneta.core.navigation.SyncRoute
 import app.moneta.core.model.account.AccountId
@@ -90,6 +89,7 @@ import app.moneta.core.model.common.WebLoginLinkInbox
 import app.moneta.feature.backup.settings.ReportForm
 import app.moneta.feature.operations.deletion.OperationDeletion
 import app.moneta.feature.operations.feed.FeedRequests
+import app.moneta.feature.operations.feed.LocalShellSnackbar
 import app.moneta.feature.operations.feed.NewOperation
 import app.moneta.feature.operations.feed.SyncButtonViewModel
 import app.moneta.feature.reminders.AwaitingReminder
@@ -103,6 +103,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.datetime.YearMonth
 import org.koin.compose.getKoin
@@ -141,6 +142,9 @@ private val FORM_CARD = 380.dp
 
 /** Screens with a FAB of their own: the shell snackbar stands above it, not over it. */
 private val ownFabRoutes = listOf(DebtsRoute::class, DebtPersonRoute::class)
+
+/** Screens with a FAB of their own that the snackbar stands beside, like beside the «+» of the shell. */
+private val besideFabRoutes = listOf(RecurringRoute::class)
 
 /**
  * Navigation of the five sections, each with its own back stack. A narrow window: the bottom bar, the «new operation»
@@ -186,6 +190,7 @@ internal fun AppShell(quickEntries: QuickEntryInbox?, screenEntries: ScreenEntry
     val destination = screens.lastOrNull()?.destination
     val showFab = destination?.let { current -> fabRoutes.any { route -> current.hierarchy.any { it.hasRoute(route) } } } == true
     val liftSnackbar = destination?.let { current -> ownFabRoutes.any { route -> current.hierarchy.any { it.hasRoute(route) } } } == true
+    val ownFabBeside = destination?.let { current -> besideFabRoutes.any { route -> current.hierarchy.any { it.hasRoute(route) } } } == true
     val tabStates = rememberSaveableStateHolder()
     val deletion = koinInject<OperationDeletion>()
     val pending by deletion.pending.collectAsState()
@@ -322,6 +327,7 @@ internal fun AppShell(quickEntries: QuickEntryInbox?, screenEntries: ScreenEntry
                 recordDeletion(id, deletion, undo)
                 return@LaunchedEffect
             }
+            shellSnackbar.currentSnackbarData?.dismiss()
             val result = shellSnackbar.showSnackbar("Операция удалена", actionLabel = TAKE_BACK, duration = SnackbarDuration.Short)
             if (result == SnackbarResult.ActionPerformed) deletion.undo(id) else deletion.settle(id)
         }
@@ -331,14 +337,29 @@ internal fun AppShell(quickEntries: QuickEntryInbox?, screenEntries: ScreenEntry
             seenDepth[0] = screens.size
             if (opened && !wide && !showsNavigation) shellSnackbar.currentSnackbarData?.takeIf { it.visuals.actionLabel == TAKE_BACK }?.dismiss()
         }
-        // The window narrowed while the message of the history was up: it goes on as the snackbar.
+        // On a narrow window the messages of the history are snackbars: the one that was up when the window narrowed,
+        // then those of the edits made on a phone. Not `collectLatest`: the snackbar would close itself.
         LaunchedEffect(wide) {
             if (wide) return@LaunchedEffect
-            val notice = undo.notice.value ?: return@LaunchedEffect
-            undo.dismiss(notice)
-            val action = if (notice.canUndo) TAKE_BACK else null
-            val result = shellSnackbar.showSnackbar(notice.text, actionLabel = action, duration = SnackbarDuration.Short)
-            if (result == SnackbarResult.ActionPerformed) undo.undo(notice)
+            var narrowed = true
+            var showing: Job? = null
+            undo.notice.collect { notice ->
+                val carried = narrowed
+                narrowed = false
+                if (notice == null) return@collect
+                if (!carried && (!notice.onPhone || notice.done)) {
+                    // Left in the history, it would be said again once the window is made anew.
+                    if (notice.done) undo.dismiss(notice)
+                    return@collect
+                }
+                // «Вернуть» is for the last edit: a newer one takes the message of the one before.
+                if (notice.onPhone && notice.canUndo) showing?.cancel()
+                showing = launch {
+                    val action = if (notice.canUndo) TAKE_BACK else null
+                    val result = shellSnackbar.showSnackbar(notice.text, actionLabel = action, duration = SnackbarDuration.Short)
+                    if (result == SnackbarResult.ActionPerformed) undo.undo(notice) else undo.dismiss(notice)
+                }
+            }
         }
         LaunchedEffect(pendingJoin, stacks.selected, onSyncScreen, wide) {
             if (pendingJoin == null || onSyncScreen) return@LaunchedEffect
@@ -382,7 +403,7 @@ internal fun AppShell(quickEntries: QuickEntryInbox?, screenEntries: ScreenEntry
                 }
             }
         }
-        CompositionLocalProvider(LocalLeaveGuard provides guard) {
+        CompositionLocalProvider(LocalLeaveGuard provides guard, LocalShellSnackbar provides shellSnackbar) {
             MtShortcutRoot(enabled = wide) {
                 MtShortcuts(enabled = wide) { shortcut ->
                     when (val key = shellKey(shortcut, sidebar)) {
@@ -426,25 +447,29 @@ internal fun AppShell(quickEntries: QuickEntryInbox?, screenEntries: ScreenEntry
                             tabStates.SaveableStateProvider(stacks.selected) {
                                 AppNavHost(stacks.current, navigator, startDestination = tabs[stacks.selected].route, openAccount, openCategory)
                             }
-                            // The FAB stands above the snackbar, as on the canvas (the M3 Scaffold slots put the snackbar above the FAB).
-                            Column(Modifier.align(Alignment.BottomEnd).fillMaxWidth(), horizontalAlignment = Alignment.End) {
-                                if (showFab && !wide) {
-                                    MtFab(
-                                        onClick = { navigator.navigateTo(OperationEditorRoute()) },
-                                        contentDescription = "Новая операция",
-                                        modifier = Modifier.padding(end = 16.dp, bottom = 16.dp),
-                                    )
-                                }
-                                SnackbarHost(shellSnackbar) {
-                                    Snackbar(
-                                        it,
-                                        Modifier.padding(start = 12.dp, end = 12.dp, bottom = if (liftSnackbar) 88.dp else 16.dp),
-                                        shape = MtShapes.xs,
-                                        containerColor = MonetaTheme.colors.inverseSurface,
-                                        contentColor = MonetaTheme.colors.inverseOnSurface,
-                                        actionColor = MonetaTheme.colors.inversePrimary,
-                                    )
-                                }
+                            val fab = showFab && !wide
+                            if (fab) {
+                                MtFab(
+                                    onClick = { navigator.navigateTo(OperationEditorRoute()) },
+                                    contentDescription = "Новая операция",
+                                    modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 16.dp),
+                                )
+                            }
+                            // Beside the «+», which stays where it is.
+                            val besideFab = fab || ownFabBeside && !wide
+                            SnackbarHost(shellSnackbar, Modifier.align(Alignment.BottomCenter)) {
+                                Snackbar(
+                                    it,
+                                    Modifier.padding(
+                                        start = if (besideFab) 16.dp else 12.dp,
+                                        end = if (besideFab) 88.dp else 12.dp,
+                                        bottom = if (liftSnackbar) 88.dp else 16.dp,
+                                    ),
+                                    shape = MtShapes.xs,
+                                    containerColor = MonetaTheme.colors.inverseSurface,
+                                    contentColor = MonetaTheme.colors.inverseOnSurface,
+                                    actionColor = MonetaTheme.colors.inversePrimary,
+                                )
                             }
                             if (wide) {
                                 val barShown by feedRequests.barShown.collectAsState()

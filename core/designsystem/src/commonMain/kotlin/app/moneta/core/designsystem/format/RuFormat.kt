@@ -135,8 +135,9 @@ object RuDates {
     /** `18 ноября, среда`, `18 ноября 2025, вторник` (other year). */
     fun dayFull(date: LocalDate, today: LocalDate): String = "${dayMonthLong(date, today)}, ${weekdayName(date.dayOfWeek)}"
 
-    /** `10 декабря, чт`. */
-    fun dayWithWeekday(date: LocalDate): String = "${dayMonth(date)}, ${weekdaysShortNames.getValue(date.dayOfWeek)}"
+    /** `10 декабря, чт`; with [today] given also `10 декабря 2025, ср` for another year. */
+    fun dayWithWeekday(date: LocalDate, today: LocalDate? = null): String =
+        "${if (today == null) dayMonth(date) else dayMonthLong(date, today)}, ${weekdaysShortNames.getValue(date.dayOfWeek)}"
 
     /** `5 дек`; with [today] given also `5 дек 2027` for another year. */
     fun dayMonthShort(date: LocalDate, today: LocalDate? = null): String =

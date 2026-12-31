@@ -106,10 +106,10 @@ class OperationCardMapperTest {
         val refs = TableRefs(
             base.accounts, base.categories, base.names.payees.values.toList(), listOf(ai), base.mainCurrency, base.rates, base.authors, base.today,
         )
-        val expected = "Внёс" to "Вера, через помощника"
+        val expected = "Добавил(а): Вера" to true
 
         // Do
-        val actual = map(expense.copy(tagIds = setOf(ai.id)), refs).let { it.authorLabel to it.author }
+        val actual = map(expense.copy(tagIds = setOf(ai.id)), refs).recorded.let { it.substringBefore(" ·") to it.endsWith(", через помощника") }
 
         // Check
         assertEquals(expected, actual)
@@ -123,7 +123,7 @@ class OperationCardMapperTest {
         val expected = "Записано"
 
         // Do
-        val actual = map(expense, refs).authorLabel
+        val actual = map(expense, refs).recorded.substringBefore(' ')
 
         // Check
         assertEquals(expected, actual)
@@ -147,11 +147,11 @@ class OperationCardMapperTest {
         Envelope(cafeId, figure(0), figure(given), figure(-spent), figure(given - spent), figure(0))
 
     @Test
-    fun `WHEN envelope has money left and when it is overspent EXPECT both lines and the bar`() {
+    fun `WHEN envelope has money left and when it is overspent EXPECT both lines`() {
         // Prepare
         val expected = listOf(
-            EnvelopeUi("потрачено 300\u00A0֏ из 400\u00A0֏", "осталось 100\u00A0֏", overspent = false, share = 0.75f),
-            EnvelopeUi("потрачено 500\u00A0֏ из 400\u00A0֏", "перерасход 100\u00A0֏", overspent = true, share = 1f),
+            EnvelopeUi("потрачено 300\u00A0֏ из 400\u00A0֏", "осталось 100\u00A0֏", overspent = false),
+            EnvelopeUi("потрачено 500\u00A0֏ из 400\u00A0֏", "перерасход 100\u00A0֏", overspent = true),
         )
 
         // Do

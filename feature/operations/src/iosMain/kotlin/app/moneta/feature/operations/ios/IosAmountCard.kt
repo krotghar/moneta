@@ -7,6 +7,9 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,6 +17,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
@@ -41,6 +45,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.moneta.core.designsystem.component.AmountFieldKind
@@ -60,6 +65,7 @@ import app.moneta.feature.operations.entry.BalanceUi
 import app.moneta.feature.operations.entry.EntryUiState
 import app.moneta.feature.operations.entry.EntryViewModel
 import app.moneta.feature.operations.entry.debt.DebtEntryUiState
+import app.moneta.feature.operations.entry.debt.DebtFooter
 import app.moneta.feature.operations.entry.logic.AmountSlot
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -107,15 +113,15 @@ internal fun AmountCards(state: EntryUiState.Ready, model: EntryViewModel) {
 @Composable
 internal fun DebtAmountCard(state: DebtEntryUiState.Ready, onPlace: (String, Int) -> Unit) = CardsColumn {
     // The card does not change its height when the line comes.
-    val under = state.hint ?: state.amount.labelEnd ?: "\u00A0"
-    AmountCard(state.amount, state.keypadVisible, LARGE, state.amount.balance(), onPlace, under) { Currency(state.amount) }
+    val footer = state.footer ?: DebtFooter("\u00A0")
+    AmountCard(state.amount, state.keypadVisible, LARGE, state.amount.balance(), onPlace, footer = footer) { Currency(state.amount) }
     state.otherCurrencyNote?.let { Line(it, IosTheme.type.footnote) }
 }
 
 @Composable
-private fun CardsColumn(content: @Composable ColumnScope.() -> Unit) = Column(
-    Modifier.fillMaxWidth().padding(horizontal = IosMetrics.Margin).padding(top = FormGap, bottom = FormGap - ChipRoom),
-    verticalArrangement = Arrangement.spacedBy(FormGap),
+internal fun CardsColumn(content: @Composable ColumnScope.() -> Unit) = Column(
+    Modifier.fillMaxWidth().padding(horizontal = IosMetrics.Margin).padding(top = formGap, bottom = formGap - ChipRoom),
+    verticalArrangement = Arrangement.spacedBy(formGap),
     horizontalAlignment = Alignment.CenterHorizontally,
     content = content,
 )
@@ -154,18 +160,19 @@ private fun SourceLine(text: String, resettable: Boolean, onRate: () -> Unit) {
 private fun AmountFieldUi.balance(): BalanceUi? = labelEnd?.takeIf { it.startsWith(BALANCE) || it.startsWith("по правилу") }?.let { BalanceUi(it, labelEndNegative) }
 
 @Composable
-private fun Currency(field: AmountFieldUi) = IosText(field.currency, IosTheme.type.subheadline.copy(fontWeight = FontWeight.Medium), IosTheme.colors.secondary, maxLines = 1)
+internal fun Currency(field: AmountFieldUi) = IosText(field.currency, IosTheme.type.subheadline.copy(fontWeight = FontWeight.Medium), IosTheme.colors.secondary, maxLines = 1)
 
-private class AccountMenu(val name: String, val accounts: List<AccountChipUi>, val onSelect: (AccountId) -> Unit)
+internal class AccountMenu(val name: String, val accounts: List<AccountChipUi>, val onSelect: (AccountId) -> Unit)
 
 @Composable
-private fun AmountCard(
+internal fun AmountCard(
     field: AmountFieldUi,
     focused: Boolean,
     size: Float,
     balance: BalanceUi?,
     onPlace: (String, Int) -> Unit,
     under: String? = null,
+    footer: DebtFooter? = null,
     account: AccountMenu? = null,
     currency: @Composable () -> Unit,
 ) {
@@ -192,7 +199,7 @@ private fun AmountCard(
     }
     val outline = if (focused && size == SMALL) Modifier.border(2.dp, colors.tint, shape) else Modifier
     Column(
-        Modifier.fillMaxWidth().clip(shape).background(colors.cell).then(outline).then(taps).padding(horizontal = 16.dp, vertical = 10.dp),
+        Modifier.fillMaxWidth().clip(shape).background(colors.cell).then(outline).then(taps).padding(horizontal = 16.dp, vertical = if (LocalRoomy.current) 14.dp else 10.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         // The result of an expression takes the place of the label: the envelope under it stays, and nothing moves.
@@ -215,12 +222,25 @@ private fun AmountCard(
             currency()
         }
         (field.hint ?: under)?.let { IosText(it, if (account == null) small else IosTheme.type.footnote.tabular(), colors.secondary) }
-        field.envelope?.let { Ends(it.label, it.amount, it.negative, small, small, if (it.negative) colors.red else colors.secondary) }
+        footer?.let { Ends(it.start, it.end, false, small, small, colors.secondary, wraps = true) }
+        field.envelope?.let { Ends(it.label, it.amount, it.negative, small, small, if (it.negative) colors.red else colors.secondary, cuts = true) }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Ends(start: String, end: String?, negative: Boolean, startStyle: TextStyle, endStyle: TextStyle, color: Color) {
+private fun Ends(
+    start: String,
+    end: String?,
+    negative: Boolean,
+    startStyle: TextStyle,
+    endStyle: TextStyle,
+    color: Color,
+    /** Money on both sides: nothing is cut, the pair stands in two lines. */
+    wraps: Boolean = false,
+    /** [start] is a name: it is cut, so the card keeps its height. */
+    cuts: Boolean = false,
+) {
     val endColor = if (negative) IosTheme.colors.red else IosTheme.colors.secondary
     val spoken = spokenAmount(listOfNotNull(start.ifEmpty { null }, end).joinToString(", "))
     val said = Modifier.clearAndSetSemantics { contentDescription = spoken }
@@ -229,9 +249,14 @@ private fun Ends(start: String, end: String?, negative: Boolean, startStyle: Tex
             if (start.isNotEmpty()) IosText(start, startStyle, color)
             if (end != null) FittedText(end, endStyle, endColor)
         }
+    } else if (wraps) {
+        FlowRow(said.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            IosText(start, startStyle, color)
+            if (end != null) BasicText(end, Modifier.weight(1f).width(IntrinsicSize.Max), endStyle.copy(color = endColor, textAlign = TextAlign.End), maxLines = 1, softWrap = false)
+        }
     } else {
         Row(said, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FittedText(start, startStyle, color, Modifier.weight(1f))
+            if (cuts) IosText(start, startStyle, color, Modifier.weight(1f), maxLines = 1) else FittedText(start, startStyle, color, Modifier.weight(1f))
             if (end != null) FittedText(end, endStyle, endColor)
         }
     }

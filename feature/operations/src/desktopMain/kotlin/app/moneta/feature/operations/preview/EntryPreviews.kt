@@ -26,6 +26,11 @@ import app.moneta.feature.operations.entry.EntryUiState
 import app.moneta.feature.operations.entry.EntryViewModel
 import app.moneta.feature.operations.entry.logic.EntryKind
 import app.moneta.feature.operations.picker.PayeePickerPage
+import app.moneta.core.model.operation.DebtDirection
+import app.moneta.core.model.operation.OperationId
+import app.moneta.feature.operations.entry.debt.DebtEntryKind
+import app.moneta.feature.operations.entry.debt.DebtEntryScreen
+import app.moneta.feature.operations.entry.debt.DebtEntryTarget
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.DatePeriod
@@ -71,6 +76,17 @@ internal fun entryPreviews(): List<PreviewScreen> = listOf(
     PreviewScreen("entry-envelope-past-month") { app ->
         val cafe = remember(app) { runBlocking { seedEnvelopeData(app.koin) } }
         EnvelopeEntry(cafe, "1000", pastMonth = true)
+    },
+    PreviewScreen("entry-debt") { app ->
+        val person = remember(app) { runBlocking { app.koin.get<PayeeRepository>().observePayees().first().first().id } }
+        remember(app) { runBlocking { seedDebt(app.koin, person) } }
+        DebtEntryScreen(PreviewNavigator, DebtEntryTarget.New(person, DebtEntryKind.GIVE))
+    },
+    PreviewScreen("entry-debt-edit") { app ->
+        val id = remember(app) {
+            runBlocking { seedDebt(app.koin, app.koin.get<PayeeRepository>().observePayees().first().first().id) }
+        }
+        DebtEntryScreen(PreviewNavigator, DebtEntryTarget.Edit(id))
     },
     PreviewScreen("payee-by-category") { app ->
         val cafe = remember(app) {
@@ -154,4 +170,11 @@ private suspend fun seedSuggestData(koin: Koin, today: LocalDate) {
     }
     listOf(1_400L, 1_500L, 1_600L).forEachIndexed { index, drams -> expense(index * 7 + 2, drams, cafe, coffeeShop) }
     expense(10, 1_500, cafe, bakery)
+}
+
+/** A debt of 45 000 ֏ already given to [person]. */
+private suspend fun seedDebt(koin: Koin, person: PayeeId): OperationId {
+    val account = koin.get<AccountRepository>().observeAccounts(includeArchived = false).first().first().id
+    val details = OperationDetails.Debt(account, 4_500_000, DebtDirection.GIVEN, person)
+    return koin.get<OperationRepository>().create(OperationInput(PREVIEW_TODAY, details, "до зарплаты", emptySet()))
 }

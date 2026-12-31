@@ -1,6 +1,7 @@
 package app.moneta.feature.operations.entry.logic
 
 import app.moneta.core.designsystem.component.KeypadKey
+import app.moneta.core.model.money.CurrencyCode
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -887,5 +888,44 @@ class AmountExpressionTest {
 
         // Check
         assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN an amount with any spaces and its sign is pasted EXPECT it read`() {
+        // Prepare
+        val texts = listOf("13 200,50 ֏", "13\u00A0200,50\u00A0֏", "13\u2006200,50\u2006\u2060֏")
+        val expected = List(3) { "13200,50" }
+
+        // Do
+        val actual = texts.map { AmountExpression().pasted(it, 2, CurrencyCode("AMD"), caret = null)?.amount?.raw }
+
+        // Check
+        assertEquals<List<String?>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN what is no amount is pasted EXPECT nothing`() {
+        // Prepare
+        val texts = listOf("", "обед", "12абв", "1,234", "11000\t12000", "-500", "13 200,50 $")
+        val expected = List<String?>(texts.size) { null }
+
+        // Do
+        val actual = texts.map { AmountExpression().pasted(it, 2, CurrencyCode("AMD"), caret = null)?.amount?.raw }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN pasted at the caret EXPECT it put in there with the caret after it`() {
+        // Prepare
+        val typed = AmountExpression(listOf("19"))
+        val expected = "1509" to 3
+
+        // Do
+        val actual = typed.pasted("50", 2, CurrencyCode("AMD"), caret = 1).let { it?.amount?.raw to it?.caret }
+
+        // Check
+        assertEquals<Pair<String?, Int?>>(expected, actual)
     }
 }

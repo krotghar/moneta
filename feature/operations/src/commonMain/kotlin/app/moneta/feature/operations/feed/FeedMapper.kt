@@ -1,6 +1,9 @@
 package app.moneta.feature.operations.feed
 
 import app.moneta.core.designsystem.component.AmountKind
+import app.moneta.core.designsystem.content.OperationMark
+import app.moneta.core.designsystem.content.OperationRowUi
+import app.moneta.core.designsystem.content.PlannedRowUiContent
 import app.moneta.core.designsystem.component.OperationAvatar
 import app.moneta.core.designsystem.component.TagLabel
 import app.moneta.core.designsystem.component.iconName
@@ -8,7 +11,6 @@ import app.moneta.core.designsystem.format.AmountSign
 import app.moneta.core.designsystem.format.RuDates
 import app.moneta.core.designsystem.format.formatAmount
 import app.moneta.core.designsystem.icon.MtIcons
-import app.moneta.core.designsystem.mapping.categoryPath
 import app.moneta.core.designsystem.mapping.categoryVisualOf
 import app.moneta.core.designsystem.mapping.tagColorOf
 import app.moneta.core.designsystem.text.Words
@@ -47,13 +49,15 @@ internal data class PlannedOperation(
     val amount: Money,
     val amountKind: AmountKind,
     val operationId: OperationId,
-)
+) {
+    fun content() = PlannedRowUiContent(title, subtitle, icon, badge, late = false, amount, amountKind)
+}
 
 internal data class FeedRow(
     val operationId: OperationId,
     val title: String,
     val subtitle: String,
-    val subtitleIcon: String?,
+    val mark: OperationMark?,
     val avatar: OperationAvatar,
     val amount: Money,
     /** The amount in the currency of the account: what the balances count; [amount] is the original one of a foreign purchase. */
@@ -67,7 +71,21 @@ internal data class FeedRow(
     val alert: String? = null,
     val isDebt: Boolean = false,
     val isUncategorized: Boolean = false,
-)
+) {
+    fun content(todo: String?) = OperationRowUi(
+        title = title,
+        subtitle = subtitle,
+        avatar = avatar,
+        amount = amount,
+        amountKind = amountKind,
+        mark = mark,
+        second = secondary?.let { "$secondaryPrefix\u00A0${formatAmount(it, AmountSign.Auto, wholeUnits = secondaryPrefix == "≈")}" },
+        tags = tags,
+        reconciled = reconciled,
+        alert = alert,
+        todo = todo,
+    )
+}
 
 /** Conversion by the rate of the operation date; `null` as a whole means that rates are not available. */
 internal typealias FeedRates = (Money, CurrencyCode, LocalDate) -> Conversion
@@ -106,6 +124,17 @@ internal object FeedMapper {
                     total = sums.dayTotal(dayOperations, context.accounts),
                 )
             }
+    }
+
+    /** A refund or a posted repeating payment; [oneTimeRules] are not repeating. */
+    fun markOf(operation: Operation, categories: Map<CategoryId, Category>, oneTimeRules: Set<RecurringOperationId>): OperationMark? {
+        val details = operation.details
+        val refund = details is OperationDetails.Income && details.categoryId?.let(categories::get)?.kind == CategoryKind.EXPENSE
+        return when {
+            refund -> OperationMark.Refund
+            operation.recurringOperationId.let { it != null && it !in oneTimeRules } -> OperationMark.Recurring
+            else -> null
+        }
     }
 
     /** Operations dated after [today], nearest first, as planned rows of the feed. */
@@ -180,7 +209,7 @@ internal object FeedMapper {
             .mapNotNull { context.tags[it] }
             .sortedBy { it.name }
             .map { TagLabel(it.name, tagColorOf(it.id)) }
-        val recurring = operation.recurringOperationId.let { it != null && it !in context.oneTimeRules }
+        val mark = markOf(operation, context.categories, context.oneTimeRules)
         val comment = operation.comment
         return when (val details = operation.details) {
             is OperationDetails.Expense -> {
@@ -189,14 +218,13 @@ internal object FeedMapper {
                 val category = details.categoryId?.let(context.categories::get)
                 FeedRow(
                     operationId = operation.id,
-                    title = category?.let { categoryPath(it, context.categories) } ?: NO_CATEGORY,
+                    title = category?.name ?: NO_CATEGORY,
                     subtitle = subtitle(
-                        recurring.takeIf { it }?.let { "регулярная" },
                         details.payeeId?.let { context.payees[it]?.name },
                         context.accountName(details.accountId),
                         comment,
                     ),
-                    subtitleIcon = MtIcons.PLANNED.takeIf { recurring },
+                    mark = mark,
                     avatar = avatar(category, context.categories),
                     amount = details.original ?: money,
                     accountAmount = money,
@@ -213,23 +241,15 @@ internal object FeedMapper {
                 val account = context.accounts[details.accountId]
                 val money = Money(details.amountMinor, account?.currency ?: UNKNOWN_CURRENCY)
                 val category = details.categoryId?.let(context.categories::get)
-                val refund = category?.kind == CategoryKind.EXPENSE
-                val path = category?.let { categoryPath(it, context.categories) } ?: NO_CATEGORY
                 FeedRow(
                     operationId = operation.id,
-                    title = if (refund) "$path · возврат" else path,
+                    title = category?.name ?: NO_CATEGORY,
                     subtitle = subtitle(
-                        recurring.takeIf { it }?.let { "регулярная" },
                         details.payeeId?.let { context.payees[it]?.name },
                         context.accountName(details.accountId),
                         comment,
-                        category?.takeIf { refund }?.let { "в конверт «${it.name}»" },
                     ),
-                    subtitleIcon = when {
-                        refund -> MtIcons.REFUND
-                        recurring -> MtIcons.PLANNED
-                        else -> null
-                    },
+                    mark = mark,
                     avatar = avatar(category, context.categories),
                     amount = details.original ?: money,
                     accountAmount = money,
@@ -252,12 +272,11 @@ internal object FeedMapper {
                     operationId = operation.id,
                     title = "${context.accountName(details.fromAccountId)} → ${context.accountName(details.toAccountId)}",
                     subtitle = subtitle(
-                        recurring.takeIf { it }?.let { "регулярная" },
                         if (crossCurrency) TransferRate.number(fromMoney, toMoney)?.let { "курс $it" } else null,
-                        category?.let { categoryPath(it, context.categories) },
+                        category?.name,
                         comment,
-                    ),
-                    subtitleIcon = MtIcons.PLANNED.takeIf { recurring },
+                    ).ifEmpty { Words.TRANSFER },
+                    mark = mark,
                     avatar = OperationAvatar.Transfer,
                     amount = fromMoney,
                     accountAmount = fromMoney,
@@ -276,11 +295,10 @@ internal object FeedMapper {
                     operationId = operation.id,
                     title = if (counterparty != null) "Долг · $counterparty" else "Долг",
                     subtitle = subtitle(
-                        recurring.takeIf { it }?.let { "регулярная" },
                         context.accountName(details.accountId),
                         comment,
                     ),
-                    subtitleIcon = MtIcons.PLANNED.takeIf { recurring },
+                    mark = mark,
                     avatar = OperationAvatar.Category(MtIcons.DEBT, CategoryColor.Graphite),
                     amount = Money(details.amountMinor, account?.currency ?: UNKNOWN_CURRENCY),
                     accountAmount = Money(details.amountMinor, account?.currency ?: UNKNOWN_CURRENCY),

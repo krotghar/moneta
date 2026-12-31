@@ -243,7 +243,7 @@ class RecurringFormStateTest {
     @Test
     fun `WHEN month rule EXPECT next dates on the same day of each month`() {
         // Prepare
-        val expected = "10 дек · 10 янв · 10 фев"
+        val expected = "10\u00A0дек · 10\u00A0янв · 10\u00A0фев"
 
         // Do
         val actual = formFromDecember10.nextDates(today)
@@ -255,7 +255,7 @@ class RecurringFormStateTest {
     @Test
     fun `WHEN month without calendar EXPECT next dates every 30 days`() {
         // Prepare
-        val expected = "10 дек · 9 янв · 8 фев"
+        val expected = "10\u00A0дек · 9\u00A0янв · 8\u00A0фев"
 
         // Do
         val actual = formFromDecember10.withCalendarMonth(false).nextDates(today)
@@ -267,7 +267,7 @@ class RecurringFormStateTest {
     @Test
     fun `WHEN week rule on Wednesday and Saturday EXPECT next dates with weekdays`() {
         // Prepare
-        val expected = "сб 12 дек · ср 16 дек · сб 19 дек"
+        val expected = "сб\u00A012\u00A0дек · ср\u00A016\u00A0дек · сб\u00A019\u00A0дек"
 
         // Do
         val form = formFromDecember10.withInterval(PeriodUnit.WEEK)
@@ -283,7 +283,7 @@ class RecurringFormStateTest {
     @Test
     fun `WHEN year rule EXPECT next dates with the year`() {
         // Prepare
-        val expected = "10 дек 2026 · 10 дек 2027"
+        val expected = "10\u00A0дек\u00A02026 · 10\u00A0дек\u00A02027"
 
         // Do
         val actual = formFromDecember10.withInterval(PeriodUnit.YEAR).nextDates(today)

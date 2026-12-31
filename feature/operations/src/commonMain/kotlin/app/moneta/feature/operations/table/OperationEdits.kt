@@ -108,11 +108,12 @@ internal class OperationEdits(
         tell("Не записано: ${cellTextInMessage(text)} \u2014 $title")
     }
 
-    fun apply(id: OperationId, edit: FieldEdit, onWritten: () -> Unit = {}) = launchEdit(EDIT_NOT_FOUND) {
+    /** [onPhone] — the message of the step is shown on a narrow window too. */
+    fun apply(id: OperationId, edit: FieldEdit, onPhone: Boolean = false, onWritten: () -> Unit = {}) = launchEdit(EDIT_NOT_FOUND) {
         val asked = edit.normalized()
         val references = references(id, asked)
         val previous = write(id, asked, references) ?: return@launchEdit
-        turns.record(textOf(asked, previous, references), undoneText(asked, previous, references)) { takeBack(id, asked, previous) }
+        turns.record(textOf(asked, previous, references), undoneText(asked, previous, references), onPhone) { takeBack(id, asked, previous) }
         onWritten()
     }
 

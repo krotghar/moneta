@@ -158,6 +158,8 @@ internal class RecurringScreen(
 
     fun has(text: String): Boolean = nodes().any { text in it.strings() }
 
+    fun hasStarting(text: String): Boolean = nodes().any { node -> node.strings().any { it.startsWith(text) } }
+
     fun click(text: String) {
         val node = checkNotNull(nodes().firstOrNull { text in it.strings() }) { "No «$text»: ${nodes().flatMap { it.strings() }}" }
         click(node.boundsInWindow.center)

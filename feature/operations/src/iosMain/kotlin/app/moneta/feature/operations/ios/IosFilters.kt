@@ -42,7 +42,7 @@ internal class FilterActions(
     val reset: () -> Unit,
 )
 
-/** The filters over the feed, in a row that scrolls sideways; the cross stands still before them while any is on. */
+/** The filters over the feed, in a row that scrolls sideways; the reset stands still before them while any is on. */
 @Composable
 internal fun FilterRow(item: IosFeedItem.Filters, actions: FilterActions) {
     val chosen = item.chosen
@@ -121,6 +121,6 @@ private fun ResetFilters(onReset: () -> Unit, modifier: Modifier) {
             },
         contentAlignment = Alignment.Center,
     ) {
-        Box(Modifier.clip(CircleShape).background(colors.fill).size(chipHeight()), contentAlignment = Alignment.Center) { MtIcon("close", size = 18.dp, tint = colors.label) }
+        Box(Modifier.clip(CircleShape).background(colors.fill).size(chipHeight()), contentAlignment = Alignment.Center) { MtIcon("filter_alt_off", size = 18.dp, tint = colors.label) }
     }
 }

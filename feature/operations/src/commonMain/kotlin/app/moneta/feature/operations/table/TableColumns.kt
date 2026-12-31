@@ -10,9 +10,11 @@ import app.moneta.core.designsystem.component.TagLabel
 import app.moneta.core.designsystem.component.WideSize
 import app.moneta.core.designsystem.component.WindowLayout
 import app.moneta.core.designsystem.component.iconName
+import app.moneta.core.designsystem.content.OperationMark
 import app.moneta.core.designsystem.format.AmountSign
 import app.moneta.core.designsystem.format.RuDates
 import app.moneta.core.designsystem.format.formatAmount
+import app.moneta.core.designsystem.icon.MtIcons
 import app.moneta.core.designsystem.table.MtCellEdit
 import app.moneta.core.designsystem.table.MtCellOutcome
 import app.moneta.core.designsystem.table.MtCellScope
@@ -81,6 +83,8 @@ internal class TableLook(
     val widths: TableWidths,
     val colors: ExtendedColors,
     val showAuthor: Boolean,
+    /** Behind a sign that is not of a category. */
+    val circle: Color,
     val content: () -> TableUiState.Content?,
 )
 
@@ -152,7 +156,7 @@ internal fun tableColumns(look: TableLook, edits: OperationEdits, checkColor: Co
             val visual = row.visual
             when {
                 row.uncategorized -> {
-                    icon("help", colors.budgetWarn)
+                    avatar(MtIcons.UNCATEGORIZED, muted, circle = look.circle)
                     text(SORT_OUT, colors.budgetWarn)
                 }
                 row.hasCategory && visual is OperationAvatar.Category -> {
@@ -161,7 +165,7 @@ internal fun tableColumns(look: TableLook, edits: OperationEdits, checkColor: Co
                 }
                 else -> {
                     val color = if (row.planned) colors.planned else muted
-                    if (row.planned) avatar(visual.iconName, color, dashed = true) else icon(visual.iconName, color)
+                    avatar(visual.iconName, color, dashed = row.planned, circle = look.circle)
                     text(row.category, color)
                 }
             }
@@ -183,6 +187,11 @@ internal fun tableColumns(look: TableLook, edits: OperationEdits, checkColor: Co
                 val note = row.plannedNote(look.content()?.base?.refs?.today)
                 if (note != null) text(note, colors.planned)
                 tags(row.tags)
+                when (row.mark) {
+                    OperationMark.Refund -> icon(MtIcons.REFUND, muted, 16.dp)
+                    OperationMark.Recurring -> icon(MtIcons.PLANNED, muted, 16.dp)
+                    null -> Unit
+                }
                 text(row.comment, if (row.planned) colors.planned else muted, highlight = highlight(row.comment))
             }
         },
@@ -210,7 +219,12 @@ internal fun tableColumns(look: TableLook, edits: OperationEdits, checkColor: Co
                 row.amountKind == AmountKind.Transfer && !row.leavesBudget(look.content()?.base) -> muted
                 else -> content
             }
-            text(row.amountText, color, highlight = highlight(row.amountText))
+            val main = look.content()?.base?.let { row.mainText(it) }
+            if (main == null) {
+                text(row.amountText, color, highlight = highlight(row.amountText))
+            } else {
+                lines(row.amountText, main, color, highlight = highlight(row.amountText))
+            }
         },
     )
 }

@@ -3,6 +3,7 @@ package app.moneta.core.designsystem.text
 /** Words that must read the same on every screen and platform. */
 object Words {
     const val NO_CATEGORY = "Без категории"
+    const val TRANSFER = "Перевод"
     const val OVERSPENT = "Перерасход"
     const val SPENT = "Потрачено"
     const val QUIET = "Без движения"

@@ -22,6 +22,7 @@ import app.moneta.core.model.operation.OperationKind
 import app.moneta.core.model.operation.categoryId
 import app.moneta.core.model.payee.Payee
 import app.moneta.core.model.recurring.PlannedOccurrence
+import app.moneta.core.model.recurring.isOneTime
 import app.moneta.core.model.recurring.PlannedView
 import app.moneta.core.model.recurring.RecurringPlanner
 import app.moneta.core.model.repository.AccountRepository
@@ -229,8 +230,9 @@ internal class OperationsTableViewModel(
         lists,
         authors.observeNames().distinctUntilChanged(),
         planned.map { it.today }.distinctUntilChanged(),
-    ) { lists, names, today ->
-        TableRefs(lists.accounts, lists.categories, lists.payees, lists.tags, lists.mainCurrency, lists.rates, names, today)
+        planned.map { view -> view.rules.filter { it.isOneTime }.mapTo(mutableSetOf()) { it.id } }.distinctUntilChanged(),
+    ) { lists, names, today, oneTimeRules ->
+        TableRefs(lists.accounts, lists.categories, lists.payees, lists.tags, lists.mainCurrency, lists.rates, names, today, oneTimeRules)
     }
 
     /** The table does not wait for the budget: the marks and the counter follow. */

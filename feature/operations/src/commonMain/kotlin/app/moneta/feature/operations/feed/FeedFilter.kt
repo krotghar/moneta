@@ -1,6 +1,8 @@
 package app.moneta.feature.operations.feed
 
 import app.moneta.core.designsystem.format.RuDates
+import app.moneta.core.designsystem.mapping.CategoryVisual
+import app.moneta.core.designsystem.mapping.categoryVisualOf
 import app.moneta.core.model.account.Account
 import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.category.Category
@@ -77,7 +79,13 @@ internal fun firstDays(operations: List<Operation>, limit: Int): List<Operation>
 }
 
 /** [section] — the group heading of the choice list (the year of a month). */
-internal data class FilterItem<T : Any>(val value: T, val label: String, val indented: Boolean = false, val section: String? = null)
+internal data class FilterItem<T : Any>(
+    val value: T,
+    val label: String,
+    val indented: Boolean = false,
+    val section: String? = null,
+    val visual: CategoryVisual? = null,
+)
 
 /** Choices of the four filter menus. «Все …» (reset) is not in the lists: the screen adds it. */
 internal data class FeedMenus(
@@ -109,11 +117,12 @@ internal data class FeedMenus(
                 .filter { !it.isSystem && !it.archived }
                 .let { visible ->
                     val roots = visible.filter { it.parentId == null }.sortedBy { it.name.lowercase() }
+                    val byId = categories.associateBy { it.id }
                     roots.flatMap { root ->
-                        listOf(FilterItem(root.id, root.name)) +
+                        listOf(FilterItem(root.id, root.name, visual = categoryVisualOf(root, byId))) +
                             visible.filter { it.parentId == root.id }
                                 .sortedBy { it.name.lowercase() }
-                                .map { FilterItem(it.id, it.name, indented = true) }
+                                .map { FilterItem(it.id, it.name, indented = true, visual = categoryVisualOf(it, byId)) }
                     }
                 }
             return FeedMenus(

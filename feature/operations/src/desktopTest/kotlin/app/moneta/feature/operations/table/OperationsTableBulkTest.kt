@@ -84,7 +84,7 @@ class OperationsTableBulkTest {
         // Prepare
         seed()
         val screen = show()
-        screen.click("Разнести 3")
+        screen.click("Разнести · 3")
         screen.mark("кофе", "сок")
         val expected = 2
 
@@ -141,11 +141,11 @@ class OperationsTableBulkTest {
         seed()
         val screen = show()
         screen.mark("кофе", "сок")
-        screen.click("Ждут «Провести» 0")
+        screen.click("Ждут «Провести» · 0")
         val expected = 0
 
         // Do
-        screen.click("Ждут «Провести» 0")
+        screen.click("Ждут «Провести» · 0")
         val actual = screen.markedRows()
 
         // Check
@@ -426,7 +426,7 @@ class OperationsTableBulkTest {
         payment(seed.card, 20, "аренда")
         val screen = show()
         screen.mark("кофе", "чай")
-        screen.click("Ждут «Провести» 1")
+        screen.click("Ждут «Провести» · 1")
         val expected = Triple(true, setOf<String?>("кофе", "чай", "сок"), false)
 
         // Do
@@ -448,7 +448,7 @@ class OperationsTableBulkTest {
         val screen = show(1024)
         screen.click(screen.cell("кофе", ACCOUNT))
         screen.frames()
-        screen.click("Ждут 1")
+        screen.click("Ждут · 1")
         val expected = true to setOf<String?>("кофе", "чай", "сок")
 
         // Do
@@ -511,7 +511,7 @@ class OperationsTableBulkTest {
         // Prepare
         val seed = seed()
         val screen = show()
-        screen.click("Разнести 3")
+        screen.click("Разнести · 3")
 
         // Do
         screen.press(Key.A, command = true)
@@ -590,7 +590,7 @@ class OperationsTableBulkTest {
             food to (1..11).map { stand.add(december(it), OperationDetails.Expense(card, 1_000L * it, null, null), "покупка $it") }
         }
         val screen = show()
-        screen.click("Разнести 11")
+        screen.click("Разнести · 11")
         screen.click(screen.cell("покупка 11", ACCOUNT))
 
         // Do

@@ -417,7 +417,7 @@ class RecurringViewModelsTest {
         viewModel.setAmountText(AmountSlot.From, "2 500,5")
         viewModel.setStepText("2")
         viewModel.setStartDateText("05.01.2027", LocalDate(2027, 1, 5))
-        viewModel.setMonthDayText("7")
+        viewModel.setMonthDay(7)
         viewModel.setEnding(RuleEnding.Count)
         viewModel.setCountText("4")
         submitted(viewModel)
@@ -498,12 +498,6 @@ class RecurringViewModelsTest {
     fun `WHEN step is zero EXPECT step field named`() = runTest(dispatcher) {
         accounts.create(cardInput)
         invalid(RuleOutcome.Invalid(RuleField.Step, "Интервал — от 1")) { setStepText("0") }
-    }
-
-    @Test
-    fun `WHEN day of month is out of range EXPECT day field named`() = runTest(dispatcher) {
-        accounts.create(cardInput)
-        invalid(RuleOutcome.Invalid(RuleField.MonthDay, "Число — от 1 до 31")) { setMonthDayText("32") }
     }
 
     @Test
@@ -617,6 +611,126 @@ class RecurringViewModelsTest {
     }
 
     @Test
+    fun `WHEN removal from the phone taken back EXPECT the rule back with its posted repeat still handled`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val id = rule(card)
+        rules.post(id, monthly.startDate, OperationInput(monthly.startDate, OperationDetails.Expense(card, 1_200_000, null, null), null, emptySet()))
+        val viewModel = existing(id)
+        viewModel.delete()
+        advanceUntilIdle()
+        val expected = listOf(0, listOf(id), setOf(OccurrenceKey(id, monthly.startDate)))
+
+        // Do
+        val removed = storedRules().size
+        undo()
+        val actual = listOf(removed, storedRules().map { it.id }, rules.observeHandled().first())
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN removal of a waiting rule taken back EXPECT its date awaited once`() = runTest(dispatcher) {
+        // Prepare
+        val past = RecurrenceRule(LocalDate(2026, 11, 20), null, PeriodUnit.MONTH, 1, monthDay = 20)
+        val id = rule(accounts.create(cardInput), past)
+        val viewModel = existing(id)
+        viewModel.delete()
+        advanceUntilIdle()
+        val expected = listOf(OccurrenceKey(id, past.startDate))
+
+        // Do
+        undo()
+        val actual = RecurringPlan.expected(storedRules(), rules.observeHandled().first(), today).map { it.key }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN removal from the phone fails EXPECT the message and the form open`() = runTest(dispatcher) {
+        // Prepare
+        val id = rule(accounts.create(cardInput))
+        val failing = Failing()
+        val viewModel = opened(RecurringFormRoute(recurringId = id.value.toString()), failing)
+        failing.writes = true
+        var closed = false
+        backgroundScope.launch { viewModel.closed.collect { closed = true } }
+        val expected = "Не удалось удалить правило" to false
+
+        // Do
+        viewModel.delete()
+        settle()
+        val actual = viewModel.messages.first() to closed
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN calendar month switched off after a typed step EXPECT 30 days shown and written`() = runTest(dispatcher) {
+        // Prepare
+        val id = rule(accounts.create(cardInput))
+        val viewModel = existing(id)
+        viewModel.setStepText("3")
+        val expected = "30" to 30
+
+        // Do
+        viewModel.setCalendarMonth(false)
+        settle()
+        val shown = viewModel.ready().text(RuleField.Step)
+        submitted(viewModel)
+        val actual = shown to stored(id).rule.step
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the sheet of the amounts is dropped EXPECT both amounts back and the form clean`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val dollars = accounts.create(cardInput.copy(name = "Dollars", currency = CurrencyCode("USD")))
+        val viewModel = existing(rules.create(RecurringOperationInput(OperationDetails.Transfer(card, 4_000_000, dollars, 10_000, null), null, monthly)))
+        val kept = checkNotNull(viewModel.amounts())
+        viewModel.focus(AmountSlot.From)
+        viewModel.onKey(KeypadKey.Digit(5))
+        viewModel.focus(AmountSlot.To)
+        viewModel.onKey(KeypadKey.Digit(7))
+        settle()
+        val expected = listOf(AmountExpression.ofMinor(4_000_000, 2), AmountExpression.ofMinor(10_000, 2), false)
+
+        // Do
+        viewModel.putBack(kept)
+        settle()
+        val actual = viewModel.ready().let { listOf(it.form.amount, it.form.toAmount, it.dirty) }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the amount typed on the keypad and saved EXPECT it written`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val id = rule(card)
+        val viewModel = existing(id)
+        viewModel.clearAmount()
+        "220000".forEach { viewModel.onKey(KeypadKey.Digit(it.digitToInt())) }
+        viewModel.onKey(KeypadKey.Plus)
+        "5000".forEach { viewModel.onKey(KeypadKey.Digit(it.digitToInt())) }
+        val expected: OperationDetails = OperationDetails.Expense(card, 22_500_000, null, null)
+
+        // Do
+        submitted(viewModel)
+        val actual = stored(id).details
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN removal of a rule with a deleted account taken back EXPECT both back`() = runTest(dispatcher) {
         // Prepare
         val card = accounts.create(cardInput)
@@ -674,7 +788,7 @@ class RecurringViewModelsTest {
     }
 
     @Test
-    fun `WHEN rule saved and removed from the phone EXPECT nothing to take back`() = runTest(dispatcher) {
+    fun `WHEN rule saved from the phone EXPECT nothing to take back`() = runTest(dispatcher) {
         // Prepare
         accounts.create(cardInput)
         val viewModel = opened()
@@ -1054,7 +1168,7 @@ class RecurringViewModelsTest {
 
         // Do
         val shown = viewModel.ready().text(RuleField.Step)
-        viewModel.setMonthDayText("20")
+        viewModel.setMonthDay(20)
         submitted(viewModel)
         val actual = shown to stored(id).rule
 
@@ -1083,7 +1197,7 @@ class RecurringViewModelsTest {
         // Prepare
         val id = rule(accounts.create(cardInput))
         val viewModel = following(id)
-        viewModel.setMonthDayText("20")
+        viewModel.setMonthDay(20)
         rules.update(id, stored(id).copy(rule = monthly.copy(step = 3)))
         settle()
         val expected = monthly.copy(step = 3, monthDay = 20)
@@ -1154,17 +1268,33 @@ class RecurringViewModelsTest {
     }
 
     @Test
+    fun `WHEN the day of the month chosen and the start typed EXPECT the chosen day kept`() = runTest(dispatcher) {
+        // Prepare
+        val viewModel = existing(rule(accounts.create(cardInput)))
+        val expected = 7
+
+        // Do
+        viewModel.setMonthDay(7)
+        viewModel.setStartDateText("15.12.2026", LocalDate(2026, 12, 15))
+        settle()
+        val actual = viewModel.ready().form.monthDay
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN the start date is typed through the day of the month EXPECT the chosen day kept`() = runTest(dispatcher) {
         // Prepare
         val schedule = RecurrenceRule(LocalDate(2026, 11, 10), null, PeriodUnit.MONTH, 1, monthDay = 1)
         val viewModel = existing(rule(accounts.create(cardInput), schedule))
-        val expected = "1"
+        val expected = 1
 
         // Do
         viewModel.setStartDateText("1.12.2026", LocalDate(2026, 12, 1))
         viewModel.setStartDateText("15.12.2026", LocalDate(2026, 12, 15))
         settle()
-        val actual = viewModel.ready().text(RuleField.MonthDay)
+        val actual = viewModel.ready().form.monthDay
 
         // Check
         assertEquals(expected, actual)

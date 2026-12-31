@@ -26,7 +26,10 @@ internal class FormKeys(private val guard: MtLeaveGuard, private val state: MtFo
 
     val asking: Boolean get() = guard.asksAbout(state)
 
-    fun save() = guard.save()
+    /** A question in a dialog has no «Сохранить», and its keys save nothing. */
+    fun save() {
+        if (!(asking && state.asksInDialog)) guard.save()
+    }
 
     fun enter(shift: Boolean) {
         if (shift || idle && !state.isTouched && !asking) return
@@ -243,6 +246,8 @@ private class FormButtonKeys(private val form: FormKeys, private val act: (() ->
     override fun onKey(key: PageKey): Boolean {
         // The release of a key taken here: to the button it would be a press of its own.
         if (!key.down) return key.key != passed
+        // A repeat of a held Enter saves nothing: not the form, and not through Compose, which cannot tell a repeat.
+        if (act == null && key.key == "Enter" && key.repeat) return true
         passed = null
         if (key.composing || key.alt) return false
         when {

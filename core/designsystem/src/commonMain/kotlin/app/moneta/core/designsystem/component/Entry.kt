@@ -30,6 +30,9 @@ import androidx.compose.foundation.indication
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -47,6 +50,8 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.foundation.text.BasicTextField
@@ -76,6 +81,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -89,6 +95,9 @@ import app.moneta.core.designsystem.theme.withCurrencyGlyphs
 /** Colour of the value in [AmountField]. */
 enum class AmountFieldKind { Expense, Income, Neutral }
 
+/** The fill of [AmountField] where its usual one is the fill of what it stands on. */
+val LocalAmountFieldColor = staticCompositionLocalOf { Color.Unspecified }
+
 /**
  * Amount field of quick entry, filled only from [Keypad] — the system keyboard never opens. [value] is the
  * already formatted amount or expression result («18 400»), [currency] — the account currency label («֏ AMD»):
@@ -101,6 +110,7 @@ enum class AmountFieldKind { Expense, Income, Neutral }
  * [footerNegative] paints it `error`. [caret] — the position of the caret in [value], `null` — after the last character;
  * [onCaret] — a tap on the amount, with the nearest position in [value] (it may fall next to a thousands separator).
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AmountField(
     value: String,
@@ -118,6 +128,7 @@ fun AmountField(
     footer: String? = null,
     footerEnd: String? = null,
     footerNegative: Boolean = false,
+    footerWraps: Boolean = false,
     labelContent: (@Composable RowScope.() -> Unit)? = null,
     currencyContent: (@Composable () -> Unit)? = null,
     caret: Int? = null,
@@ -146,7 +157,7 @@ fun AmountField(
         modifier
             .fillMaxWidth()
             .clip(MtShapes.lg)
-            .background(colors.surfaceContainerLow)
+            .background(LocalAmountFieldColor.current.takeOrElse { colors.surfaceContainerLow })
             .border(outlineWidth, outline, MtShapes.lg)
             .padding(horizontal = Spacing.space4, vertical = Spacing.space3),
         verticalArrangement = Arrangement.spacedBy(Spacing.space1),
@@ -225,10 +236,20 @@ fun AmountField(
         if (footer != null) {
             val footerStyle = MonetaTheme.amountTypography.small
             val footerColor = if (footerNegative) colors.error else colors.onSurfaceVariant
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.space2)) {
-                Text(footer, Modifier.weight(1f), style = footerStyle, color = footerColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (footerEnd != null) {
-                    Text(withCurrencyGlyphs(footerEnd), style = footerStyle, color = footerColor, maxLines = 1, softWrap = false)
+            // With money on both sides nothing is cut and the pair stands in two lines; a name is cut, so the card keeps its height.
+            if (footerWraps) {
+                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.space2)) {
+                    Text(withCurrencyGlyphs(footer), style = footerStyle, color = footerColor)
+                    if (footerEnd != null) {
+                        Text(withCurrencyGlyphs(footerEnd), Modifier.weight(1f).width(IntrinsicSize.Max), style = footerStyle, color = footerColor, textAlign = TextAlign.End, maxLines = 1, softWrap = false)
+                    }
+                }
+            } else {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.space2)) {
+                    Text(withCurrencyGlyphs(footer), Modifier.weight(1f), style = footerStyle, color = footerColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (footerEnd != null) {
+                        Text(withCurrencyGlyphs(footerEnd), style = footerStyle, color = footerColor, maxLines = 1, softWrap = false)
+                    }
                 }
             }
         }
@@ -740,16 +761,23 @@ fun TextInputField(
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     isError: Boolean = false,
     keyboardActions: KeyboardActions = KeyboardActions.Default,
+    /** For a value that comes back from a model later than the next letter; the model must take any text as it is. */
+    keepsTyped: Boolean = false,
 ) {
     val colors = MonetaTheme.colors
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
+    val typing = if (keepsTyped) rememberTypedText(value) else null
+    val shown = typing?.shown ?: value
     FieldRow(icon, modifier, focused, isError) {
         Box(Modifier.weight(1f)) {
-            if (value.isEmpty()) Text(placeholder, style = FieldTextStyle(), color = colors.onSurfaceVariant, maxLines = 1)
+            if (shown.isEmpty()) Text(placeholder, style = FieldTextStyle(), color = colors.onSurfaceVariant, maxLines = 1)
             BasicTextField(
-                value = value,
-                onValueChange = onValueChange,
+                value = shown,
+                onValueChange = { text ->
+                    typing?.type(text)
+                    onValueChange(text)
+                },
                 singleLine = true,
                 visualTransformation = visualTransformation,
                 keyboardOptions = keyboardOptions,

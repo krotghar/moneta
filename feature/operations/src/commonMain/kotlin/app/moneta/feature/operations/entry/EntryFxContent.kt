@@ -96,7 +96,7 @@ private fun AccountDropdown(
     var expanded by remember { mutableStateOf(false) }
     Text(caption, style = MonetaTheme.typography.labelMedium, color = MonetaTheme.colors.onSurfaceVariant)
     Box {
-        MtFilterChip(selectedName, selected = false, onClick = { expanded = true }, dropdown = true, compact = true)
+        MtFilterChip(selectedName, selected = false, onClick = { expanded = true }, dropdown = true, compact = true, shrinks = true)
         DropdownMenu(expanded, onDismissRequest = { expanded = false; onDismiss() }) {
             accounts.forEach { account ->
                 DropdownMenuItem(

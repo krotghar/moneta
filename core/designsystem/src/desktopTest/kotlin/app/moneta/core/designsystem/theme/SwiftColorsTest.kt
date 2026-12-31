@@ -27,6 +27,10 @@ class SwiftColorsTest {
             "overContainer" to scheme.errorContainer,
             "onOverContainer" to scheme.onErrorContainer,
             "warning" to extended.budgetWarn,
+            "planned" to extended.planned,
+            "onPlanned" to extended.onPlanned,
+            "plannedContainer" to extended.plannedContainer,
+            "onPlannedContainer" to extended.onPlannedContainer,
         )
     }
 

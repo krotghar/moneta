@@ -23,7 +23,7 @@ inline fun undoOnlyIf(possible: Boolean, reason: () -> String) {
     if (!possible) throw UndoRefused(reason())
 }
 
-internal class UndoStep(val undone: String, val undo: suspend () -> Unit) {
+internal class UndoStep(val undone: String, val onPhone: Boolean, val undo: suspend () -> Unit) {
     var refused = false
 }
 
@@ -33,6 +33,8 @@ class UndoNotice internal constructor(
     internal val step: UndoStep?,
     /** The edit is taken back: nothing went wrong. */
     val done: Boolean = false,
+    /** Of an edit made on a phone: a narrow window shows it too. */
+    val onPhone: Boolean = step?.onPhone == true,
 ) {
     /** `false` — the message of an undo, done or failed: there is nothing to offer. */
     val canUndo: Boolean get() = step != null
@@ -51,8 +53,8 @@ class UndoHistory {
     val notice: StateFlow<UndoNotice?> = _notice.asStateFlow()
 
     /** Call after the edit is written. [undone] is shown once it is taken back: it may be seen from another section. */
-    fun record(text: String, undone: String? = null, undo: suspend () -> Unit) {
-        val step = UndoStep(undone ?: "Отменено · $text", undo)
+    fun record(text: String, undone: String? = null, onPhone: Boolean = false, undo: suspend () -> Unit) {
+        val step = UndoStep(undone ?: "Отменено · $text", onPhone, undo)
         steps.addLast(step)
         if (steps.size > STEPS_KEPT) steps.removeFirst()
         _notice.value = UndoNotice(text, step)
@@ -95,7 +97,7 @@ class UndoHistory {
                     step.undo()
                     // An edit made meanwhile keeps its «Вернуть».
                     val shown = _notice.value
-                    if (asked == generation && (shown == null || !shown.canUndo || shown.isRetry)) _notice.value = UndoNotice(step.undone, null, done = true)
+                    if (asked == generation && (shown == null || !shown.canUndo || shown.isRetry)) _notice.value = UndoNotice(step.undone, null, done = true, onPhone = step.onPhone)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: UndoRefused) {
@@ -104,10 +106,10 @@ class UndoHistory {
                         step.refused = true
                         steps.addLast(step)
                     }
-                    _notice.value = UndoNotice(e.text, step.takeUnless { e.partial })
+                    _notice.value = UndoNotice(e.text, step.takeUnless { e.partial }, onPhone = step.onPhone)
                 } catch (e: Throwable) {
                     // Throwable: a failure in the browser's database is not an Exception.
-                    if (asked == generation) _notice.value = UndoNotice(FAILED_TEXT, null)
+                    if (asked == generation) _notice.value = UndoNotice(FAILED_TEXT, null, onPhone = step.onPhone)
                 }
             }
         }

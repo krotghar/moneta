@@ -1,6 +1,7 @@
 package app.moneta.feature.operations.table.logic
 
 import app.moneta.core.designsystem.component.AmountKind
+import app.moneta.core.designsystem.content.OperationMark
 import app.moneta.core.designsystem.format.AmountSign
 import app.moneta.core.designsystem.format.formatAmount
 import app.moneta.core.model.money.Money
@@ -13,6 +14,7 @@ import app.moneta.feature.operations.feed.USD
 import app.moneta.feature.operations.feed.cafeId
 import app.moneta.feature.operations.feed.cardId
 import app.moneta.feature.operations.feed.oldAccountId
+import app.moneta.feature.operations.feed.recurringId
 import app.moneta.feature.operations.feed.today
 import app.moneta.feature.operations.feed.usdCardId
 import kotlinx.datetime.LocalDate
@@ -141,6 +143,19 @@ class TableRowsTest {
             TableRowMapper.map(listOf(expense), refs, emptySet(), before),
             TableRowMapper.map(listOf(expense), refsWith(), setOf(expense.id), before),
         ).map { it.rows.single() === before.rows.single() }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN operations were posted from rules EXPECT only the repeating one marked`() {
+        // Prepare
+        val posted = expense.copy(recurringOperationId = recurringId)
+        val expected = listOf(OperationMark.Recurring, null)
+
+        // Do
+        val actual = listOf(refsWith(), refsWith(oneTimeRules = setOf(recurringId))).map { row(posted, it).mark }
 
         // Check
         assertEquals(expected, actual)

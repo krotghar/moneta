@@ -18,6 +18,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -41,6 +42,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.platform.LocalDensity
 import app.moneta.core.designsystem.component.CategoryPickerItem
 import app.moneta.core.designsystem.component.TagLabel
 import app.moneta.core.designsystem.icon.MtIcon
@@ -83,6 +89,12 @@ internal val AmountFieldUi.code: CurrencyCode? get() = currency.substringAfterLa
 /** Between the parts of a form. */
 internal val FormGap = 8.dp
 
+/** A form with no keypad under it: its parts stand wider apart. */
+internal val LocalRoomy = compositionLocalOf { false }
+
+internal val formGap: Dp
+    @Composable get() = if (LocalRoomy.current) 12.dp else FormGap
+
 /** A chip is 36 high, its touch — 44: this much of the gap on each side belongs to it. */
 internal val ChipRoom = 4.dp
 
@@ -119,7 +131,7 @@ internal fun Line(text: String, style: TextStyle, color: Color = IosTheme.colors
 
 @Composable
 internal fun ChipRow(content: @Composable RowScope.() -> Unit) = Row(
-    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = IosMetrics.Margin).padding(bottom = FormGap - ChipRoom),
+    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = IosMetrics.Margin).padding(bottom = formGap - ChipRoom),
     horizontalArrangement = Arrangement.spacedBy(8.dp),
     content = content,
 )
@@ -160,13 +172,28 @@ internal fun Chip(name: String, symbol: String, selected: Boolean, onClick: () -
 }
 
 @Composable
-internal fun Tiles(items: List<CategoryPickerItem>, selectedKey: String?, onPick: (CategoryId?) -> Unit, onAll: () -> Unit) {
+internal fun Tiles(
+    items: List<CategoryPickerItem>,
+    selectedKey: String?,
+    onPick: (CategoryId?) -> Unit,
+    edges: TileEdges? = null,
+    onAll: () -> Unit,
+) {
     if (IosTheme.type.huge) return TileRows(items, selectedKey, onPick, onAll)
     val columns = if (IosTheme.type.large) 3 else 4
     val shown: List<CategoryPickerItem?> = items + null
-    Column(Modifier.padding(horizontal = IosMetrics.Margin), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        shown.chunked(columns).forEach { line ->
-            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+    val density = LocalDensity.current.density
+    Column(
+        Modifier.onGloballyPositioned { edges?.top = it.positionInParent().y / density }.padding(horizontal = IosMetrics.Margin),
+        verticalArrangement = Arrangement.spacedBy(if (LocalRoomy.current) 8.dp else 2.dp),
+    ) {
+        shown.chunked(columns).forEachIndexed { index, line ->
+            DisposableEffect(edges, index) { onDispose { edges?.rows?.remove(index) } }
+            val place = Modifier.onGloballyPositioned {
+                val top = it.positionInParent().y / density
+                edges?.rows?.set(index, top..top + it.size.height / density)
+            }
+            Row(place, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                 line.forEach { item ->
                     if (item == null) {
                         Tile(Modifier.weight(1f), "Все", "more_horiz", null, selected = false, onAll)
@@ -239,8 +266,8 @@ internal class CommentField(val text: String, val onText: (String) -> Unit, val 
 
 /** The card of the fields without lines between them, as on Android; [fields] — the rows over the comment. */
 @Composable
-internal fun Fields(link: ScrollLink, comment: CommentField, fields: @Composable () -> Unit) {
-    Column(Modifier.padding(horizontal = IosMetrics.Margin).padding(top = FormGap).clip(RoundedCornerShape(IosMetrics.Corner)).background(IosTheme.colors.cell)) {
+internal fun Fields(link: ScrollLink, comment: CommentField, modifier: Modifier = Modifier, fields: @Composable () -> Unit) {
+    Column(Modifier.padding(horizontal = IosMetrics.Margin).padding(top = 12.dp).then(modifier).clip(RoundedCornerShape(IosMetrics.Corner)).background(IosTheme.colors.cell)) {
         fields()
         IconFieldRow(
             "notes",
@@ -308,11 +335,72 @@ internal fun FutureLine(day: String) {
     }
 }
 
+private const val ROW_HEIGHT = 44f
+private const val MAX_SLACK = 43f
+
+/**
+ * How much to add above the card of the fields so that the edge of the keypad, [visibleBottom], does not fall across a row.
+ * Inside a row of [tiles], which get [tilesShare] of what is added, it goes over the row, unless that takes more than
+ * [MAX_SLACK]. Inside one of the [rows] of the card it falls between two of them; nothing when the first row is not whole
+ * in sight or when all of them are.
+ */
+internal fun edgeSlack(
+    fieldsTop: Float,
+    rowHeight: Float,
+    visibleBottom: Float,
+    rows: Int,
+    tiles: List<ClosedFloatingPointRange<Float>> = emptyList(),
+    tilesShare: Float = 1f,
+): Float {
+    val cut = tiles.firstOrNull { visibleBottom > it.start && visibleBottom < it.endInclusive }
+    if (cut != null) return ((visibleBottom - cut.start) / tilesShare).takeIf { it <= MAX_SLACK } ?: 0f
+    val shown = visibleBottom - fieldsTop
+    return if (shown < rowHeight || shown >= rowHeight * rows) 0f else shown % rowHeight
+}
+
+/** Where the rows of the category tiles stand in the form, in dp. */
+internal class TileEdges {
+    var top = 0f
+    val rows = mutableMapOf<Int, ClosedFloatingPointRange<Float>>()
+}
+
+/** The place of the edge of the keypad in a form: [gap] goes into each of the four gaps above the card of the fields. */
+internal class KeypadEdge(val gap: Dp, val fields: Modifier, val tiles: TileEdges)
+
+/**
+ * Settled once for a layout: for [form] and for the height the keypad leaves; typing does not move the form. While the
+ * keypad is away the form stays as it was. [rows] — of the card of the fields; [gapsOverTiles] — how many of the four gaps
+ * stand above the tiles.
+ */
+@Composable
+internal fun rememberKeypadEdge(link: ScrollLink, form: Any, rows: Int, keypadVisible: Boolean, gapsOverTiles: Int = 3): KeypadEdge {
+    val density = LocalDensity.current.density
+    val large = IosTheme.type.large
+    var slack by remember { mutableStateOf(0f) }
+    var fieldsTop by remember { mutableStateOf(0f) }
+    val tiles = remember { TileEdges() }
+    val visibleBottom = link.screenHeight - link.bottomBar
+    if (keypadVisible) {
+        LaunchedEffect(form, rows, large, visibleBottom) {
+            // Two frames: the form is laid out with what it has just got.
+            repeat(2) { withFrameNanos { } }
+            val share = gapsOverTiles.toFloat() / GAPS
+            val shift = link.topBar + tiles.top - slack * share
+            val tileRows = tiles.rows.values.map { it.start + shift..it.endInclusive + shift }
+            slack = if (large) 0f else edgeSlack(link.topBar + fieldsTop - slack, ROW_HEIGHT, visibleBottom, rows, tileRows, share)
+        }
+    }
+    val fields = Modifier.onGloballyPositioned { fieldsTop = it.positionInParent().y / density }
+    return KeypadEdge((slack / GAPS).dp, fields, tiles)
+}
+
+private const val GAPS = 4
+
 /** The last row of an edit. */
 @Composable
-internal fun DeleteRow(onDelete: () -> Unit) {
+internal fun DeleteRow(title: String = "Удалить", onDelete: () -> Unit) {
     Spacer(Modifier.size(16.dp))
-    GroupCell(RowPlace.Single) { PressableRow(onDelete) { IosText("Удалить", IosTheme.type.body, IosTheme.colors.red) } }
+    GroupCell(RowPlace.Single) { PressableRow(onDelete) { IosText(title, IosTheme.type.body, IosTheme.colors.red) } }
 }
 
 @Composable
