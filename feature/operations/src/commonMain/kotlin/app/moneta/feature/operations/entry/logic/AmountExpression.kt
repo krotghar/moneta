@@ -157,6 +157,19 @@ internal data class AmountExpression(
         return AmountEdit(amount, caret.takeIf { it < text.length && amount != AmountExpression() })
     }
 
+    /**
+     * [text] put in at [caret] (`null` — at the end), as a text field would do, with the caret after it; `null` — what
+     * comes of it is not an amount.
+     */
+    fun pasted(text: String, minorDigits: Int, currency: CurrencyCode, caret: Int?): AmountEdit? {
+        val part = ungroupAmount(text)?.removeSuffix(currencySymbol(currency))?.trim().orEmpty()
+        if (part.isEmpty()) return null
+        val at = caret?.coerceIn(0, raw.length) ?: raw.length
+        val after = raw.substring(at)
+        val amount = parse(raw.substring(0, at) + part + after, minorDigits, currency) ?: return null
+        return AmountEdit(amount, (amount.raw.length - after.length).takeIf { after.isNotEmpty() })
+    }
+
     fun cleared(): AmountExpression = AmountExpression()
 
     /** The expression as it will be stored for a currency with [minorDigits] fraction digits. */

@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.moneta.core.designsystem.format.AmountSign
 import app.moneta.core.designsystem.format.formatAmount
+import app.moneta.core.designsystem.content.AlertContent
 import app.moneta.core.designsystem.icon.MtIcon
 import app.moneta.core.designsystem.icon.MtIcons
 import app.moneta.core.designsystem.theme.CategoryColor
@@ -119,13 +120,14 @@ fun BudgetAlertRow(
     modifier: Modifier = Modifier,
     subtitle: String? = null,
     icon: String = if (tone == BudgetAlertTone.Over) MtIcons.WARNING else "help",
+    singleLine: Boolean = false,
 ) {
     val colors = MonetaTheme.colors
     val (container, content, iconTint) = when (tone) {
         BudgetAlertTone.Over -> Triple(colors.errorContainer, colors.onErrorContainer, colors.error)
         BudgetAlertTone.Todo -> Triple(colors.surfaceContainerLow, colors.onSurface, MonetaTheme.extendedColors.budgetWarn)
     }
-    Row(
+    Box(
         modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
@@ -133,21 +135,10 @@ fun BudgetAlertRow(
             .background(container)
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = Spacing.space3, vertical = Spacing.space2),
-        horizontalArrangement = Arrangement.spacedBy(Spacing.space3),
-        verticalAlignment = Alignment.CenterVertically,
+        contentAlignment = Alignment.CenterStart,
     ) {
-        MtIcon(icon, size = 20.dp, tint = iconTint)
-        Column(Modifier.weight(1f)) {
-            Text(
-                withCurrencyGlyphs(title),
-                style = MonetaTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum"),
-                color = content,
-            )
-            if (subtitle != null) {
-                Text(withCurrencyGlyphs(subtitle), style = MonetaTheme.typography.bodySmall, color = content)
-            }
-        }
-        MtIcon("chevron_right", size = 20.dp, tint = content)
+        val stacked = LocalDensity.current.fontScale >= 1.5f
+        AlertContent(title, icon, iconTint, stacked = stacked, singleLine = singleLine, subtitle = subtitle, color = content)
     }
 }
 

@@ -131,27 +131,51 @@ fun PressableRow(onClick: (() -> Unit)?, modifier: Modifier = Modifier, content:
     )
 }
 
-/** The title of a group and its total on the right. */
+/**
+ * The title of a group and its total on the right. [color] — of both, instead of the usual ones; with [expanded] a
+ * chevron stands before the title and [onClick] folds the group.
+ */
 @Composable
-fun GroupHeader(title: String, total: String?, spokenTotal: String? = total, modifier: Modifier = Modifier) {
+fun GroupHeader(
+    title: String,
+    total: String?,
+    spokenTotal: String? = total,
+    modifier: Modifier = Modifier,
+    color: Color = Color.Unspecified,
+    expanded: Boolean? = null,
+    onClick: (() -> Unit)? = null,
+) {
     val type = IosTheme.type
+    val titleColor = if (color == Color.Unspecified) IosTheme.colors.label else color
+    val totalColor = if (color == Color.Unspecified) IosTheme.colors.secondary else color
+    val fold = expanded?.let { if (it) "Свернуть" else "Развернуть" }
     val place = modifier
         .fillMaxWidth()
+        .then(if (onClick == null) Modifier else Modifier.clickable(interactionSource = null, indication = null, onClick = onClick))
         .padding(start = 32.dp, end = 32.dp, top = 22.dp, bottom = 7.dp)
         .clearAndSetSemantics {
             heading()
-            contentDescription = listOfNotNull(title, spokenTotal).joinToString(", ")
+            contentDescription = listOfNotNull(title, spokenTotal, fold).joinToString(", ")
+            if (onClick != null) {
+                role = Role.Button
+                onClick(label = fold) { onClick(); true }
+            }
         }
-    val sum = @Composable { if (total != null) IosText(total, type.subheadline.tabular(), IosTheme.colors.secondary, maxLines = 1) }
+    val heading = @Composable { modifier: Modifier ->
+        Row(modifier, horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (expanded != null) MtIcon(if (expanded) "expand_less" else "expand_more", size = 18.dp, tint = titleColor)
+            IosText(title, type.headline, titleColor)
+        }
+    }
     if (type.large) {
         Column(place) {
-            IosText(title, type.headline, IosTheme.colors.label)
-            if (total != null) FittedText(total, type.subheadline.tabular(), IosTheme.colors.secondary)
+            heading(Modifier)
+            if (total != null) FittedText(total, type.subheadline.tabular(), totalColor)
         }
     } else {
         Row(place, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Bottom) {
-            IosText(title, type.headline, IosTheme.colors.label, Modifier.weight(1f))
-            sum()
+            heading(Modifier.weight(1f))
+            if (total != null) IosText(total, type.subheadline.tabular(), totalColor, maxLines = 1)
         }
     }
 }

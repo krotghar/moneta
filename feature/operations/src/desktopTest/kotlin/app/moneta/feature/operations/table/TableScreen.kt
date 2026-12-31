@@ -23,6 +23,8 @@ import androidx.compose.ui.input.pointer.PointerButtons
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerKeyboardModifiers
 import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.platform.ClipboardManager
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -59,6 +61,13 @@ import kotlinx.coroutines.launch
 import org.jetbrains.skia.Bitmap
 import org.koin.compose.KoinIsolatedContext
 
+/** The tests leave the clipboard of the machine alone. */
+internal class FakeClipboard(private val held: String) : ClipboardManager {
+    override fun getText(): AnnotatedString = AnnotatedString(held)
+
+    override fun setText(annotatedString: AnnotatedString) = Unit
+}
+
 private object NoNavigator : Navigator {
     override fun navigateTo(route: Route) = Unit
     override fun navigateBack() = Unit
@@ -68,7 +77,7 @@ private object NoNavigator : Navigator {
 private const val CARD = 296
 
 @OptIn(InternalComposeUiApi::class)
-internal class TableScreen(private val stand: TableStand, private val width: Int = 1440, height: Int = 800, start: FeedDetail? = null, touch: Boolean = false) : AutoCloseable {
+internal class TableScreen(private val stand: TableStand, private val width: Int = 1440, height: Int = 800, start: FeedDetail? = null, touch: Boolean = false, clipboard: String = "") : AutoCloseable {
     val guard = MtLeaveGuard()
     private var time = 0L
     private var shown by mutableStateOf(true)
@@ -92,6 +101,7 @@ internal class TableScreen(private val stand: TableStand, private val width: Int
             LocalLifecycleOwner provides life,
             LocalLeaveGuard provides guard,
             LocalTouchInput provides touch,
+            LocalClipboardManager provides FakeClipboard(clipboard),
         ) {
             KoinIsolatedContext(stand.application) {
                 MonetaTheme(darkTheme = false) {
@@ -337,6 +347,26 @@ internal class TableScreen(private val stand: TableStand, private val width: Int
             it.config.getOrNull(SemanticsProperties.Focused) == true && it.config.getOrNull(SemanticsActions.SetText) != null
         }
         field.config[SemanticsActions.SetText].action?.invoke(AnnotatedString(text))
+        frames()
+    }
+
+    /** As a keyboard types an amount. */
+    fun keys(text: String) {
+        text.forEach { char ->
+            scene.sendKeyEvent(KeyEvent(Key.Unknown, KeyEventType.KeyDown, codePoint = char.code))
+            scene.sendKeyEvent(KeyEvent(Key.Unknown, KeyEventType.KeyUp, codePoint = char.code))
+            frames(4)
+        }
+        frames()
+    }
+
+    /** Whether something says the amount [typed], however its thousands are parted. */
+    fun shows(typed: String): Boolean = texts().any { text -> text.filterNot { it.isWhitespace() || it == '\u2060' } == typed }
+
+    /** Ctrl+V. */
+    fun pasteClipboard() {
+        down(Key.V, command = true)
+        up(Key.V, command = true)
         frames()
     }
 

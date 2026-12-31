@@ -28,8 +28,8 @@ import app.moneta.core.designsystem.icon.MtIcon
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.theme.MtShapes
 
-/** [Planned] — an action on a planned operation. */
-enum class WideButtonStyle { Primary, Outlined, Text, Planned }
+/** [Planned] — an action on a planned operation; [PlannedFilled] — the main one on its card. */
+enum class WideButtonStyle { Primary, Outlined, Text, Planned, PlannedFilled }
 
 /**
  * Button of the wide layout, 34 high (44 under a finger). The M3 button reserves 48 around itself, which the dense
@@ -54,12 +54,14 @@ fun WideButton(
         !enabled -> colors.onSurface.copy(alpha = 0.38f)
         style == WideButtonStyle.Primary -> colors.onPrimary
         style == WideButtonStyle.Planned -> extended.onPlannedContainer
+        style == WideButtonStyle.PlannedFilled -> extended.onPlanned
         else -> colors.onSurface
     }
     val container = when {
         style == WideButtonStyle.Outlined || style == WideButtonStyle.Text -> Color.Transparent
         !enabled -> colors.onSurface.copy(alpha = 0.12f)
         style == WideButtonStyle.Planned -> extended.plannedContainer
+        style == WideButtonStyle.PlannedFilled -> extended.planned
         else -> colors.primary
     }
     val outline = when {

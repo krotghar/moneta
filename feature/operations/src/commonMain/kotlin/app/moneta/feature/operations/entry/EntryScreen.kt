@@ -1,5 +1,8 @@
 package app.moneta.feature.operations.entry
 
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.sp
 import app.moneta.core.designsystem.component.rememberMtDone
 import app.moneta.core.designsystem.component.MtLeaveEditor
 import androidx.compose.ui.platform.LocalDensity
@@ -45,6 +48,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.getValue
@@ -57,10 +61,14 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import app.moneta.core.designsystem.component.MtShortcut
+import app.moneta.core.designsystem.component.shortcutOf
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalFocusManager
@@ -68,7 +76,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
@@ -76,6 +83,10 @@ import app.moneta.core.designsystem.component.ButtonVariant
 import app.moneta.core.designsystem.component.CategoryPicker
 import app.moneta.core.designsystem.component.FieldGroup
 import app.moneta.core.designsystem.component.Keypad
+import app.moneta.core.designsystem.component.LocalAmountFieldColor
+import app.moneta.core.designsystem.component.MtCardHeader
+import app.moneta.core.designsystem.component.LocalFormLabels
+import app.moneta.core.designsystem.component.MtFormLabels
 import app.moneta.core.designsystem.component.LinkField
 import app.moneta.core.designsystem.component.PlannedBadge
 import app.moneta.core.designsystem.component.SwitchRow
@@ -84,6 +95,7 @@ import app.moneta.core.designsystem.component.MtExtendedFab
 import app.moneta.core.designsystem.component.MtFilterChip
 import app.moneta.core.designsystem.component.MtSegmentedButton
 import app.moneta.core.designsystem.component.RuDatePickerDialog
+import app.moneta.core.designsystem.component.amountPaste
 import app.moneta.core.designsystem.component.TagsField
 import app.moneta.core.designsystem.component.TextInputField
 import app.moneta.core.designsystem.component.AmountField
@@ -240,7 +252,14 @@ internal fun EntryScreen(
             onChange = viewModel::setTags,
             onBack = { page = EntryPage.Main },
         )
-        else -> EntryMain(state, viewModel, snackbar, target, close, onOpenPage = { page = it }, asked, onDebt)
+        else -> EntryMain(
+            state, viewModel, snackbar, target, close,
+            onOpenPage = { page = it },
+            asked, onDebt,
+            inColumn = onClose != null && !drawn,
+            onNewCategory = { navigator.navigateTo(CategoriesRoute) },
+            undoKept = { (edited || alsoEdited) && !viewModel.saving.value },
+        )
     }
 }
 
@@ -254,12 +273,16 @@ private fun EntryMain(
     onOpenPage: (EntryPage) -> Unit,
     asked: Int,
     onDebt: (() -> Unit)?,
+    inColumn: Boolean,
+    onNewCategory: () -> Unit,
+    undoKept: () -> Boolean,
 ) {
     val isEdit = target is EntryTarget.Edit
     val isPost = target is EntryTarget.Post
-    EntryFrame {
+    EntryFrame(inColumn, Modifier.keepsUndo(undoKept)) {
         when (state) {
-            EntryUiState.Loading -> EntryHeader(
+            EntryUiState.Loading -> ColumnHeader(
+                inColumn,
                 when {
                     isPost -> "Провести"
                     isEdit -> "Изменить операцию"
@@ -269,7 +292,8 @@ private fun EntryMain(
             )
             EntryUiState.NotFound -> {
                 val prefilled = target is EntryTarget.Prefilled
-                EntryHeader(
+                ColumnHeader(
+                inColumn,
                     when {
                         isPost -> "Провести"
                         prefilled -> "Новая операция"
@@ -286,7 +310,7 @@ private fun EntryMain(
                 )
             }
             is EntryUiState.Debt -> Unit
-            is EntryUiState.Ready -> ReadyContent(state, viewModel, snackbar, close, onOpenPage, asked, onDebt)
+            is EntryUiState.Ready -> ReadyContent(state, viewModel, snackbar, close, onOpenPage, asked, onDebt, inColumn, onNewCategory)
         }
         if (state !is EntryUiState.Ready) SnackbarHost(snackbar)
     }
@@ -310,14 +334,25 @@ private const val REFOCUS_FRAMES = 2
  * The frame of the entry screens: the surface under the system bars and, on a wide window, the form at most
  * [DETAIL_MAX_WIDTH] wide in the middle. The same layout on either width: crossing it keeps the form and its focus.
  */
+/**
+ * Ctrl/Cmd+Z over a form with something typed goes no further: the history would take back an edit made before it. While
+ * the form is being written the key is for that write.
+ */
+internal fun Modifier.keepsUndo(typed: () -> Boolean): Modifier =
+    onKeyEvent { shortcutOf(it) == MtShortcut(Key.Z, command = true) && typed() }
+
 @Composable
-internal fun EntryFrame(content: @Composable ColumnScope.() -> Unit) {
+internal fun EntryFrame(column: Boolean = false, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     val width = if (isWideLayout()) Modifier.widthIn(max = DETAIL_MAX_WIDTH) else Modifier
+    val surface = MonetaTheme.colors.surface
     Box(
-        Modifier.fillMaxSize().background(MonetaTheme.colors.surface).windowInsetsPadding(WindowInsets.safeDrawing),
+        // The right column keeps the fill of its card, as the other cards do.
+        modifier.fillMaxSize().then(if (column) Modifier else Modifier.background(surface)).windowInsetsPadding(WindowInsets.safeDrawing),
         contentAlignment = Alignment.TopCenter,
     ) {
-        Column(width.fillMaxWidth().fillMaxHeight(), content = content)
+        CompositionLocalProvider(LocalAmountFieldColor provides if (column) surface else Color.Unspecified) {
+            Column(width.fillMaxWidth().fillMaxHeight(), content = content)
+        }
     }
 }
 
@@ -344,11 +379,11 @@ internal fun EntryActions(saveText: String, keysFocus: KeypadFocus, onSave: () -
     Box(Modifier.fillMaxWidth().height(1.dp).background(MonetaTheme.colors.outlineVariant))
     Row(
         Modifier.fillMaxWidth().heightIn(min = 54.dp).padding(horizontal = 12.dp, vertical = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        WideButton(saveText, thenKeys(onSave), keyHint = "Enter")
         WideButton("Отмена", thenKeys(onClose), style = WideButtonStyle.Text, keyHint = "Esc")
+        WideButton(saveText, thenKeys(onSave), keyHint = "Enter")
     }
 }
 
@@ -390,13 +425,17 @@ private fun ColumnScope.ReadyContent(
     onOpenPage: (EntryPage) -> Unit,
     asked: Int,
     onDebt: (() -> Unit)?,
+    inColumn: Boolean,
+    onNewCategory: () -> Unit,
 ) {
     var datePicker by remember { mutableStateOf(false) }
     val header = @Composable {
-        EntryHeader(
+        ColumnHeader(
+            inColumn,
             title = state.title,
             onClose = close,
-            dateChip = state.dateChip,
+            // Where the keypad is not drawn, the date is a field of the form.
+            dateChip = state.dateChip.takeIf { drawsKeypad() },
             onDate = { datePicker = true },
         )
     }
@@ -416,7 +455,7 @@ private fun ColumnScope.ReadyContent(
     LaunchedEffect(viewModel, drawn) { if (!drawn) viewModel.openKeypad() }
     val saveText = if (state.post != null) POST_TEXT else "Сохранить"
     Row(
-        Modifier.fillMaxWidth().weight(1f).keypadHardwareKeys(
+        Modifier.fillMaxWidth().weight(1f).amountPaste(viewModel::paste).keypadHardwareKeys(
             keysFocus,
             onKey = { key ->
                 if (!keypadVisible) viewModel.openKeypad()
@@ -429,7 +468,7 @@ private fun ColumnScope.ReadyContent(
     ) {
         Column(Modifier.weight(1f).fillMaxHeight()) {
             header()
-            EntryForm(state, viewModel, keysFocus, onOpenPage, Modifier.weight(1f), showDelete = (state.keypadVisible || !drawn) && state.isEdit, onDebt)
+            EntryForm(state, viewModel, keysFocus, onOpenPage, { datePicker = true }, Modifier.weight(1f), showDelete = (state.keypadVisible || !drawn) && state.isEdit, onDebt, inColumn, onNewCategory)
             SnackbarHost(snackbar)
             if (!drawn) {
                 EntryActions(saveText, keysFocus, viewModel::save, close)
@@ -488,9 +527,12 @@ private fun EntryForm(
     viewModel: EntryViewModel,
     keysFocus: KeypadFocus,
     onOpenPage: (EntryPage) -> Unit,
+    onDate: () -> Unit,
     modifier: Modifier,
     showDelete: Boolean,
     onDebt: (() -> Unit)?,
+    inColumn: Boolean,
+    onNewCategory: () -> Unit,
 ) {
     var currencySheet by remember { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
@@ -520,137 +562,148 @@ private fun EntryForm(
         }
         Unit
     }
-    Column(
-        modifier.verticalScroll(rememberScrollState()).padding(start = Spacing.space4, end = Spacing.space4, bottom = Spacing.space4),
-        verticalArrangement = Arrangement.spacedBy(Spacing.space3),
-    ) {
-        val post = state.post
-        if (post == null && onDebt != null) {
-            KindsWithDebt(state.kindIndex) { index ->
-                if (index == kindOptions.size) {
-                    onDebt()
-                } else {
-                    viewModel.setKind(EntryKind.entries[index])
-                    keysFocus.requestFocus()
-                }
-            }
-        } else if (post == null) {
-            MtSegmentedButton(kindOptions, state.kindIndex, onSelect = thenKeys { viewModel.setKind(EntryKind.entries[it]) })
-        } else {
-            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.space2), verticalAlignment = Alignment.CenterVertically) {
-                PlannedBadge(post.badge)
-                Text(post.planText, style = MonetaTheme.typography.bodySmall, color = MonetaTheme.colors.onSurfaceVariant)
-            }
-        }
-        if (state.isFx) {
-            EntryFxContent(state, viewModel, keysFocus)
-        } else {
-            val foreign = state.foreign
-            if (foreign != null) {
-                EntryCurrencyContent(state, foreign, viewModel, keysFocus, onPickCurrency = { currencySheet = true })
-            } else {
-                AmountField(
-                    value = state.from.value,
-                    currency = state.from.currency,
-                    label = state.from.label,
-                    labelEnd = state.from.labelEnd,
-                    labelEndNegative = state.from.labelEndNegative,
-                    footer = state.from.envelope?.label,
-                    footerEnd = state.from.envelope?.amount,
-                    footerNegative = state.from.envelope?.negative == true,
-                    kind = state.from.kind,
-                    hint = state.from.hint,
-                    showCaret = state.keypadVisible,
-                    caret = state.from.caret,
-                    onCaret = { position ->
-                        focusManager.clearFocus()
+    CompositionLocalProvider(LocalFormLabels provides if (drawn) MtFormLabels.Above else MtFormLabels.Start) {
+        Column(
+            modifier.verticalScroll(rememberScrollState())
+                .padding(start = Spacing.space4, end = Spacing.space4, top = if (inColumn) Spacing.space1 else 0.dp, bottom = Spacing.space4),
+            verticalArrangement = Arrangement.spacedBy(Spacing.space3),
+        ) {
+            val post = state.post
+            if (post == null && onDebt != null) {
+                KindsWithDebt(state.kindIndex) { index ->
+                    if (index == kindOptions.size) {
+                        onDebt()
+                    } else {
+                        viewModel.setKind(EntryKind.entries[index])
                         keysFocus.requestFocus()
-                        viewModel.placeCaret(AmountSlot.From, state.from.value, position)
-                    },
-                    modifier = Modifier.clickable {
-                        focusManager.clearFocus()
-                        keysFocus.requestFocus()
-                        viewModel.openKeypad()
-                    },
-                    currencyContent = state.currencyChip?.let { chip ->
-                        { MtFilterChip(chip.label, selected = false, onClick = { currencySheet = true }, dropdown = true) }
-                    },
-                )
-            }
-            if (state.kind == EntryKind.Transfer) {
-                AccountRowLabel("Откуда", state.fromBalance)
-                AccountChips(state.fromAccounts, thenKeys(viewModel::selectAccount))
-                AccountRowLabel("Куда", state.toBalance)
-                AccountChips(state.toAccounts, thenKeys(viewModel::selectToAccount))
-                Text(
-                    "Счёт в другой валюте откроет две суммы и курс.",
-                    style = MonetaTheme.typography.bodySmall,
-                    color = MonetaTheme.colors.onSurfaceVariant,
-                )
-            } else {
-                AccountChips(state.fromAccounts, thenKeys(viewModel::selectAccount), state.showMoreAccounts) {
-                    viewModel.expandAccounts()
-                    keysFocus.requestFocus()
+                    }
                 }
-            }
-        }
-        state.goalRow?.let { GoalRow(it, thenKeys(viewModel::selectGoal)) }
-        // Right under the amount: the form scrolls above the keypad, and the switch must not hide below the fold.
-        if (state.post?.switchVisible == true) {
-            SwitchRow(
-                title = "Новая сумма для следующих",
-                checked = state.post.switchOn,
-                onCheckedChange = thenKeys(viewModel::setRememberAmount),
-                subtitle = state.post.switchSubtitle,
-            )
-        }
-        if (state.categoryMode != CategoryMode.None) {
-            if (state.categoryMode == CategoryMode.TransferOptional) {
-                Text(
-                    "Из какого конверта",
-                    style = MonetaTheme.typography.labelMedium,
-                    color = MonetaTheme.colors.onSurfaceVariant,
-                )
-            }
-            CategoryPicker(
-                items = state.categoryItems,
-                selectedKey = state.selectedCategoryKey,
-                onSelect = thenKeys { viewModel.toggleCategory(if (it.key == EntryUiMapper.NO_CATEGORY_KEY) null else CategoryId(Uuid.parse(it.key))) },
-                onShowAll = { onOpenPage(EntryPage.Categories) },
-            )
-            if (state.refundNote != null) {
+            } else if (post == null) {
+                MtSegmentedButton(kindOptions, state.kindIndex, onSelect = thenKeys { viewModel.setKind(EntryKind.entries[it]) })
+            } else {
                 Row(horizontalArrangement = Arrangement.spacedBy(Spacing.space2), verticalAlignment = Alignment.CenterVertically) {
-                    MtIcon("undo", size = 16.dp, tint = MonetaTheme.colors.onSurfaceVariant)
-                    Text(state.refundNote, style = MonetaTheme.typography.bodySmall, color = MonetaTheme.colors.onSurfaceVariant)
+                    PlannedBadge(post.badge)
+                    Text(post.planText, style = MonetaTheme.typography.bodySmall, color = MonetaTheme.colors.onSurfaceVariant)
                 }
             }
-        }
-        if (state.futureNote != null) FutureNote(state.futureNote)
-        FieldGroup {
-            if (state.showPayee) {
-                LinkField("storefront", state.payeeName, onClick = { onOpenPage(EntryPage.Payee) }, placeholder = "Получатель", hint = "из последних")
+            if (state.isFx) {
+                EntryFxContent(state, viewModel, keysFocus)
+            } else {
+                val foreign = state.foreign
+                if (foreign != null) {
+                    EntryCurrencyContent(state, foreign, viewModel, keysFocus, onPickCurrency = { currencySheet = true })
+                } else {
+                    AmountField(
+                        value = state.from.value,
+                        currency = state.from.currency,
+                        label = state.from.label,
+                        labelEnd = state.from.labelEnd,
+                        labelEndNegative = state.from.labelEndNegative,
+                        footer = state.from.envelope?.label,
+                        footerEnd = state.from.envelope?.amount,
+                        footerNegative = state.from.envelope?.negative == true,
+                        kind = state.from.kind,
+                        hint = state.from.hint,
+                        showCaret = state.keypadVisible,
+                        caret = state.from.caret,
+                        onCaret = { position ->
+                            focusManager.clearFocus()
+                            keysFocus.requestFocus()
+                            viewModel.placeCaret(AmountSlot.From, state.from.value, position)
+                        },
+                        modifier = Modifier.clickable {
+                            focusManager.clearFocus()
+                            keysFocus.requestFocus()
+                            viewModel.openKeypad()
+                        },
+                        currencyContent = state.currencyChip?.let { chip ->
+                            { MtFilterChip(chip.label, selected = false, onClick = { currencySheet = true }, dropdown = true) }
+                        },
+                    )
+                }
+                if (!drawn) {
+                    EntryWideAccounts(state, viewModel, keysFocus)
+                } else if (state.kind == EntryKind.Transfer) {
+                    AccountRowLabel("Откуда", state.fromBalance)
+                    AccountChips(state.fromAccounts, thenKeys(viewModel::selectAccount))
+                    AccountRowLabel("Куда", state.toBalance)
+                    AccountChips(state.toAccounts, thenKeys(viewModel::selectToAccount))
+                } else {
+                    AccountChips(state.fromAccounts, thenKeys(viewModel::selectAccount), state.showMoreAccounts) {
+                        viewModel.expandAccounts()
+                        keysFocus.requestFocus()
+                    }
+                }
             }
-            if (state.showTags) TagsField(state.tagLabels, onClick = { onOpenPage(EntryPage.Tags) })
-            TextInputField(
-                "notes",
-                state.comment,
-                viewModel::setComment,
-                modifier = Modifier
-                    .onFocusChanged { viewModel.onCommentFocus(it.hasFocus) }
-                    // Esc in the comment leaves the field, as a text field does elsewhere; the next one closes the screen.
-                    .onPreviewKeyEvent { event ->
-                        if (!keysFocus.enabled || event.key != Key.Escape) return@onPreviewKeyEvent false
-                        // On the press: from the input of a web field the release does not arrive.
-                        if (event.type == KeyEventType.KeyDown) leaveComment()
-                        true
-                    },
-                placeholder = "Комментарий",
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { if (drawn) leaveComment() else saveFromComment() }),
-            )
+            state.goalRow?.let { if (drawn) GoalRow(it, thenKeys(viewModel::selectGoal)) else EntryWideGoal(it, thenKeys(viewModel::selectGoal)) }
+            // Right under the amount: the form scrolls above the keypad, and the switch must not hide below the fold.
+            if (state.post?.switchVisible == true) {
+                SwitchRow(
+                    title = "Новая сумма для следующих",
+                    checked = state.post.switchOn,
+                    onCheckedChange = thenKeys(viewModel::setRememberAmount),
+                    subtitle = state.post.switchSubtitle,
+                )
+            }
+            val comment = Modifier
+                .onFocusChanged { viewModel.onCommentFocus(it.hasFocus) }
+                // Esc in the comment leaves the field, as a text field does elsewhere; the next one closes the screen.
+                .onPreviewKeyEvent { event ->
+                    // Where the field has no «Готово» of a keyboard, Enter is read here.
+                    val enter = !drawn && (event.key == Key.Enter || event.key == Key.NumPadEnter)
+                    if (enter) {
+                        if (event.type == KeyEventType.KeyDown) saveFromComment()
+                        return@onPreviewKeyEvent true
+                    }
+                    if (!keysFocus.enabled || event.key != Key.Escape) return@onPreviewKeyEvent false
+                    // On the press: from the input of a web field the release does not arrive.
+                    if (event.type == KeyEventType.KeyDown) leaveComment()
+                    true
+                }
+            if (!drawn) {
+                EntryWideDetails(state, viewModel, keysFocus, comment, onPayee = { onOpenPage(EntryPage.Payee) }, onTags = { onOpenPage(EntryPage.Tags) }, onDate, onNewCategory)
+            }
+            if (drawn && state.categoryMode != CategoryMode.None) {
+                if (state.categoryMode == CategoryMode.TransferOptional) {
+                    Text(
+                        "Из какого конверта",
+                        style = MonetaTheme.typography.labelMedium,
+                        color = MonetaTheme.colors.onSurfaceVariant,
+                    )
+                }
+                CategoryPicker(
+                    items = state.categoryItems,
+                    selectedKey = state.selectedCategoryKey,
+                    onSelect = thenKeys { viewModel.toggleCategory(if (it.key == EntryUiMapper.NO_CATEGORY_KEY) null else CategoryId(Uuid.parse(it.key))) },
+                    onShowAll = { onOpenPage(EntryPage.Categories) },
+                )
+                if (state.refundNote != null) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(Spacing.space2), verticalAlignment = Alignment.CenterVertically) {
+                        MtIcon("undo", size = 16.dp, tint = MonetaTheme.colors.onSurfaceVariant)
+                        Text(state.refundNote, style = MonetaTheme.typography.bodySmall, color = MonetaTheme.colors.onSurfaceVariant)
+                    }
+                }
+            }
+            if (drawn && state.futureNote != null) FutureNote(state.futureNote)
+            if (drawn) FieldGroup {
+                if (state.showPayee) {
+                    LinkField("storefront", state.payeeName, onClick = { onOpenPage(EntryPage.Payee) }, placeholder = "Получатель", hint = "из последних")
+                }
+                if (state.showTags) TagsField(state.tagLabels, onClick = { onOpenPage(EntryPage.Tags) })
+                TextInputField(
+                    "notes",
+                    state.comment,
+                    viewModel::setComment,
+                    keepsTyped = true,
+                    modifier = comment,
+                    placeholder = "Комментарий",
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { leaveComment() }),
+                )
+            }
+            state.recorded?.let { RecordedLine(it) }
+            if (showDelete) DeleteOperationButton(viewModel::delete, Modifier.offset(x = (-12).dp))
         }
-        state.recorded?.let { RecordedLine(it) }
-        if (showDelete) DeleteOperationButton(viewModel::delete, Modifier.offset(x = (-12).dp))
     }
     val thenClose = {
         currencySheet = false
@@ -695,6 +748,18 @@ internal fun AccountChips(
 }
 
 @Composable
+internal fun ColumnHeader(
+    inColumn: Boolean,
+    title: String,
+    onClose: () -> Unit,
+    dateChip: String? = null,
+    onDate: () -> Unit = {},
+) {
+    // In the right column — the header of its cards.
+    if (inColumn) MtCardHeader(title, onClose) else EntryHeader(title, onClose, dateChip, onDate)
+}
+
+@Composable
 internal fun EntryHeader(
     title: String,
     onClose: () -> Unit,
@@ -708,14 +773,7 @@ internal fun EntryHeader(
         horizontalArrangement = Arrangement.spacedBy(Spacing.space1),
     ) {
         HeaderButton("close", "Закрыть", onClose)
-        Text(
-            title,
-            style = MonetaTheme.typography.titleLarge.copy(fontSize = 18.sp, lineHeight = 26.sp),
-            color = colors.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
+        HeaderTitle(title, Modifier.weight(1f))
         if (dateChip != null) {
             MtFilterChip("\u00A0$dateChip\u00A0", selected = false, onClick = onDate, leadingIcon = "calendar_today", compact = true)
             Box(Modifier.size(Spacing.space2))
@@ -723,10 +781,25 @@ internal fun EntryHeader(
     }
 }
 
+/** Beside «Сегодня» a long title gives up its size before its letters. */
+@Composable
+private fun HeaderTitle(title: String, modifier: Modifier) {
+    val style = MonetaTheme.roles.nav.copy(color = MonetaTheme.colors.onSurface)
+    val measurer = rememberTextMeasurer()
+    BoxWithConstraints(modifier) {
+        val whole = measurer.measure(title, style, softWrap = false, maxLines = 1).size.width
+        val fitted = if (whole <= constraints.maxWidth) 1f else constraints.maxWidth / whole.toFloat() * 0.98f
+        val size = maxOf(style.fontSize.value * fitted, MIN_TITLE_SIZE).sp
+        Text(title, style = style.copy(fontSize = size), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+private const val MIN_TITLE_SIZE = 18f
+
 @Composable
 private fun HeaderButton(icon: String, description: String, onClick: () -> Unit) {
     Box(
-        Modifier.size(40.dp).clip(MtShapes.full).clickable(role = Role.Button, onClick = onClick),
+        Modifier.size(48.dp).clip(MtShapes.full).clickable(role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) { MtIcon(icon, contentDescription = description, tint = MonetaTheme.colors.onSurface) }
 }

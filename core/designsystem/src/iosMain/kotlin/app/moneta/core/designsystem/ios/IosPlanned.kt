@@ -12,6 +12,10 @@ class IosPlanned(
     val ruleId: String,
     val date: String,
     val title: String,
+    val icon: String,
+    /** «ждёт с 27 дек», «сегодня» or the date to come. */
+    val badge: String,
+    val late: Boolean,
     val amount: String,
     val spokenAmount: String,
     val lines: List<IosPlannedLine>,
@@ -26,10 +30,13 @@ class IosPlanned(
             return IosPlanned(
                 ruleId = key.recurringOperationId.value.toString(),
                 date = key.date.toString(),
-                title = sheet.title.substringAfterLast(" / "),
+                title = sheet.title,
+                icon = sheet.icon,
+                badge = sheet.badge,
+                late = sheet.late,
                 amount = amount,
                 spokenAmount = spokenAmount(amount),
-                lines = sheet.lines.mapIndexed { index, line -> IosPlannedLine(line.label, line.value, late = index == 0 && key.date < today) },
+                lines = sheet.lines.map { IosPlannedLine(it.label, it.value) },
                 repeats = sheet.ruleText?.let(::wholeOrdinals),
                 movable = sheet.ruleText == null && key.date > today,
             )
@@ -37,7 +44,7 @@ class IosPlanned(
     }
 }
 
-class IosPlannedLine(val label: String, val value: String, val late: Boolean)
+class IosPlannedLine(val label: String, val value: String)
 
 /** The sign an amount of this kind is written with. */
 val AmountKind.sign: AmountSign

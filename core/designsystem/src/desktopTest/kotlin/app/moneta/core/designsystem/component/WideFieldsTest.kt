@@ -1,5 +1,6 @@
 package app.moneta.core.designsystem.component
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -23,6 +24,50 @@ class WideFieldsTest {
     private fun form(content: @androidx.compose.runtime.Composable (MtFormState) -> Unit) = TestScreen {
         val state = rememberMtFormState()
         MtCardForm("Счёт", dirty = true, onSave = { log += "save" }, onClose = {}, state = state) { content(state) }
+    }
+
+    @Test
+    fun `WHEN labels stand at the start EXPECT the label left of its field, and above it by default`() {
+        // Prepare
+        val expected = listOf(false to true, true to false)
+
+        // Do
+        val actual = listOf(MtFormLabels.Start, MtFormLabels.Above).map { labels ->
+            TestScreen {
+                CompositionLocalProvider(LocalFormLabels provides labels) {
+                    MtTextFormField("Название", "", {}, placeholder = "Карта")
+                }
+            }.use {
+                val label = it.bounds("Название")
+                val field = it.bounds("Карта")
+                (label.bottom <= field.top) to (label.right <= field.left)
+            }
+        }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN labels stand at the start EXPECT «Отмена» then «Сохранить» at the right, and «Сохранить» first by default`() {
+        // Prepare
+        val expected = listOf(listOf(true, true), listOf(false, false))
+
+        // Do
+        val actual = listOf(MtFormLabels.Start, MtFormLabels.Above).map { labels ->
+            TestScreen {
+                CompositionLocalProvider(LocalFormLabels provides labels) {
+                    MtCardForm("Счёт", dirty = true, onSave = {}, onClose = {}) {}
+                }
+            }.use {
+                val cancel = it.bounds("Отмена")
+                val save = it.bounds("Сохранить")
+                listOf(cancel.right <= save.left, cancel.left > 500f)
+            }
+        }
+
+        // Check
+        assertEquals(expected, actual)
     }
 
     @Test

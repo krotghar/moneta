@@ -3,10 +3,8 @@ package app.moneta.core.designsystem.mapping
 import app.moneta.core.designsystem.component.AmountKind
 import app.moneta.core.designsystem.component.OperationAvatar
 import app.moneta.core.designsystem.component.iconName
-import app.moneta.core.designsystem.format.AmountSign
 import app.moneta.core.designsystem.format.RecurrenceText
 import app.moneta.core.designsystem.format.RuDates
-import app.moneta.core.designsystem.format.formatAmount
 import app.moneta.core.designsystem.icon.MtIcons
 import app.moneta.core.designsystem.text.Words
 import app.moneta.core.designsystem.theme.CategoryColor
@@ -42,8 +40,8 @@ data class PlannedRowUi(
     val color: CategoryColor = CategoryColor.Graphite,
 )
 
-/** A line of the planned sheet: icon, [label] with an optional small [caption] and the [value] on the right. */
-data class PlannedSheetLine(val icon: String, val label: String, val caption: String?, val value: String)
+/** A line of the planned sheet: icon, [label] and the [value] on the right. */
+data class PlannedSheetLine(val icon: String, val label: String, val value: String)
 
 /** Content of the planned sheet (`PlannedSheetContent`). */
 data class PlannedSheetUi(
@@ -54,7 +52,10 @@ data class PlannedSheetUi(
     val lines: List<PlannedSheetLine>,
     /** The link line: `каждый месяц, 10-го · без окончания`; `null` for a one-time rule, which has «Изменить» instead. */
     val ruleText: String?,
-    val hint: String,
+    /** «ждёт с 27 дек», «сегодня» or the date to come. */
+    val badge: String,
+    /** The date has passed and the occurrence still waits. */
+    val late: Boolean,
 )
 
 /** Names the mapping needs; accounts and categories are looked up by id. */
@@ -85,7 +86,7 @@ object PlannedOccurrenceUi {
      */
     fun row(occurrence: PlannedOccurrence, today: LocalDate, lookup: PlannedLookup, forAccount: AccountId? = null): PlannedRowUi? {
         val rule = occurrence.rule
-        val shape = shape(rule.details, rule.comment, lookup, forAccount) ?: return null
+        val shape = shape(rule.details, rule.comment, lookup, forAccount, withGroup = forAccount != null) ?: return null
         val due = occurrence.isDue(today)
         return PlannedRowUi(
             key = occurrence.key,
@@ -107,28 +108,28 @@ object PlannedOccurrenceUi {
     }
 
     /** The sheet of [occurrence]; `null` when an account of the rule is unknown. */
-    fun sheet(occurrence: PlannedOccurrence, lookup: PlannedLookup): PlannedSheetUi? {
+    fun sheet(occurrence: PlannedOccurrence, today: LocalDate, lookup: PlannedLookup): PlannedSheetUi? {
         val rule = occurrence.rule
         val details = rule.details
-        val shape = shape(details, rule.comment, lookup, forAccount = null) ?: return null
+        val shape = shape(details, rule.comment, lookup, forAccount = null, withGroup = false) ?: return null
         val lines = buildList {
-            add(PlannedSheetLine("event", "Дата", if (rule.isOneTime) null else "по правилу", RuDates.dayWithWeekday(occurrence.date)))
+            add(PlannedSheetLine("event", "Дата", RuDates.dayWithWeekday(occurrence.date)))
             when (details) {
                 is OperationDetails.Transfer -> {
-                    add(PlannedSheetLine("credit_card", "Со счёта", null, lookup.accounts.getValue(details.fromAccountId).name))
-                    add(PlannedSheetLine("credit_card", "На счёт", null, lookup.accounts.getValue(details.toAccountId).name))
+                    add(PlannedSheetLine("credit_card", "Со счёта", lookup.accounts.getValue(details.fromAccountId).name))
+                    add(PlannedSheetLine("credit_card", "На счёт", lookup.accounts.getValue(details.toAccountId).name))
                 }
                 is OperationDetails.Expense -> {
-                    add(PlannedSheetLine("credit_card", "Счёт", null, lookup.accounts.getValue(details.accountId).name))
-                    details.payeeId?.let(lookup.payees::get)?.let { add(PlannedSheetLine("storefront", "Получатель", null, it.name)) }
+                    add(PlannedSheetLine("credit_card", "Счёт", lookup.accounts.getValue(details.accountId).name))
+                    details.payeeId?.let(lookup.payees::get)?.let { add(PlannedSheetLine("storefront", "Получатель", it.name)) }
                 }
                 is OperationDetails.Income -> {
-                    add(PlannedSheetLine("credit_card", "Счёт", null, lookup.accounts.getValue(details.accountId).name))
-                    details.payeeId?.let(lookup.payees::get)?.let { add(PlannedSheetLine("storefront", "Отправитель", null, it.name)) }
+                    add(PlannedSheetLine("credit_card", "Счёт", lookup.accounts.getValue(details.accountId).name))
+                    details.payeeId?.let(lookup.payees::get)?.let { add(PlannedSheetLine("storefront", "Отправитель", it.name)) }
                 }
                 is OperationDetails.Debt -> {
-                    add(PlannedSheetLine("credit_card", "Счёт", null, lookup.accounts.getValue(details.accountId).name))
-                    lookup.payees[details.counterpartyId]?.let { add(PlannedSheetLine("storefront", "Контрагент", null, it.name)) }
+                    add(PlannedSheetLine("credit_card", "Счёт", lookup.accounts.getValue(details.accountId).name))
+                    lookup.payees[details.counterpartyId]?.let { add(PlannedSheetLine("storefront", "Контрагент", it.name)) }
                 }
             }
         }
@@ -139,19 +140,29 @@ object PlannedOccurrenceUi {
             amountKind = shape.kind,
             lines = lines,
             ruleText = if (rule.isOneTime) null else "${RecurrenceText.describe(rule.rule)}$SEPARATOR${RecurrenceText.ending(rule.rule)}",
-            hint = hint(details, lookup),
+            badge = if (occurrence.isDue(today)) RecurrenceText.dueBadge(occurrence.date, today) else RuDates.shortDate(occurrence.date, today),
+            late = occurrence.isDue(today) && occurrence.date < today,
         )
     }
 
     private class Shape(val title: String, val subtitle: String, val avatar: OperationAvatar, val amount: Money, val kind: AmountKind)
 
-    private fun shape(details: OperationDetails, comment: String?, lookup: PlannedLookup, forAccount: AccountId?): Shape? = when (details) {
+    private fun nameOf(category: Category, lookup: PlannedLookup, withGroup: Boolean): String =
+        if (withGroup) categoryPath(category, lookup.categories) else category.name
+
+    private fun shape(
+        details: OperationDetails,
+        comment: String?,
+        lookup: PlannedLookup,
+        forAccount: AccountId?,
+        withGroup: Boolean,
+    ): Shape? = when (details) {
         is OperationDetails.Expense -> {
             val account = lookup.accounts[details.accountId]
             val category = details.categoryId?.let(lookup.categories::get)
             account?.let {
                 Shape(
-                    title = category?.let { c -> categoryPath(c, lookup.categories) } ?: NO_CATEGORY,
+                    title = category?.let { c -> nameOf(c, lookup, withGroup) } ?: NO_CATEGORY,
                     subtitle = join(details.payeeId?.let(lookup.payees::get)?.name, it.name.unless(it.id == forAccount), comment),
                     avatar = avatar(category, lookup.categories),
                     amount = Money(details.amountMinor, it.currency),
@@ -164,7 +175,7 @@ object PlannedOccurrenceUi {
             val category = details.categoryId?.let(lookup.categories::get)
             account?.let {
                 Shape(
-                    title = category?.let { c -> categoryPath(c, lookup.categories) } ?: NO_CATEGORY,
+                    title = category?.let { c -> nameOf(c, lookup, withGroup) } ?: NO_CATEGORY,
                     subtitle = join(details.payeeId?.let(lookup.payees::get)?.name, it.name.unless(it.id == forAccount), comment),
                     avatar = avatar(category, lookup.categories),
                     amount = Money(details.amountMinor, it.currency),
@@ -185,7 +196,8 @@ object PlannedOccurrenceUi {
                 }
                 Shape(
                     title = "${from.name} → ${to.name}",
-                    subtitle = join(details.categoryId?.let(lookup.categories::get)?.let { categoryPath(it, lookup.categories) }, comment),
+                    subtitle = join(details.categoryId?.let(lookup.categories::get)?.let { nameOf(it, lookup, withGroup) }, comment)
+                        .ifEmpty { if (withGroup) "" else Words.TRANSFER },
                     avatar = OperationAvatar.Transfer,
                     amount = money,
                     kind = AmountKind.Transfer,
@@ -205,17 +217,6 @@ object PlannedOccurrenceUi {
                 )
             }
         }
-    }
-
-    /** The second sentence only for an expense with a category on a budget account: the envelope shows it. */
-    private fun hint(details: OperationDetails, lookup: PlannedLookup): String {
-        val base = "Пока не проведена, баланс счёта и бюджет не меняются."
-        if (details !is OperationDetails.Expense) return base
-        val account = lookup.accounts[details.accountId] ?: return base
-        val category = details.categoryId?.let(lookup.categories::get) ?: return base
-        if (!account.inBudget) return base
-        val amount = formatAmount(Money(details.amountMinor, account.currency), AmountSign.None)
-        return "$base У конверта «${category.name}» она видна справочно: «ожидается $amount»."
     }
 
     private fun avatar(category: Category?, byId: Map<CategoryId, Category>): OperationAvatar.Category =

@@ -18,6 +18,22 @@ class PlannedSheetButtonsTest {
     val swing = SwingThreadRule()
 
     @Test
+    fun `WHEN buttons of a repeating and of a one-time rule shown EXPECT their words`() {
+        // Prepare
+        val expected = listOf(listOf(true, true, false), listOf(true, true, true))
+
+        // Do
+        val actual = listOf(false, true).map { oneTime ->
+            TestScreen(width = 412, height = 200) { PlannedSheetButtons(oneTime, onPost = {}, onSkip = {}, onEdit = {}) }.use { screen ->
+                listOf("Провести", "Пропустить", "Изменить").map(screen::has)
+            }
+        }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN buttons of a repeating rule shown EXPECT both of the same height`() {
         // Prepare
         var post = Color.Unspecified

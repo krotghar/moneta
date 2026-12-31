@@ -38,23 +38,9 @@ struct EntryView: View {
                 .disabled(model.bar?.saving ?? false)
                 .asksToLeave(isPresented: $model.leaving) { dismiss() }
         }
-        if let bar = model.bar {
-            if bar.isEdit {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Сохранить", icon: "check", role: .confirm, action: model.screen.save).disabled(!bar.canSave || bar.saving)
-                }
-            } else {
-                ToolbarItem(placement: .primaryAction) {
-                    Button { model.choosingDate = true } label: {
-                        HStack(spacing: 5) {
-                            Image(mt: "calendar_today", size: 18)
-                            Text(bar.dateLabel)
-                        }
-                        .font(.subheadline.weight(.medium))
-                    }
-                        .tint(.primary)
-                        .accessibilityLabel("Дата, \(bar.dateLabel)")
-                }
+        if let bar = model.bar, bar.isEdit {
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Сохранить", icon: "check", role: .confirm, action: model.screen.save).disabled(!bar.canSave || bar.saving)
             }
         }
     }

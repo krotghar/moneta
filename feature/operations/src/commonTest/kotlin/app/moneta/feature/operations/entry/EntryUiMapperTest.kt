@@ -394,7 +394,7 @@ class EntryUiMapperTest {
     fun `WHEN card expense is in dollars EXPECT receipt and account fields with expense captions`() {
         // Prepare
         val expected = listOf(
-            AmountFieldUi("Сумма в чеке", "на чеке, в валюте покупки", "25", "$ USD", AmountFieldKind.Expense),
+            AmountFieldUi("Сумма в чеке", null, "25", "$ USD", AmountFieldKind.Expense),
             AmountFieldUi(
                 "Спишется со счёта",
                 "баланс ${formatAmount(Money(40_312_500, AMD), AmountSign.Auto)}",

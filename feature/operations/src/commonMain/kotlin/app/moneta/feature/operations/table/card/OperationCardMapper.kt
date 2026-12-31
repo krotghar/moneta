@@ -26,28 +26,24 @@ internal data class OperationCardUi(
     val amountNote: String?,
     /** «Куда» of a transfer. */
     val toAccount: String?,
-    /** «Внёс» and the name, or «Записано» and the moment when there is no family. */
-    val authorLabel: String,
-    val author: String,
+    /** «Добавил(а): Вера · 30 декабря, 14:20», without a family — «Записано …». */
+    val recorded: String,
     /** The envelope to show; `null` when the operation does not move one. */
     val envelopeTitle: String?,
 )
 
-/** «потрачено 32 000 ֏ из 50 000 ֏», «осталось 18 000 ֏» and the filled share of the bar. */
-internal data class EnvelopeUi(val spent: String, val left: String, val overspent: Boolean, val share: Float)
+/** «потрачено 32 000 ֏ из 50 000 ֏» and «осталось 18 000 ֏». */
+internal data class EnvelopeUi(val spent: String, val left: String, val overspent: Boolean)
 
 internal object OperationCardMapper {
 
     fun map(row: TableRow, operation: Operation, refs: TableRefs): OperationCardUi {
         val details = operation.details
         val assistant = if (operation.tagIds.any { refs.names.tags[it]?.name == ASSISTANT_TAG }) ", через помощника" else ""
-        val name = refs.authors[operation.meta.authorId]
-        val recorded = recordedText(operation.meta.createdAt, null, refs.today)
         return OperationCardUi(
             amountNote = amountNote(row, details, refs),
             toAccount = (details as? OperationDetails.Transfer)?.let { refs.names.accounts[it.toAccountId]?.name },
-            authorLabel = if (name != null) "Внёс" else recorded.substringBefore(' '),
-            author = (name ?: recorded.substringAfter(' ')) + assistant,
+            recorded = recordedText(operation.meta.createdAt, refs.authors[operation.meta.authorId], refs.today) + assistant,
             envelopeTitle = envelopeTitle(operation, refs),
         )
     }
@@ -61,7 +57,6 @@ internal object OperationCardMapper {
             spent = "потрачено ${formatAmount(spent, AmountSign.Auto)} из ${formatAmount(given, AmountSign.Auto)}",
             left = if (overspent) "перерасход ${formatAmount(-left, AmountSign.None)}" else "осталось ${formatAmount(left, AmountSign.None)}",
             overspent = overspent,
-            share = if (overspent) 1f else if (given.amountMinor <= 0) 0f else (spent.amountMinor.toFloat() / given.amountMinor).coerceIn(0f, 1f),
         )
     }
 

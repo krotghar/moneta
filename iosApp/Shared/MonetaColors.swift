@@ -12,6 +12,10 @@ extension Color {
     static let overContainer = Color(light: 0xFFDAD6, dark: 0x93000A)
     static let onOverContainer = Color(light: 0x410002, dark: 0xFFDAD6)
     static let warning = Color(light: 0x8A5A00, dark: 0xF3BD4E)
+    static let planned = Color(light: 0x9A4A12, dark: 0xFFB68A)
+    static let onPlanned = Color(light: 0xFFFFFF, dark: 0x542100)
+    static let plannedContainer = Color(light: 0xFFDBC8, dark: 0x773200)
+    static let onPlannedContainer = Color(light: 0x331200, dark: 0xFFDBC8)
     static let keyboard = Color(light: 0xD7D9DE, dark: 0x404045)
 
     init(light: UInt32, dark: UInt32) {

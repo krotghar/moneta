@@ -177,7 +177,7 @@ private val StepperHeight = 32.dp
  */
 fun nativeKeyboard(action: ImeAction): KeyboardOptions = KeyboardOptions(imeAction = action, autoCorrectEnabled = false)
 
-/** The search field of a list with «Отмена»; [takesFocus] — it has just been opened, not scrolled back into view. */
+/** The search field of a list with the cross that closes it; [takesFocus] — it has just been opened, not scrolled back into view. */
 @Composable
 fun SearchField(text: String, onText: (String) -> Unit, placeholder: String, onCancel: () -> Unit, modifier: Modifier = Modifier, takesFocus: () -> Boolean) {
     val colors = IosTheme.colors
@@ -185,9 +185,9 @@ fun SearchField(text: String, onText: (String) -> Unit, placeholder: String, onC
     val focus = remember { FocusRequester() }
     val keyboard = LocalFocusManager.current
     LaunchedEffect(Unit) { if (takesFocus()) focus.requestFocus() }
-    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         Row(
-            Modifier.weight(1f).clip(CircleShape).background(colors.fill).heightIn(min = 44.dp).padding(horizontal = 14.dp),
+            Modifier.weight(1f).clip(CircleShape).background(colors.fill).heightIn(min = 44.dp).padding(start = 14.dp, end = if (text.isEmpty()) 14.dp else 0.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -210,17 +210,22 @@ fun SearchField(text: String, onText: (String) -> Unit, placeholder: String, onC
             )
             if (text.isNotEmpty()) {
                 Box(
-                    Modifier.size(28.dp).clickable(interactionSource = null, indication = null) { onText("") }.semantics { contentDescription = "Очистить" },
+                    Modifier.size(44.dp).clickable(interactionSource = null, indication = null) { onText("") }.semantics { contentDescription = "Очистить" },
                     contentAlignment = Alignment.Center,
                 ) { MtIcon("close", size = 20.dp, tint = colors.secondary) }
             }
         }
         Box(
-            Modifier.heightIn(min = 44.dp).clickable(interactionSource = null, indication = null, role = Role.Button) {
-                keyboard.clearFocus()
-                onCancel()
-            },
+            Modifier
+                .size(44.dp)
+                .clip(CircleShape)
+                .background(colors.fill)
+                .clickable(interactionSource = null, indication = null, role = Role.Button) {
+                    keyboard.clearFocus()
+                    onCancel()
+                }
+                .semantics { contentDescription = "Закрыть поиск" },
             contentAlignment = Alignment.Center,
-        ) { IosText("Отмена", style, colors.tint) }
+        ) { MtIcon("close", size = 20.dp, tint = colors.label) }
     }
 }

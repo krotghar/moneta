@@ -42,7 +42,6 @@ private val cardId = AccountId(Uuid.parse("00000000-0000-0000-0000-0000000000a1"
 private val depositId = AccountId(Uuid.parse("00000000-0000-0000-0000-0000000000a2"))
 private val card = Account(cardId, "Карта Ameria", AccountType.CARD, amd, true, false, Money(0, amd), LocalDate(2026, 1, 1), null, null, meta)
 private val deposit = card.copy(id = depositId, name = "Вклад", type = AccountType.DEPOSIT, inBudget = false)
-private val offBudgetCard = card.copy(inBudget = false)
 
 private val housingId = CategoryId(Uuid.parse("00000000-0000-0000-0000-0000000000c1"))
 private val rentId = CategoryId(Uuid.parse("00000000-0000-0000-0000-0000000000c2"))
@@ -52,7 +51,6 @@ private val landlordId = PayeeId(Uuid.parse("00000000-0000-0000-0000-0000000000b
 private val landlord = Payee(landlordId, "Арендодатель", null, meta)
 
 private val lookup = PlannedLookup.of(listOf(card, deposit), listOf(housing, rent), listOf(landlord))
-private val offBudgetLookup = PlannedLookup.of(listOf(offBudgetCard), listOf(housing, rent), listOf(landlord))
 
 private val rentRule = RecurringOperation(
     id = RecurringOperationId(Uuid.parse("00000000-0000-0000-0000-0000000000e1")),
@@ -66,7 +64,6 @@ private val transferRule = rentRule.copy(details = OperationDetails.Transfer(car
 private val debtRule = rentRule.copy(details = OperationDetails.Debt(cardId, 250_000, DebtDirection.GIVEN, landlordId))
 private val incomeRule = rentRule.copy(details = OperationDetails.Income(cardId, 650_000, null, landlordId))
 private val oneTimeRule = rentRule.copy(rule = RecurrenceRule(december10, null, PeriodUnit.DAY, 1, count = 1))
-private val uncategorizedRule = rentRule.copy(details = OperationDetails.Expense(cardId, 250_000, null, null))
 
 class PlannedOccurrenceUiTest {
 
@@ -134,13 +131,49 @@ class PlannedOccurrenceUiTest {
     }
 
     @Test
-    fun `WHEN rule is an expense with category and payee EXPECT category path as title and payee with account as subtitle`() {
+    fun `WHEN rule is an expense with category and payee EXPECT category name as title and payee with account as subtitle`() {
         // Prepare
-        val expected = "Жильё / Аренда" to "Арендодатель · Карта Ameria"
+        val expected = "Аренда" to "Арендодатель · Карта Ameria"
 
         // Do
         val row = PlannedOccurrenceUi.row(PlannedOccurrence(rentRule, december10), today, lookup)!!
         val actual = row.title to row.subtitle
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN occurrence is drawn in the account card EXPECT the title with its group`() {
+        // Prepare
+        val expected = "Жильё / Аренда"
+
+        // Do
+        val actual = PlannedOccurrenceUi.row(PlannedOccurrence(rentRule, december10), today, lookup, forAccount = cardId)!!.title
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN sheet is built EXPECT category name without the group`() {
+        // Prepare
+        val expected = "Аренда"
+
+        // Do
+        val actual = PlannedOccurrenceUi.sheet(PlannedOccurrence(rentRule, december10), today, lookup)!!.title
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN transfer has nothing to say under it EXPECT the word of its kind`() {
+        // Prepare
+        val expected = "Перевод"
+
+        // Do
+        val actual = PlannedOccurrenceUi.row(PlannedOccurrence(transferRule, december10), today, lookup)!!.subtitle
 
         // Check
         assertEquals(expected, actual)
@@ -231,53 +264,44 @@ class PlannedOccurrenceUiTest {
     }
 
     @Test
-    fun `WHEN expense with category is on a budget account EXPECT hint names the envelope`() {
-        // Prepare
-        val expected = "Пока не проведена, баланс счёта и бюджет не меняются. У конверта «Аренда» она видна справочно: «ожидается 2\u2006\u2060500\u00A0֏»."
-
-        // Do
-        val actual = PlannedOccurrenceUi.sheet(PlannedOccurrence(rentRule, december10), lookup)!!.hint
-
-        // Check
-        assertEquals(expected, actual)
-    }
-
-    @Test
-    fun `WHEN account is off budget EXPECT hint without the envelope`() {
-        // Prepare
-        val expected = "Пока не проведена, баланс счёта и бюджет не меняются."
-
-        // Do
-        val actual = PlannedOccurrenceUi.sheet(PlannedOccurrence(rentRule, december10), offBudgetLookup)!!.hint
-
-        // Check
-        assertEquals(expected, actual)
-    }
-
-    @Test
-    fun `WHEN expense has no category EXPECT hint without the envelope`() {
-        // Prepare
-        val expected = "Пока не проведена, баланс счёта и бюджет не меняются."
-
-        // Do
-        val actual = PlannedOccurrenceUi.sheet(PlannedOccurrence(uncategorizedRule, december10), lookup)!!.hint
-
-        // Check
-        assertEquals(expected, actual)
-    }
-
-    @Test
     fun `WHEN sheet of a monthly rent is built EXPECT lines and rule link of the canvas`() {
         // Prepare
         val expected = listOf(
-            PlannedSheetLine("event", "Дата", "по правилу", "10 декабря, чт"),
-            PlannedSheetLine("credit_card", "Счёт", null, "Карта Ameria"),
-            PlannedSheetLine("storefront", "Получатель", null, "Арендодатель"),
+            PlannedSheetLine("event", "Дата", "10 декабря, чт"),
+            PlannedSheetLine("credit_card", "Счёт", "Карта Ameria"),
+            PlannedSheetLine("storefront", "Получатель", "Арендодатель"),
         ) to "каждый месяц, 10-го · без окончания"
 
         // Do
-        val sheet = PlannedOccurrenceUi.sheet(PlannedOccurrence(rentRule, december10), lookup)!!
+        val sheet = PlannedOccurrenceUi.sheet(PlannedOccurrence(rentRule, december10), today, lookup)!!
         val actual = sheet.lines to sheet.ruleText
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN sheet of an overdue occurrence is built EXPECT the badge since the date marked late`() {
+        // Prepare
+        val expected = "ждёт с 28 ноя" to true
+
+        // Do
+        val sheet = PlannedOccurrenceUi.sheet(PlannedOccurrence(rentRule, november28), today, lookup)!!
+        val actual = sheet.badge to sheet.late
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN sheet of an occurrence of today and of a coming one is built EXPECT the word and the date and neither late`() {
+        // Prepare
+        val expected = listOf("сегодня" to false, "10 дек" to false)
+
+        // Do
+        val actual = listOf(today, december10).map { date ->
+            PlannedOccurrenceUi.sheet(PlannedOccurrence(rentRule, date), today, lookup)!!.let { it.badge to it.late }
+        }
 
         // Check
         assertEquals(expected, actual)
@@ -310,18 +334,6 @@ class PlannedOccurrenceUiTest {
     }
 
     @Test
-    fun `WHEN rule is a debt EXPECT sheet hint without the manual posting remark`() {
-        // Prepare
-        val expected = "Пока не проведена, баланс счёта и бюджет не меняются."
-
-        // Do
-        val actual = PlannedOccurrenceUi.sheet(PlannedOccurrence(debtRule, november28), lookup)!!.hint
-
-        // Check
-        assertEquals(expected, actual)
-    }
-
-    @Test
     fun `WHEN one-time rule waits in the future EXPECT its date as badge`() {
         // Prepare
         val expected = "10 дек"
@@ -334,16 +346,16 @@ class PlannedOccurrenceUiTest {
     }
 
     @Test
-    fun `WHEN sheet of a one-time rule is built EXPECT no rule caption and no rule link`() {
+    fun `WHEN sheet of a one-time rule is built EXPECT no rule link`() {
         // Prepare
         val expected = listOf(
-            PlannedSheetLine("event", "Дата", null, "10 декабря, чт"),
-            PlannedSheetLine("credit_card", "Счёт", null, "Карта Ameria"),
-            PlannedSheetLine("storefront", "Получатель", null, "Арендодатель"),
+            PlannedSheetLine("event", "Дата", "10 декабря, чт"),
+            PlannedSheetLine("credit_card", "Счёт", "Карта Ameria"),
+            PlannedSheetLine("storefront", "Получатель", "Арендодатель"),
         ) to null
 
         // Do
-        val sheet = PlannedOccurrenceUi.sheet(PlannedOccurrence(oneTimeRule, december10), lookup)!!
+        val sheet = PlannedOccurrenceUi.sheet(PlannedOccurrence(oneTimeRule, december10), today, lookup)!!
         val actual = sheet.lines to sheet.ruleText
 
         // Check

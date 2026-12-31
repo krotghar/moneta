@@ -1,6 +1,20 @@
 package app.moneta.feature.operations.feed
 
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.text.font.FontWeight
+import app.moneta.core.designsystem.component.CategoryAvatar
+import app.moneta.core.designsystem.component.dashedBorder
+import app.moneta.core.designsystem.content.FoundContent
+import app.moneta.core.designsystem.content.MtEmpty
+import app.moneta.core.designsystem.content.OperationRowContent
+import app.moneta.core.designsystem.content.OperationRowUi
+import app.moneta.core.designsystem.content.PlannedRowContent
+import app.moneta.core.designsystem.content.PlannedRowUiContent
+import app.moneta.core.designsystem.content.content
+import app.moneta.core.designsystem.mapping.CategoryVisual
 import androidx.compose.foundation.horizontalScroll
 import app.moneta.core.designsystem.text.SectionName
 import app.moneta.core.designsystem.text.Words
@@ -38,7 +52,6 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.input.ImeAction
 import app.moneta.core.designsystem.component.ButtonVariant
 import app.moneta.core.designsystem.component.MtButton
-import app.moneta.core.designsystem.theme.withCurrencyGlyphs
 import kotlinx.coroutines.delay
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.IconButton
@@ -62,19 +75,17 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.moneta.core.designsystem.component.ListHeader
 import app.moneta.core.designsystem.component.MtFilterChip
 import app.moneta.core.designsystem.component.MtShortcuts
 import app.moneta.core.designsystem.component.MtSkeleton
-import app.moneta.core.designsystem.component.OperationRow
-import app.moneta.core.designsystem.component.PlannedOperationRow
 import app.moneta.core.designsystem.component.PlannedSheetContent
 import app.moneta.core.designsystem.icon.MtIcon
 import app.moneta.core.designsystem.theme.MonetaTheme
@@ -131,8 +142,8 @@ private const val SEARCH_DELAY_MILLIS = 250L
 private const val FAB_SPACE_KEY = "fab-space"
 private val FAB_SPACE = 88.dp
 
-/** Above the «+» of the shell; the snackbar of a deleted operation lies under it. */
-private val SNACKBAR_BOTTOM = 88.dp
+/** The host of the snackbars of the shell, where there is one. */
+val LocalShellSnackbar = staticCompositionLocalOf<SnackbarHostState?> { null }
 
 /** On a wide window «Вернуть» of the undo history stands at the right of it. */
 private val WIDE_SNACKBAR_BOTTOM = 20.dp
@@ -159,8 +170,11 @@ internal data class FeedStart(
 @Composable
 internal fun FeedRoute(navigator: Navigator, start: FeedStart = FeedStart()) {
     val syncViewModel = koinViewModel<SyncButtonViewModel>()
-    val snackbar = remember { SnackbarHostState() }
-    LaunchedEffect(syncViewModel) {
+    val shell = LocalShellSnackbar.current.takeUnless { isWideLayout() }
+    val own = remember { SnackbarHostState() }
+    // On a phone under the shell the messages share its host: a new one closes the one before it.
+    val snackbar = shell ?: own
+    LaunchedEffect(syncViewModel, snackbar) {
         syncViewModel.events.collect { event ->
             when (event) {
                 // A snackbar suspends until it closes; the host queues them, so the collector must not wait.
@@ -225,19 +239,18 @@ internal fun FeedRoute(navigator: Navigator, start: FeedStart = FeedStart()) {
         main = {
             Box(Modifier.fillMaxSize()) {
                 if (host != null && lines != null && table != null) {
-                    OperationsTable(host, lines, table, onRecurring = { navigator.navigateTo(RecurringRoute) })
+                    OperationsTable(host, lines, table, onRecurring = { navigator.navigateTo(RecurringRoute) }, onNew = { requests.newOperation() })
                     TableMenus(host, table as? TableUiState.Content)
                     MtShortcuts { lines.onShortcut(it) || host.onShortcut(it) }
                 } else {
                     PhoneFeed(navigator, start, syncViewModel, snackbar, card, FeedDetail.decode(detailText.value))
                 }
-                // On a phone above the chip «К сегодня» and the «+» of the shell.
                 val bottom = when {
-                    !wide -> SNACKBAR_BOTTOM
+                    !wide -> Spacing.space4
                     barShown -> WIDE_SNACKBAR_BOTTOM + BAR_STRIP
                     else -> WIDE_SNACKBAR_BOTTOM
                 }
-                FeedSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = bottom))
+                if (snackbar === own) FeedSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = bottom))
             }
         },
         card = { text ->
@@ -287,6 +300,7 @@ private fun PhoneFeed(
         viewModel.events.collect { event ->
             when (event) {
                 is FeedEvent.Skipped -> {
+                    snackbar.currentSnackbarData?.dismiss()
                     val result = snackbar.showSnackbar("Пропущено", actionLabel = "Вернуть", duration = SnackbarDuration.Short)
                     if (result == SnackbarResult.ActionPerformed) viewModel.unskip(event.key)
                 }
@@ -315,6 +329,7 @@ private fun PhoneFeed(
         onRecurringList = { navigator.navigateTo(RecurringRoute) },
         uncategorized = uncategorized,
         onOpenUncategorized = { navigator.navigateTo(UncategorizedRoute) },
+        onNew = { navigator.navigateTo(OperationEditorRoute()) },
         onPost = { navigator.navigateTo(postRoute(it, editPlanned = false)) },
         onSkip = viewModel::skip,
         onRule = { navigator.navigateTo(ruleRoute(it)) },
@@ -364,6 +379,7 @@ private fun FeedScreen(
     onRecurringList: () -> Unit,
     uncategorized: UncategorizedUiState,
     onOpenUncategorized: () -> Unit,
+    onNew: () -> Unit,
     onPost: (OccurrenceKey) -> Unit,
     onSkip: (OccurrenceKey) -> Unit,
     onRule: (OccurrenceKey) -> Unit,
@@ -411,8 +427,9 @@ private fun FeedScreen(
             is FeedUiState.Content -> {
                 uncategorized.total?.let { total ->
                     BudgetAlertRow(
-                        title = "${uncategorizedTitle(uncategorized.count, total)} — разобрать",
+                        title = uncategorizedTitle(uncategorized.count, total),
                         tone = BudgetAlertTone.Todo,
+                        singleLine = true,
                         onClick = onOpenUncategorized,
                         modifier = Modifier.padding(start = Spacing.space4, end = Spacing.space4, bottom = Spacing.space2),
                     )
@@ -421,7 +438,7 @@ private fun FeedScreen(
                 val found = state.found
                 if (found != null && !state.isEmpty) FoundBar(found)
                 FeedList(
-                    state, start, uncategorized.ids, onOpen, onLoadMore, onDelete, onPost, onSkip, onRule, onEdit,
+                    state, start, uncategorized.ids, onOpen, onNew, onLoadMore, onDelete, onPost, onSkip, onRule, onEdit,
                     onResetAll = {
                         searching = false
                         query = ""
@@ -449,12 +466,19 @@ private fun FilterChips(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (filter.hasChips) {
-            MtButton("Сбросить", onResetChips, variant = ButtonVariant.Text)
+            MtFilterChip(
+                label = "Сбросить",
+                selected = false,
+                onClick = onResetChips,
+                modifier = Modifier.minimumInteractiveComponentSize(),
+                compact = true,
+                leadingIcon = "filter_alt_off",
+            )
         }
-        FilterChip(state.chips.month, filter.month != null, state.menus.months, "Месяц", "Всё время", onMonth)
-        FilterChip(state.chips.account, filter.accountId != null, state.menus.accounts, "Счёт", "Все счета", onAccount)
-        FilterChip(state.chips.category, filter.categoryId != null, state.menus.categories, "Категория", "Все категории", onCategory)
-        FilterChip(state.chips.tag, filter.tagId != null, state.menus.tags, "Метка", "Все метки", onTag)
+        FilterChip(state.chips.month, filter.month, state.menus.months, "Месяц", "Всё время", onMonth)
+        FilterChip(state.chips.account, filter.accountId, state.menus.accounts, "Счёт", "Все счета", onAccount)
+        FilterChip(state.chips.category, filter.categoryId, state.menus.categories, "Категория", "Все категории", onCategory)
+        FilterChip(state.chips.tag, filter.tagId, state.menus.tags, "Метка", "Все метки", onTag)
     }
 }
 
@@ -462,7 +486,7 @@ private fun FilterChips(
 @Composable
 private fun <T : Any> FilterChip(
     label: String,
-    selected: Boolean,
+    selected: T?,
     items: List<FilterItem<T>>,
     title: String,
     resetLabel: String,
@@ -471,7 +495,7 @@ private fun <T : Any> FilterChip(
     var open by remember { mutableStateOf(false) }
     MtFilterChip(
         label = label,
-        selected = selected,
+        selected = selected != null,
         onClick = { open = true },
         modifier = Modifier.minimumInteractiveComponentSize(),
         dropdown = true,
@@ -481,6 +505,7 @@ private fun <T : Any> FilterChip(
         FilterSheet(
             title = title,
             items = items,
+            selected = selected,
             resetLabel = resetLabel,
             onDismiss = { open = false },
             onPick = {
@@ -496,6 +521,7 @@ private fun <T : Any> FilterChip(
 private fun <T : Any> FilterSheet(
     title: String,
     items: List<FilterItem<T>>,
+    selected: T?,
     resetLabel: String,
     onDismiss: () -> Unit,
     onPick: (T?) -> Unit,
@@ -506,7 +532,7 @@ private fun <T : Any> FilterSheet(
         Text(
             title,
             modifier = Modifier.padding(horizontal = Spacing.space4, vertical = Spacing.space2),
-            style = MonetaTheme.typography.titleLarge,
+            style = MonetaTheme.roles.nav,
             color = MonetaTheme.colors.onSurface,
         )
         if (items.size > FilterChoices.SEARCH_FROM) {
@@ -514,14 +540,16 @@ private fun <T : Any> FilterSheet(
         }
         LazyColumn(Modifier.fillMaxWidth()) {
             if (text.isBlank()) {
-                item(key = "reset") { ChoiceRow(resetLabel, indented = false) { onPick(null) } }
+                item(key = "reset") { ChoiceRow(resetLabel, indented = false, chosen = selected == null) { onPick(null) } }
             }
             shown.forEachIndexed { index, item ->
                 val section = item.section
                 if (section != null && section != shown.getOrNull(index - 1)?.section) {
                     item(key = "section-$section") { ListHeader(title = section) }
                 }
-                item(key = "item-$index-${item.value}") { ChoiceRow(item.label, item.indented) { onPick(item.value) } }
+                item(key = "item-$index-${item.value}") {
+                    ChoiceRow(item.label, item.indented, chosen = item.value == selected, item.visual) { onPick(item.value) }
+                }
             }
             if (shown.isEmpty()) {
                 item(key = "none") {
@@ -539,17 +567,21 @@ private fun <T : Any> FilterSheet(
 }
 
 @Composable
-private fun ChoiceRow(label: String, indented: Boolean, onClick: () -> Unit) {
-    Text(
-        label,
-        modifier = Modifier
+private fun ChoiceRow(label: String, indented: Boolean, chosen: Boolean, visual: CategoryVisual? = null, onClick: () -> Unit) {
+    Row(
+        Modifier
             .fillMaxWidth()
-            .heightIn(min = 48.dp)
+            .heightIn(min = if (indented) 48.dp else 56.dp)
             .clickable(onClick = onClick)
-            .padding(start = if (indented) Spacing.space8 else Spacing.space4, end = Spacing.space4, top = 14.dp, bottom = 14.dp),
-        style = MonetaTheme.typography.bodyLarge,
-        color = MonetaTheme.colors.onSurface,
-    )
+            .semantics { selected = chosen }
+            .padding(start = if (indented) Spacing.space8 else Spacing.space4, end = Spacing.space6, top = Spacing.space2, bottom = Spacing.space2),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.space3),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (visual != null) CategoryAvatar(visual.icon, visual.color, size = 32.dp, iconSize = 18.dp)
+        Text(label, Modifier.weight(1f), style = MonetaTheme.roles.row, color = MonetaTheme.colors.onSurface)
+        if (chosen) MtIcon("check", tint = MonetaTheme.colors.primary)
+    }
 }
 
 /** The header in search mode: back, the field, clear. */
@@ -569,12 +601,14 @@ private fun SearchBar(text: String, onText: (String) -> Unit, onClose: () -> Uni
 }
 
 @Composable
-private fun SearchField(text: String, onText: (String) -> Unit, placeholder: String, modifier: Modifier = Modifier) {
+internal fun SearchField(text: String, onText: (String) -> Unit, placeholder: String, modifier: Modifier = Modifier) {
     val colors = MonetaTheme.colors
     Row(
         modifier.height(48.dp).clip(MtShapes.full).background(colors.surfaceContainerHigh).padding(start = Spacing.space4),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        MtIcon("search", size = 20.dp, tint = colors.onSurfaceVariant)
+        Spacer(Modifier.width(Spacing.space2))
         Box(Modifier.weight(1f)) {
             if (text.isEmpty()) {
                 Text(placeholder, style = MonetaTheme.typography.bodyLarge, color = colors.onSurfaceVariant, maxLines = 1)
@@ -602,28 +636,21 @@ private fun SearchField(text: String, onText: (String) -> Unit, placeholder: Str
 /** «Найдено 4 · −118 600 ֏» under the chips while a filter or the search is on. */
 @Composable
 private fun FoundBar(found: FoundLine) {
-    val colors = MonetaTheme.colors
-    Row(
+    Box(
         Modifier
             .fillMaxWidth()
             .padding(horizontal = Spacing.space4, vertical = Spacing.space1)
-            .clip(MtShapes.sm)
-            .background(colors.surfaceContainer)
-            .padding(horizontal = Spacing.space3, vertical = Spacing.space2),
-        verticalAlignment = Alignment.CenterVertically,
+            .clip(MtShapes.md)
+            .background(MonetaTheme.colors.surfaceContainerLow)
+            .padding(horizontal = Spacing.space3, vertical = 10.dp),
     ) {
-        Text(found.title, style = MonetaTheme.typography.bodyMedium, color = colors.onSurface, modifier = Modifier.weight(1f))
-        if (found.amounts != null) {
-            Text(
-                withCurrencyGlyphs(found.amounts),
-                style = MonetaTheme.amountTypography.small,
-                color = colors.onSurface,
-                maxLines = 1,
-                softWrap = false,
-            )
-        }
+        FoundContent(found.title, found.amounts, stacked = isStacked())
     }
 }
+
+/** With a large text a row lays out its parts in one column. */
+@Composable
+internal fun isStacked(): Boolean = LocalDensity.current.fontScale >= 1.5f
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -633,6 +660,7 @@ private fun FeedList(
     /** Operations waiting for a category (8.6): their rows carry the «разнести» badge. */
     todo: Set<OperationId>,
     onOpen: (OperationId) -> Unit,
+    onNew: () -> Unit,
     onLoadMore: () -> Unit,
     onDelete: (OperationId) -> Unit,
     onPost: (OccurrenceKey) -> Unit,
@@ -642,9 +670,10 @@ private fun FeedList(
     onResetAll: () -> Unit,
 ) {
     if (state.isEmpty) {
-        EmptyFeed(state.emptyTitle, onReset = if (state.filter.isActive) onResetAll else null)
+        EmptyFeed(state.emptyTitle, narrowed = state.filter.isActive, onReset = onResetAll, onNew = onNew)
         return
     }
+    val stacked = isStacked()
     var awaitingOpen by rememberSaveable { mutableStateOf(true) }
     val allItems = state.timeline.items
     val items = if (awaitingOpen) allItems else allItems.filterNot { it is FeedItem.Recurring && it.row.actionable }
@@ -705,7 +734,7 @@ private fun FeedList(
         LazyColumn(Modifier.fillMaxSize(), state = listState) {
             items(items, key = { it.key }) { item ->
                 when (item) {
-                    is FeedItem.Header -> ListHeader(title = item.title, trailing = item.total)
+                    is FeedItem.Header -> ListHeader(title = item.title, trailing = item.total, stacked = stacked)
                     is FeedItem.Awaiting -> ListHeader(
                         title = item.title,
                         modifier = Modifier
@@ -713,58 +742,23 @@ private fun FeedList(
                         icon = if (awaitingOpen) "expand_less" else "expand_more",
                         trailing = item.total,
                         planned = true,
+                        stacked = stacked,
                     )
                     is FeedItem.Anchor -> AnchorButton(item.title) { scope.launch { listState.animateScrollToItem(0) } }
                     is FeedItem.Recurring -> {
-                        val row = item.row
                         // «Провести» and «Пропустить» are in the sheet: the awaited rows are compact, as are the planned ones.
-                        PlannedOperationRow(
-                            title = row.title,
-                            subtitle = row.subtitle,
-                            icon = row.icon,
-                            badge = row.badge,
-                            amount = row.amount,
-                            onClick = { openedKey = item.key },
-                            onSkip = null,
-                            onPost = null,
-                            amountKind = row.amountKind,
-                            badgeLate = row.overdue,
-                        )
+                        PlannedFeedRow(item.row.content(), stacked) { openedKey = item.key }
                     }
                     is FeedItem.Future -> {
                         val row = item.row
                         SwipeToDelete(enabled = true, onDelete = { onDelete(row.operationId) }) {
-                            PlannedOperationRow(
-                                title = row.title,
-                                subtitle = row.subtitle,
-                                icon = row.icon,
-                                badge = row.badge,
-                                amount = row.amount,
-                                onClick = { onOpen(row.operationId) },
-                                onSkip = null,
-                                onPost = null,
-                                amountKind = row.amountKind,
-                            )
+                            PlannedFeedRow(row.content(), stacked) { onOpen(row.operationId) }
                         }
                     }
                     is FeedItem.Operation -> {
                         val row = item.row
                         SwipeToDelete(enabled = true, onDelete = { onDelete(row.operationId) }) {
-                            OperationRow(
-                                title = row.title,
-                                subtitle = row.subtitle,
-                                avatar = row.avatar,
-                                amount = row.amount,
-                                amountKind = row.amountKind,
-                                onClick = { onOpen(row.operationId) },
-                                secondaryAmount = row.secondary,
-                                secondaryPrefix = row.secondaryPrefix,
-                                subtitleIcon = row.subtitleIcon,
-                                tags = row.tags,
-                                reconciled = row.reconciled,
-                                alert = row.alert,
-                                todo = TODO_BADGE.takeIf { row.operationId in todo },
-                            )
+                            FeedOperationRow(row.content(TODO_BADGE.takeIf { row.operationId in todo }), stacked) { onOpen(row.operationId) }
                         }
                     }
                 }
@@ -811,12 +805,12 @@ private fun FollowAnchor(listState: LazyListState, index: Int, key: String?) {
 private fun AnchorButton(title: String, onClick: () -> Unit) {
     val planned = MonetaTheme.extendedColors.planned
     Row(
-        Modifier.fillMaxWidth().height(28.dp).clickable(onClick = onClick),
+        Modifier.fillMaxWidth().heightIn(min = 32.dp).clickable(onClick = onClick),
         horizontalArrangement = Arrangement.spacedBy(Spacing.space1, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         MtIcon("expand_less", size = 18.dp, tint = planned)
-        Text(title, style = MonetaTheme.typography.bodySmall, color = planned)
+        Text(title, style = MonetaTheme.roles.small.copy(fontWeight = FontWeight.Medium), color = planned)
     }
 }
 
@@ -826,19 +820,19 @@ private fun TodayChip(modifier: Modifier, onClick: () -> Unit) {
     val colors = MonetaTheme.colors
     Surface(
         onClick = onClick,
-        modifier = modifier.height(32.dp),
-        shape = MtShapes.sm,
+        modifier = modifier.height(40.dp),
+        shape = MtShapes.md,
         color = colors.secondaryContainer,
         contentColor = colors.onSecondaryContainer,
         shadowElevation = 6.dp,
     ) {
         Row(
-            Modifier.padding(horizontal = Spacing.space3),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            Modifier.padding(horizontal = Spacing.space4),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.space2),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            MtIcon("arrow_downward", size = 18.dp, tint = colors.onSecondaryContainer)
-            Text("К сегодня", style = MonetaTheme.typography.labelLarge, color = colors.onSecondaryContainer)
+            MtIcon("arrow_downward", size = 20.dp, tint = colors.onSecondaryContainer)
+            Text("К сегодня", style = MonetaTheme.roles.label, color = colors.onSecondaryContainer)
         }
     }
 }
@@ -880,28 +874,43 @@ private fun SwipeToDelete(enabled: Boolean, onDelete: () -> Unit, content: @Comp
 }
 
 @Composable
-private fun EmptyFeed(title: String, onReset: (() -> Unit)?) {
-    Column(
-        Modifier.fillMaxSize().padding(horizontal = Spacing.space6),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Text(
-            title,
-            style = MonetaTheme.typography.titleMedium,
-            color = MonetaTheme.colors.onSurface,
-            textAlign = TextAlign.Center,
-        )
-        if (onReset != null) {
-            MtButton("Сбросить фильтры", onReset, modifier = Modifier.padding(top = Spacing.space3), variant = ButtonVariant.Tonal)
+private fun EmptyFeed(title: String, narrowed: Boolean, onReset: () -> Unit, onNew: () -> Unit) {
+    MtEmpty(if (narrowed) "search_off" else "receipt_long", title, Modifier.fillMaxSize()) {
+        if (narrowed) {
+            MtButton("Сбросить фильтры", onReset, variant = ButtonVariant.Tonal)
         } else {
-            Text(
-                "Нажмите +, чтобы добавить",
-                modifier = Modifier.padding(top = Spacing.space1),
-                style = MonetaTheme.typography.bodyMedium,
-                color = MonetaTheme.colors.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-            )
+            MtButton("Новая операция", onNew)
         }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun FeedOperationRow(row: OperationRowUi, stacked: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 64.dp)
+            .combinedClickable(onClick = onClick)
+            .padding(horizontal = Spacing.space4, vertical = Spacing.space2),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        OperationRowContent(row, stacked)
+    }
+}
+
+/** The dashed frame of what is not posted yet. */
+@Composable
+private fun PlannedFeedRow(row: PlannedRowUiContent, stacked: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = Spacing.space2, vertical = Spacing.space1)
+            .clip(MtShapes.md)
+            .dashedBorder(1.5.dp, MonetaTheme.extendedColors.planned, MtShapes.md)
+            .clickable(onClick = onClick)
+            .padding(Spacing.space2),
+    ) {
+        PlannedRowContent(row, stacked)
     }
 }

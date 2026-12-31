@@ -3,6 +3,7 @@ package app.moneta.feature.operations.table.logic
 import app.moneta.core.designsystem.component.AmountKind
 import app.moneta.core.designsystem.component.OperationAvatar
 import app.moneta.core.designsystem.component.TagLabel
+import app.moneta.core.designsystem.content.OperationMark
 import app.moneta.core.designsystem.format.AmountSign
 import app.moneta.core.designsystem.format.RuDates
 import app.moneta.core.designsystem.format.formatAmount
@@ -24,11 +25,13 @@ import app.moneta.core.model.operation.categoryId
 import app.moneta.core.model.operation.payeeId
 import app.moneta.core.model.payee.Payee
 import app.moneta.core.model.recurring.PlannedOccurrence
+import app.moneta.core.model.recurring.RecurringOperationId
 import app.moneta.core.model.tag.Tag
 import app.moneta.core.model.tag.TagId
 import app.moneta.core.rates.Conversion
 import app.moneta.feature.operations.entry.logic.CategoryMode
 import app.moneta.feature.operations.feed.FeedDetail
+import app.moneta.feature.operations.feed.FeedMapper
 import app.moneta.feature.operations.feed.FeedRates
 import app.moneta.feature.operations.feed.FeedSearch
 import app.moneta.feature.operations.feed.FeedSums
@@ -47,6 +50,7 @@ internal class TableRefs(
     val rates: FeedRates?,
     val authors: Map<AuthorId, String>,
     val today: LocalDate,
+    val oneTimeRules: Set<RecurringOperationId> = emptySet(),
 ) {
     val names: FeedSearch.Names = FeedSearch.Names.of(accounts, categories, payees, tags)
     val sums: FeedSums = FeedSums(mainCurrency, rates)
@@ -81,6 +85,7 @@ internal class TableRow(
     val overdue: Boolean,
     val uncategorized: Boolean,
     private val today: LocalDate,
+    val mark: OperationMark? = null,
 ) {
     /** «28 янв», of another year «28.01.27»: with a name of the month it would not fit the column. */
     val dateText: String by lazy(LazyThreadSafetyMode.NONE) {
@@ -184,6 +189,7 @@ internal object TableRowMapper {
             overdue = false,
             uncategorized = uncategorized,
             today = refs.today,
+            mark = FeedMapper.markOf(operation, refs.names.categories, refs.oneTimeRules),
         )
     }
 

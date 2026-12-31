@@ -3,6 +3,8 @@ package app.moneta.feature.operations.entry.debt
 import app.moneta.core.rates.PrefillResult
 import app.moneta.core.rates.PrefillDirection
 import app.moneta.core.rates.AmountPrefill
+import app.moneta.core.model.category.CategoryKind
+import app.moneta.core.model.category.CategoryInput
 import app.moneta.core.model.money.Money
 import app.moneta.core.model.account.AccountId
 import app.cash.sqldelight.db.SqlDriver
@@ -129,6 +131,53 @@ class DebtEntryViewModelTest {
         viewModel.save()
         advanceUntilIdle()
         val actual = shown to operations.observeOperations().first().single().comment
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN only the comment of a debt is edited EXPECT the amount the side and the envelope kept`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val person = payees.create("Арам")
+        val food = categories.create(CategoryInput(null, "Еда", CategoryKind.EXPENSE, false, null, null))
+        val details = OperationDetails.Debt(card, 5_000, DebtDirection.GIVEN, person, food)
+        val id = operations.create(OperationInput(today, details, "обед", emptySet()))
+        val viewModel = viewModel(DebtEntryTarget.Edit(id))
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = Triple(true, details, "ужин")
+
+        // Do
+        viewModel.setComment("ужин")
+        advanceUntilIdle()
+        val edited = viewModel.edited.value
+        viewModel.save()
+        advanceUntilIdle()
+        val written = operations.observeOperations().first().single()
+        val actual = Triple(edited, written.details, written.comment)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the comment of a debt is emptied EXPECT none written`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val person = payees.create("Арам")
+        val id = operations.create(OperationInput(today, OperationDetails.Debt(card, 5_000, DebtDirection.GIVEN, person), "обед", emptySet()))
+        val viewModel = viewModel(DebtEntryTarget.Edit(id))
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected: String? = null
+
+        // Do
+        viewModel.setComment("")
+        viewModel.save()
+        advanceUntilIdle()
+        val actual = operations.observeOperations().first().single().comment
 
         // Check
         assertEquals(expected, actual)

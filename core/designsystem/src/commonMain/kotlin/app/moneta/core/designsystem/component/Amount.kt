@@ -102,7 +102,7 @@ internal fun AmountText(
     )
 }
 
-private fun AmountKind.sign(money: Money): AmountSign = when {
+internal fun AmountKind.sign(money: Money): AmountSign = when {
     this == AmountKind.Balance || money.amountMinor < 0 -> AmountSign.Auto
     this == AmountKind.Expense || this == AmountKind.PlannedExpense -> AmountSign.Minus
     this == AmountKind.Income || this == AmountKind.PlannedIncome -> AmountSign.Plus
@@ -110,7 +110,7 @@ private fun AmountKind.sign(money: Money): AmountSign = when {
 }
 
 @Composable
-private fun AmountKind.color(money: Money): Color {
+internal fun AmountKind.color(money: Money): Color {
     val extended = MonetaTheme.extendedColors
     return when (this) {
         AmountKind.Expense -> extended.amountExpense

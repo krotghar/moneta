@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -58,7 +57,6 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
@@ -76,6 +74,8 @@ import app.moneta.core.designsystem.component.WideIconButton
 import app.moneta.core.designsystem.component.WideSize
 import app.moneta.core.designsystem.component.denseHeight
 import app.moneta.core.designsystem.component.menuAnchor
+import app.moneta.core.designsystem.content.FoundContent
+import app.moneta.core.designsystem.content.MtEmpty
 import app.moneta.core.designsystem.format.RuDates
 import app.moneta.core.designsystem.format.ruPlural
 import app.moneta.core.designsystem.icon.MtIcon
@@ -83,6 +83,8 @@ import app.moneta.core.designsystem.table.MtEntryLine
 import app.moneta.core.designsystem.table.MtSort
 import app.moneta.core.designsystem.table.MtTable
 import app.moneta.core.designsystem.text.SectionName
+import app.moneta.core.designsystem.text.Words
+import app.moneta.core.designsystem.text.countLabel
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.theme.MtShapes
 import app.moneta.core.designsystem.theme.withCurrencyGlyphs
@@ -107,7 +109,14 @@ internal fun monthTitle(month: YearMonth): String = RuDates.monthName(month, cur
 
 /** The section «Операции» on a wide window: the month and the search, the filters, the table. */
 @Composable
-internal fun OperationsTable(host: TableHost, lines: LineHost, state: TableUiState, onRecurring: () -> Unit, modifier: Modifier = Modifier) {
+internal fun OperationsTable(
+    host: TableHost,
+    lines: LineHost,
+    state: TableUiState,
+    onRecurring: () -> Unit,
+    onNew: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val content = state as? TableUiState.Content
     Column(modifier.fillMaxSize()) {
         TableTitle(host, content, onRecurring)
@@ -118,6 +127,7 @@ internal fun OperationsTable(host: TableHost, lines: LineHost, state: TableUiSta
         FollowFilter(host, content.filter)
         KeepMarks(host, content)
         TableFilters(host, content)
+        if (content.narrowed && content.rows.isNotEmpty()) FoundPlate(content.totals)
         val window = LocalWindowLayout.current
         val widths = remember(window) { TableWidths.of(window) }
         val touch = LocalTouchInput.current
@@ -125,7 +135,7 @@ internal fun OperationsTable(host: TableHost, lines: LineHost, state: TableUiSta
         LaunchedEffect(lines.asked) { if (lines.asked) lines.ask() }
         Box(Modifier.weight(1f)) {
             if (content.rows.isNotEmpty() || line != null) Rows(host, content, widths, line, lines)
-            if (content.rows.isEmpty()) EmptyTable(host.model, content)
+            if (content.rows.isEmpty()) EmptyTable(host.model, content, onNew)
         }
         BulkStrip(host, content)
     }
@@ -175,8 +185,9 @@ private fun Rows(host: TableHost, content: TableUiState.Content, widths: TableWi
     val shown by rememberUpdatedState(content)
     val showAuthor = content.base.refs.authors.isNotEmpty()
     val check = MonetaTheme.colors.primary
-    val columns = remember(widths, extended, showAuthor, host, check) {
-        tableColumns(TableLook(widths, extended, showAuthor) { shown }, host.edits, check)
+    val circle = MonetaTheme.colors.surfaceContainerHigh
+    val columns = remember(widths, extended, showAuthor, host, check, circle) {
+        tableColumns(TableLook(widths, extended, showAuthor, circle) { shown }, host.edits, check)
     }
     val today = content.base.refs.today
     MtTable(
@@ -221,7 +232,7 @@ private fun TableTitle(host: TableHost, content: TableUiState.Content?, onRecurr
             maxLines = 1,
         )
         if (content != null) MonthStepper(host, content)
-        Totals(content?.totals, showCount = !tight, Modifier.weight(1f))
+        Totals(content?.takeIf { !it.narrowed }?.totals, showCount = !tight, Modifier.weight(1f))
         WideIconButton("event_repeat", SectionName.Recurring.title, onRecurring)
         SearchBox(
             host,
@@ -407,18 +418,16 @@ private fun TableFilters(host: TableHost, content: TableUiState.Content) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         TableChip(
-            "Разнести ${content.toSortOut}",
+            countLabel("Разнести", content.toSortOut),
             filter.view == TableView.Uncategorized,
             { host.setView(TableView.Uncategorized) },
             icon = "help",
-            tint = MonetaTheme.extendedColors.budgetWarn.takeIf { content.toSortOut > 0 },
         )
         TableChip(
-            "${if (tight) "Ждут" else "Ждут «Провести»"} ${counters.awaiting}",
+            countLabel(if (tight) "Ждут" else Words.AWAITING, counters.awaiting),
             filter.view == TableView.Awaiting,
             { host.setView(TableView.Awaiting) },
             icon = "event_repeat",
-            tint = MonetaTheme.extendedColors.planned,
         )
         val account = filter.accountId?.let(refs.names.accounts::get)
         MenuChip(host, account?.name ?: "Счёт", account != null, width = 330.dp) { accountEntries(content, model::setAccount) }
@@ -464,13 +473,11 @@ private fun TableChip(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     icon: String? = null,
-    /** Of the label and the icon while the chip is not selected. */
-    tint: Color? = null,
     dropdown: Boolean = false,
     outlined: Boolean = true,
 ) {
     val colors = MonetaTheme.colors
-    val color = if (selected) colors.onSecondaryContainer else tint ?: colors.onSurface
+    val color = if (selected) colors.onSecondaryContainer else colors.onSurface
     val border = if (selected || !outlined) Color.Transparent else colors.outlineVariant
     Row(
         modifier
@@ -497,46 +504,51 @@ private fun TableChip(
     }
 }
 
-private class EmptyText(val icon: String, val title: String, val text: String)
+/** «Найдено N» under the chips while a filter or the search is on. */
+@Composable
+private fun FoundPlate(totals: TableTotals) {
+    FoundContent(
+        "Найдено ${totals.count}",
+        totals.amounts,
+        stacked = false,
+        Modifier
+            .padding(start = SidePadding, end = SidePadding, bottom = 8.dp)
+            .clip(MtShapes.md)
+            .background(MonetaTheme.colors.surfaceContainerLow)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+    )
+}
+
+private class EmptyText(val icon: String, val title: String, val adds: Boolean = false)
 
 private fun emptyText(content: TableUiState.Content): EmptyText {
     val filter = content.filter
     val month = filter.month
     return when {
-        filter.view == TableView.Uncategorized && content.base.counters.uncategorized == 0 ->
-            EmptyText("task_alt", "Всё разнесено", "Операций без категории больше нет.")
-        filter.view == TableView.Awaiting && content.base.counters.awaiting == 0 ->
-            EmptyText("task_alt", "Всё проведено", "Операций, которые ждут «Провести», нет.")
-        content.hasChips || filter.query.isNotBlank() ->
-            EmptyText("search_off", "Ничего не нашлось", "Уберите часть условий или поищите по сумме.")
-        content.base.operations.rows.isEmpty() || month == null ->
-            EmptyText("receipt_long", "Операций пока нет", "Добавьте первую кнопкой «Новая операция».")
-        month < content.base.refs.today.let { YearMonth(it.year, it.month) } ->
-            EmptyText("event_busy", "В этом месяце операций нет", "Выберите другой месяц.")
-        else -> EmptyText("event_busy", "В этом месяце операций ещё нет", "Выберите другой месяц или добавьте операцию.")
+        filter.view == TableView.Uncategorized && content.base.counters.uncategorized == 0 -> EmptyText("check_circle", "Всё разобрано")
+        filter.view == TableView.Awaiting && content.base.counters.awaiting == 0 -> EmptyText("task_alt", "Всё проведено")
+        content.narrowed -> EmptyText("search_off", "Ничего не нашлось")
+        content.base.operations.rows.isEmpty() || month == null -> EmptyText("receipt_long", "Операций пока нет", adds = true)
+        month < content.base.refs.today.let { YearMonth(it.year, it.month) } -> EmptyText("event_busy", "В этом месяце операций нет")
+        else -> EmptyText("event_busy", "В этом месяце операций ещё нет")
     }
 }
 
 @Composable
-private fun EmptyTable(model: OperationsTableViewModel, content: TableUiState.Content) {
-    val colors = MonetaTheme.colors
+private fun EmptyTable(model: OperationsTableViewModel, content: TableUiState.Content, onNew: () -> Unit) {
     val text = emptyText(content)
-    Column(
-        Modifier.fillMaxSize().padding(SidePadding),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
-    ) {
-        MtIcon(text.icon, size = 34.dp, tint = colors.onSurfaceVariant)
-        val style = MonetaTheme.typography.bodyMedium
-        Text(text.title, style = style, color = colors.onSurface)
-        Text(text.text, Modifier.widthIn(max = 300.dp), style = style, color = colors.onSurfaceVariant, textAlign = TextAlign.Center)
-        val narrowed = content.hasChips || content.filter.query.isNotBlank()
-        if (narrowed || (content.base.operations.rows.isNotEmpty() && content.filter.month != null)) {
-            Spacer(Modifier.height(4.dp))
-            WideButton("Показать все", { if (narrowed) model.reset() else model.setMonth(null) }, style = WideButtonStyle.Outlined)
+    val showsAll = content.narrowed || (content.base.operations.rows.isNotEmpty() && content.filter.month != null)
+    MtEmpty(text.icon, text.title, Modifier.fillMaxSize()) {
+        if (showsAll) {
+            WideButton("Показать все", { if (content.narrowed) model.reset() else model.setMonth(null) }, style = WideButtonStyle.Outlined)
+        } else if (text.adds) {
+            WideButton("Новая операция", onNew)
         }
     }
 }
+
+/** Something besides the month narrows the table. */
+private val TableUiState.Content.narrowed: Boolean get() = hasChips || filter.query.isNotBlank()
 
 internal const val ALL_TIME = "Всё время"
 private const val SEPARATOR = " · "

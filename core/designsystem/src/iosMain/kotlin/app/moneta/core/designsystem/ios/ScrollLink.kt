@@ -70,6 +70,16 @@ class ScrollLink {
         private set
     internal var bottomInset by mutableFloatStateOf(0f)
         private set
+
+    /** What the bar at the top takes, in points. */
+    val topBar: Float get() = topInset
+
+    /** What lies over the bottom of the content: a keypad, a keyboard, the home indicator. */
+    val bottomBar: Float get() = bottomInset
+
+    /** The height of the screen of the content, under the bars too; set by [LinkedColumn]. */
+    var screenHeight by mutableFloatStateOf(0f)
+        internal set
     /** Outlives the composition: another tab takes the Compose content out of the window. */
     internal val heights = HeightIndex()
     internal var contentHeight = 0.0

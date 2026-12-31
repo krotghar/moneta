@@ -4,12 +4,15 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -38,40 +41,52 @@ private val kinds = listOf("Расход", "Доход", "Перевод")
 /** The content, the order and the density are those of the Android entry; the whole form of a usual operation stands over the keypad. */
 @Composable
 internal fun EntryForm(link: ScrollLink, state: EntryUiState.Ready, model: EntryViewModel, onStep: (EntryStep) -> Unit) {
-    LinkedColumn(link) {
-        Column(Modifier.padding(bottom = FormGap)) {
-            if (state.post == null) {
-                NativeSegments(kinds, state.kindIndex, { model.setKind(EntryKind.entries[it]) }, Modifier.padding(horizontal = IosMetrics.Margin))
-            }
-            AmountCards(state, model)
-            state.post?.takeIf { it.switchVisible }?.let { RememberAmount(it.switchOn, model::setRememberAmount) }
-            when {
-                // The accounts are chosen in the cards of the amounts.
-                state.isFx -> Unit
-                state.kind == EntryKind.Transfer -> {
-                    Caption("Откуда", state.fromBalance)
-                    Accounts(state.fromAccounts, model::selectAccount)
-                    Caption("Куда", state.toBalance)
-                    Accounts(state.toAccounts, model::selectToAccount)
+    val rows = listOf(state.showPayee, state.showTags).count { it } + 2
+    // Accounts chosen in the cards of the amounts leave one gap less above the tiles.
+    val edge = rememberKeypadEdge(link, state.kindIndex to state.categoryItems.size, rows, state.keypadVisible, gapsOverTiles = if (state.isFx) 2 else 3)
+    CompositionLocalProvider(LocalRoomy provides (state.isEdit && !state.keypadVisible)) {
+        LinkedColumn(link) {
+            Column(Modifier.padding(bottom = formGap)) {
+                if (state.post == null) {
+                    NativeSegments(kinds, state.kindIndex, { model.setKind(EntryKind.entries[it]) }, Modifier.padding(horizontal = IosMetrics.Margin))
                 }
-                else -> Accounts(state.fromAccounts, model::selectAccount, model::expandAccounts.takeIf { state.showMoreAccounts })
+                Spacer(Modifier.height(edge.gap))
+                AmountCards(state, model)
+                state.post?.takeIf { it.switchVisible }?.let { RememberAmount(it.switchOn, model::setRememberAmount) }
+                Spacer(Modifier.height(edge.gap))
+                when {
+                    // The accounts are chosen in the cards of the amounts.
+                    state.isFx -> Unit
+                    state.kind == EntryKind.Transfer -> {
+                        Caption("Откуда", state.fromBalance)
+                        Accounts(state.fromAccounts, model::selectAccount)
+                        Spacer(Modifier.height(edge.gap))
+                        Caption("Куда", state.toBalance)
+                        Accounts(state.toAccounts, model::selectToAccount)
+                    }
+                    else -> Accounts(state.fromAccounts, model::selectAccount, model::expandAccounts.takeIf { state.showMoreAccounts })
+                }
+                state.goalRow?.let { Goals(it, model::selectGoal) }
+                // A transfer has its two rows of accounts instead.
+                if (state.kind != EntryKind.Transfer) Spacer(Modifier.height(edge.gap))
+                if (state.categoryMode != CategoryMode.None) {
+                    if (state.categoryMode == CategoryMode.TransferOptional) Caption("Из какого конверта", bottom = ChipRoom)
+                    Tiles(state.categoryItems, state.selectedCategoryKey, model::toggleCategory, edge.tiles) { onStep(EntryStep.Categories) }
+                }
+                if (state.futureNote != null) FutureLine(state.dateChip)
+                Spacer(Modifier.height(edge.gap))
+                Fields(
+                    link,
+                    CommentField(state.comment, model::setComment, model::onCommentFocus, onDone = { if (!state.isEdit) model.openKeypad() }),
+                    edge.fields,
+                ) {
+                    if (state.showPayee) LinkField("storefront", "Получатель", state.payeeName, hint = "из последних") { onStep(EntryStep.Payee) }
+                    LinkField("calendar_today", "Дата", state.dateChip) { onStep(EntryStep.Date) }
+                    if (state.showTags) TagsField(state.tagLabels) { onStep(EntryStep.Tags) }
+                }
+                state.recorded?.let { Recorded(it) }
+                if (state.isEdit) DeleteRow("Удалить операцию", model::delete)
             }
-            state.goalRow?.let { Goals(it, model::selectGoal) }
-            if (state.categoryMode != CategoryMode.None) {
-                if (state.categoryMode == CategoryMode.TransferOptional) Caption("Из какого конверта", bottom = ChipRoom)
-                Tiles(state.categoryItems, state.selectedCategoryKey, model::toggleCategory) { onStep(EntryStep.Categories) }
-            }
-            if (state.futureNote != null) FutureLine(state.dateChip)
-            Fields(
-                link,
-                CommentField(state.comment, model::setComment, model::onCommentFocus, onDone = { if (!state.isEdit) model.openKeypad() }),
-            ) {
-                if (state.isEdit) LinkField("calendar_today", "Дата", state.dateChip) { onStep(EntryStep.Date) }
-                if (state.showPayee) LinkField("storefront", "Получатель", state.payeeName, hint = "из последних") { onStep(EntryStep.Payee) }
-                if (state.showTags) TagsField(state.tagLabels) { onStep(EntryStep.Tags) }
-            }
-            state.recorded?.let { Recorded(it) }
-            if (state.isEdit) DeleteRow(model::delete)
         }
     }
 }

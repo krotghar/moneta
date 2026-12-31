@@ -3,6 +3,7 @@ package app.moneta.feature.operations.feed
 import app.moneta.core.designsystem.component.AmountKind
 import app.moneta.core.designsystem.component.OperationAvatar
 import app.moneta.core.designsystem.component.TagLabel
+import app.moneta.core.designsystem.content.OperationMark
 import app.moneta.core.designsystem.format.AmountSign
 import app.moneta.core.designsystem.format.formatAmount
 import app.moneta.core.designsystem.mapping.categoryColorOf
@@ -87,9 +88,9 @@ class FeedMapperTest {
         // Prepare
         val expected = FeedRow(
             operationId = firstOperationId,
-            title = "Еда / Кафе",
+            title = "Кафе",
             subtitle = "Пиццерия · Карта Ameria · обед",
-            subtitleIcon = null,
+            mark = null,
             avatar = OperationAvatar.Category("local_cafe", CategoryColor.Green),
             amount = Money(450_000, AMD),
             accountAmount = Money(450_000, AMD),
@@ -126,7 +127,7 @@ class FeedMapperTest {
             operationId = firstOperationId,
             title = "Без категории",
             subtitle = "Карта Ameria",
-            subtitleIcon = null,
+            mark = null,
             avatar = OperationAvatar.Category("help", CategoryColor.Graphite),
             amount = Money(1_000, AMD),
             accountAmount = Money(1_000, AMD),
@@ -149,9 +150,9 @@ class FeedMapperTest {
         // Prepare
         val expected = FeedRow(
             operationId = firstOperationId,
-            title = "Еда / Кафе · возврат",
-            subtitle = "Пиццерия · Карта Ameria · в конверт «Кафе»",
-            subtitleIcon = "undo",
+            title = "Кафе",
+            subtitle = "Пиццерия · Карта Ameria",
+            mark = OperationMark.Refund,
             avatar = OperationAvatar.Category("local_cafe", CategoryColor.Green),
             amount = Money(120_000, AMD),
             accountAmount = Money(120_000, AMD),
@@ -175,7 +176,7 @@ class FeedMapperTest {
             operationId = firstOperationId,
             title = "Зарплата",
             subtitle = "Карта Ameria",
-            subtitleIcon = null,
+            mark = null,
             avatar = OperationAvatar.Category("payments", CategoryColor.Ochre),
             amount = Money(900_000, AMD),
             accountAmount = Money(900_000, AMD),
@@ -199,7 +200,7 @@ class FeedMapperTest {
             operationId = firstOperationId,
             title = "Карта USD → Карта Ameria",
             subtitle = "курс 387,50",
-            subtitleIcon = null,
+            mark = null,
             avatar = OperationAvatar.Transfer,
             amount = Money(50_000, USD),
             accountAmount = Money(50_000, USD),
@@ -223,7 +224,7 @@ class FeedMapperTest {
             operationId = firstOperationId,
             title = "Карта Ameria → Старый счёт",
             subtitle = "накопления",
-            subtitleIcon = null,
+            mark = null,
             avatar = OperationAvatar.Transfer,
             amount = Money(5_000, AMD),
             accountAmount = Money(5_000, AMD),
@@ -235,6 +236,32 @@ class FeedMapperTest {
 
         // Do
         val actual = FeedMapper.map(listOf(sameCurrencyTransfer), listOf(card, oldAccount), categories, payees, tags, AMD, noRates, today, emptySet()).single().rows.single()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN transfer has nothing to say under it EXPECT the word of its kind`() {
+        // Prepare
+        val expected = "Перевод"
+
+        // Do
+        val actual = FeedMapper.map(listOf(sameCurrencyTransfer.copy(comment = null)), listOf(card, oldAccount), categories, payees, tags, AMD, noRates, today, emptySet())
+            .single().rows.single().subtitle
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN name of a subcategory has a slash inside EXPECT it whole and without the group`() {
+        // Prepare
+        val expected = "Кафе / бар"
+
+        // Do
+        val actual = FeedMapper.map(listOf(cafeExpense), accounts, listOf(food, cafe.copy(name = "Кафе / бар")), payees, tags, AMD, noRates, today, emptySet())
+            .single().rows.single().title
 
         // Check
         assertEquals(expected, actual)
@@ -298,8 +325,8 @@ class FeedMapperTest {
         val expected = FeedRow(
             operationId = firstOperationId,
             title = "Такси",
-            subtitle = "регулярная · Карта Ameria",
-            subtitleIcon = "event_repeat",
+            subtitle = "Карта Ameria",
+            mark = OperationMark.Recurring,
             avatar = OperationAvatar.Category("category", categoryColorOf(null, taxiId)),
             amount = Money(800_000, AMD),
             accountAmount = Money(800_000, AMD),
@@ -324,7 +351,7 @@ class FeedMapperTest {
         // Do
         val row = FeedMapper.map(listOf(recurringExpense), accounts, categories, payees, tags, AMD, noRates, today, oneTimeRules = setOf(recurringId))
             .single().rows.single()
-        val actual = row.subtitle to row.subtitleIcon
+        val actual = row.subtitle to row.mark
 
         // Check
         assertEquals(expected, actual)

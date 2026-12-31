@@ -16,14 +16,14 @@ import kotlinx.datetime.LocalDate
 
 private const val GONE = "Не вернуть: правила больше нет"
 
-/** Records how to take back what the card of a wide window writes into a rule. One per app: a step outlives its card. */
+/** Records how to take back what is written into a rule. One per app: a step outlives its card. */
 internal class RuleEdits(
     private val recurring: RecurringOperationRepository,
     private val history: UndoHistory,
 ) {
     fun created(id: RecurringOperationId) = history.record("Правило создано") { recurring.delete(id) }
 
-    fun deleted(id: RecurringOperationId) = history.record("Правило удалено") {
+    fun deleted(id: RecurringOperationId) = history.record("Правило удалено", onPhone = true) {
         try {
             recurring.restore(id)
         } catch (_: DomainException.NotFound) {

@@ -19,7 +19,7 @@ private val november28 = LocalDate(2026, 11, 28)
 private val november29 = LocalDate(2026, 11, 29)
 private val horizon = LocalDate(2026, 12, 31)
 
-private val rentSheet = PlannedSheetUi("Аренда", "home", Money(250_000, AMD), AmountKind.Expense, emptyList(), "каждый месяц, 10-го", "")
+private val rentSheet = PlannedSheetUi("Аренда", "home", Money(250_000, AMD), AmountKind.Expense, emptyList(), "каждый месяц, 10-го", "", late = false)
 private val rentRow = PlannedRowUi(
     key = OccurrenceKey(recurringId, december3),
     title = "Аренда",
@@ -46,7 +46,7 @@ private val coffeeRow = FeedRow(
     operationId = OperationId(Uuid.parse("00000000-0000-0000-0000-0000000000f1")),
     title = "Еда / Кафе",
     subtitle = "Карта Ameria",
-    subtitleIcon = null,
+    mark = null,
     avatar = OperationAvatar.Category("local_cafe", CategoryColor.Graphite),
     amount = Money(1_000, AMD),
     accountAmount = Money(1_000, AMD),

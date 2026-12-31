@@ -231,6 +231,52 @@ class EntryViewModelTest {
     }
 
     @Test
+    fun `WHEN only the kind of a new operation is switched EXPECT nothing to lose`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        accounts.create(cardInput.copy(name = "Наличные"))
+        val payee = payees.create("Работодатель")
+        operations.create(OperationInput(today, OperationDetails.Income(card, 100, null, payee), null, emptySet()))
+        val viewModel = EntryViewModel(EntryTarget.New, operations, recurring, accounts, categories, payees, tags, rateConverter, fixedClock, deletion, noPrefill, noBankRefresher)
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = List(4) { false } + true
+
+        // Do
+        val actual = listOf(EntryKind.Income, EntryKind.Transfer, EntryKind.Expense, EntryKind.Income).map {
+            viewModel.setKind(it)
+            advanceUntilIdle()
+            viewModel.edited.value
+        } + viewModel.run {
+            setComment("Кофе")
+            advanceUntilIdle()
+            edited.value
+        }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the kind of an existing operation is switched EXPECT it edited`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val id = operations.create(OperationInput(today, OperationDetails.Expense(card, 100, null, null), null, emptySet()))
+        val viewModel = EntryViewModel(EntryTarget.Edit(id), operations, recurring, accounts, categories, payees, tags, rateConverter, fixedClock, deletion, noPrefill, noBankRefresher)
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        val expected = true
+
+        // Do
+        viewModel.setKind(EntryKind.Income)
+        advanceUntilIdle()
+        val actual = viewModel.edited.value
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN the form starts from a line typed elsewhere EXPECT it to ask before dropping it`() = runTest(dispatcher) {
         // Prepare
         val card = accounts.create(cardInput)

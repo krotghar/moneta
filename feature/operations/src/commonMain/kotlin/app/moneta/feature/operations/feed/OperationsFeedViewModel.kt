@@ -280,7 +280,7 @@ internal class OperationsFeedViewModel(
         val lookup = PlannedLookup.of(ref.accounts, ref.categories, ref.payees)
         // Every occurrence, whatever the filter: the card open in the right column does not close on a search.
         val occurrences = view.expected
-            .mapNotNull { occurrence -> PlannedOccurrenceUi.sheet(occurrence, lookup)?.let { occurrence.key to it } }
+            .mapNotNull { occurrence -> PlannedOccurrenceUi.sheet(occurrence, today, lookup)?.let { occurrence.key to it } }
             .toMap()
         // The search looks for what happened: nothing planned is shown while it is on.
         val recurringItems = view.expected

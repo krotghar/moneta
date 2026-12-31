@@ -117,6 +117,11 @@ internal object DebtEntryMapper {
             editId != null -> if (typed > 0) DebtEntryTexts.editHint(saldo + if (direction == DebtDirection.GIVEN) typed else -typed, currency) else null
             else -> DebtEntryTexts.hint(draft.kind, saldo, typed, currency, iOwe)
         }
+        val next = if (hint == null) null else {
+            val before = if (editId != null) saldo else current
+            before + if (direction == DebtDirection.GIVEN) typed else -typed
+        }
+        val footer = currency?.let { DebtEntryTexts.footer(current, next, it, hint, draft.kind, edit = editId != null) }
         val budget = account?.inBudget == true
         val (chips, more) = accountChips(draft, data, accountsExpanded)
         val postedOn = data.operations.firstOrNull { it.id == editId }?.postedOn
@@ -131,6 +136,7 @@ internal object DebtEntryMapper {
             newPerson = draft.newPersonName?.takeIf { it.isNotBlank() },
             amount = field,
             hint = hint,
+            footer = footer,
             otherCurrencyNote = if (draft.kind == DebtEntryKind.RETURN) otherCurrencyNote(person, currency, iOwe, data.accounts) else null,
             accounts = if (post != null) chips.filter { it.selected } else chips,
             showMoreAccounts = more && post == null,

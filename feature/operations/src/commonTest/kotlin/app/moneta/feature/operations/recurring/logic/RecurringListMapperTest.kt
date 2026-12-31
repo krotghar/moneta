@@ -3,6 +3,9 @@ package app.moneta.feature.operations.recurring.logic
 import app.moneta.core.model.account.Account
 import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.account.AccountType
+import app.moneta.core.model.category.Category
+import app.moneta.core.model.category.CategoryId
+import app.moneta.core.model.category.CategoryKind
 import app.moneta.core.model.common.AuthorId
 import app.moneta.core.model.common.PeriodUnit
 import app.moneta.core.model.common.RecordMeta
@@ -52,6 +55,22 @@ private val oneTime = overdue.copy(id = RecurringOperationId(Uuid.parse("0000000
 private val allRules = listOf(transferRule, dueLater, finished, dueTomorrow, overdue, dueToday)
 
 class RecurringListMapperTest {
+
+    @Test
+    fun `WHEN the category of a rule is in a group EXPECT it named without the group`() {
+        // Prepare
+        val group = Category(CategoryId(Uuid.parse("00000000-0000-0000-0000-000000000021")), null, "Еда", CategoryKind.EXPENSE, false, false, null, null, null, meta)
+        val cafe = group.copy(id = CategoryId(Uuid.parse("00000000-0000-0000-0000-000000000022")), parentId = group.id, name = "Кафе")
+        val refs = RecurringRefs(listOf(card), listOf(group, cafe), emptyList())
+        val rule = overdue.copy(details = expense.copy(categoryId = cafe.id))
+        val expected = listOf("Кафе")
+
+        // Do
+        val actual = RecurringListMapper.map(listOf(rule), emptySet(), refs, today).active.map { it.title }
+
+        // Check
+        assertEquals(expected, actual)
+    }
 
     @Test
     fun `WHEN a one-time rule is among the rules EXPECT it is not listed`() {

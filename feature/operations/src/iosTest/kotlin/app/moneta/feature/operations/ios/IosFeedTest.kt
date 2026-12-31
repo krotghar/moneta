@@ -29,7 +29,7 @@ class IosFeedTest {
     private val money = Money(500_000, CurrencyCode("AMD"))
     private val awaited = FeedItem.Recurring(
         PlannedRowUi(OccurrenceKey(RecurringOperationId(Uuid.random()), today), "Бассейн", "Карта", "pool", money, AmountKind.Expense, today, "сегодня", actionable = true),
-        PlannedSheetUi("Бассейн", "pool", money, AmountKind.Expense, emptyList(), null, ""),
+        PlannedSheetUi("Бассейн", "pool", money, AmountKind.Expense, emptyList(), null, "сегодня", late = false),
     )
 
     private fun coming(day: Int) = LocalDate(2027, 1, day).let { date ->
@@ -40,7 +40,7 @@ class IosFeedTest {
         filter = filter,
         chips = FeedChips("Всё время", "Все счета", "Категория", "Метки"),
         menus = FeedMenus(emptyList(), emptyList(), emptyList(), emptyList()),
-        timeline = FeedTimeline(planned + listOf(FeedItem.Awaiting("Ждут", null), awaited), 0),
+        timeline = FeedTimeline(planned + listOf(FeedItem.Awaiting("Ждут", "−5 000 ֏"), awaited), 0),
         isEmpty = false,
         emptyTitle = "Операций по этим фильтрам нет",
         found = found,
@@ -53,6 +53,20 @@ class IosFeedTest {
         val actual = keys(content(FeedFilter(), found = null))
 
         assertEquals(listOf("filters", "awaiting", "occurrence-${awaited.row.key.recurringOperationId.value}-$today"), actual)
+    }
+
+    @Test
+    fun `a folded block keeps its header with the count and the sum and does not move the place the feed opens at`() {
+        val planned = coming(5) + FeedItem.Anchor("Выше")
+        val shown = content(FeedFilter(), found = null, planned)
+
+        val open = iosFeed(shown, UncategorizedUiState.EMPTY, search = null)
+        val folded = iosFeed(shown, UncategorizedUiState.EMPTY, search = null, awaitingOpen = false)
+
+        val header = folded.filterIsInstance<IosFeedItem.Header>().single { it.key == "awaiting" }
+        assertEquals(Triple("Ждут «Провести» · 1", "−5 000 ֏", false), Triple(header.title, header.total, header.expanded))
+        assertEquals(open.map { it.key } - "occurrence-${awaited.row.key.recurringOperationId.value}-$today", folded.map { it.key })
+        assertEquals(feedAnchor(open), feedAnchor(folded))
     }
 
     @Test

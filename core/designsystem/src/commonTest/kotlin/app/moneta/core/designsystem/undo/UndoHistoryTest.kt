@@ -14,6 +14,25 @@ import kotlin.test.assertFailsWith
 class UndoHistoryTest {
 
     @Test
+    fun `WHEN an edit of a phone is taken back or refused EXPECT its messages marked so and the others not`() = runTest {
+        // Prepare
+        val history = UndoHistory()
+        history.record("с широкого окна") {}
+        history.record("отказ", onPhone = true) { throw UndoRefused("Поздно", partial = true) }
+        history.record("с телефона", onPhone = true) {}
+        val expected = listOf(true, true, true, false)
+
+        // Do
+        val actual = listOf(history.notice.value?.onPhone) + List(3) {
+            history.undoLast()
+            history.notice.value?.onPhone
+        }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN edits are undone one after another EXPECT each time said what came back`() = runTest {
         // Prepare
         val history = UndoHistory()

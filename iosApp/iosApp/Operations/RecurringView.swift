@@ -16,7 +16,7 @@ struct RecurringView: View {
             .stepTitle()
             .toolbar {
                 UndoItem(shell: shell)
-                ToolbarItem { Button("Новое правило", icon: "add") { shell.newRule() }.tint(.primary) }
+                ToolbarItem { Button("Новая регулярная", icon: "add") { shell.newRule() }.tint(.primary) }
             }
     }
 }

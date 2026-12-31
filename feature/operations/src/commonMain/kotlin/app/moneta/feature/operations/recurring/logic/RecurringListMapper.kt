@@ -2,6 +2,11 @@ package app.moneta.feature.operations.recurring.logic
 
 import app.moneta.core.designsystem.component.AmountKind
 import app.moneta.core.designsystem.component.OperationAvatar
+import app.moneta.core.designsystem.content.PlannedRowUiContent
+import app.moneta.core.designsystem.content.content
+import app.moneta.core.designsystem.format.RuDates
+import app.moneta.core.designsystem.mapping.PlannedLookup
+import app.moneta.core.designsystem.mapping.PlannedOccurrenceUi
 import app.moneta.core.designsystem.format.RecurrenceText
 import app.moneta.core.designsystem.icon.MtIcons
 import app.moneta.core.designsystem.mapping.categoryVisualOf
@@ -19,6 +24,7 @@ import app.moneta.core.model.operation.OperationDetails
 import app.moneta.core.model.payee.Payee
 import app.moneta.core.model.payee.PayeeId
 import app.moneta.core.model.recurring.OccurrenceKey
+import app.moneta.core.model.recurring.PlannedOccurrence
 import app.moneta.core.model.recurring.RecurringOperation
 import app.moneta.core.model.recurring.RecurringOperationId
 import app.moneta.core.model.recurring.RecurringPlan
@@ -44,7 +50,7 @@ internal data class RecurringRowUi(
 )
 
 /** One awaited date of a rule. */
-internal data class UpcomingUi(val date: LocalDate, val title: String, val amount: Money, val amountKind: AmountKind)
+internal data class UpcomingUi(val date: LocalDate, val row: PlannedRowUiContent)
 
 internal data class RecurringListUi(
     val active: List<RecurringRowUi>,
@@ -109,17 +115,22 @@ internal object RecurringListMapper {
         val awaited = if (withUpcoming) RecurringPlan.expected(live, handled, today.plus(UPCOMING_YEARS, DateTimeUnit.YEAR)) else emptyList()
         val upcoming = awaited
             .take(UPCOMING)
-            .map { occurrence ->
-                val (amount, kind) = amountOf(occurrence.rule.details, refs)
-                UpcomingUi(occurrence.date, title(occurrence.rule, refs), amount, kind)
-            }
+            .mapNotNull { upcoming(it, refs, today) }
         return RecurringListUi(active, finished, upcoming)
+    }
+
+    /** `null` when an account of the rule is unknown. */
+    private fun upcoming(occurrence: PlannedOccurrence, refs: RecurringRefs, today: LocalDate): UpcomingUi? {
+        val planned = PlannedOccurrenceUi.row(occurrence, today, PlannedLookup(refs.accounts, refs.categories, refs.payees))?.content() ?: return null
+        // The list names the day of a coming date, not how often it comes.
+        val badge = if (occurrence.date > today) RuDates.shortDate(occurrence.date, today) else planned.badge
+        return UpcomingUi(occurrence.date, planned.copy(title = title(occurrence.rule, refs), badge = badge))
     }
 
     fun title(rule: RecurringOperation, refs: RecurringRefs): String = title(rule.details, rule.comment, refs)
 
     fun title(details: OperationDetails, comment: String?, refs: RecurringRefs): String =
-        recurringTitle(details, comment, refs.categories, { refs.payees[it]?.name }, refs::accountName)
+        recurringTitle(details, comment, refs.categories, { refs.payees[it]?.name }, withGroup = false, refs::accountName)
 
     private fun row(rule: RecurringOperation, next: LocalDate?, finished: Boolean, refs: RecurringRefs, today: LocalDate): RecurringRowUi {
         val schedule = RecurrenceText.describe(rule.rule)

@@ -33,6 +33,9 @@ internal data class DebtPostUi(
 
 internal data class PersonChipUi(val id: PayeeId, val name: String, val selected: Boolean)
 
+/** The line under the amount of a phone: at the left and, if anything, at the right. */
+internal data class DebtFooter(val start: String, val end: String? = null)
+
 /** «Из какого конверта» of a given debt on a budget account. */
 internal data class DebtEnvelopeUi(
     val items: List<CategoryPickerItem>,
@@ -59,6 +62,8 @@ internal sealed interface DebtEntryUiState {
         val amount: AmountFieldUi,
         /** The saldo the typed amount leads to. */
         val hint: String?,
+        /** What stands now and what it becomes, for a phone. */
+        val footer: DebtFooter? = null,
         /** A return in another currency than the debt leaves the debt open. */
         val otherCurrencyNote: String? = null,
         val accounts: List<AccountChipUi>,

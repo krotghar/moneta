@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.moneta.core.budget.BreakdownLine
 import app.moneta.core.budget.BudgetService
+import app.moneta.core.designsystem.format.AmountSign
 import app.moneta.core.designsystem.format.RuDates
 import app.moneta.core.designsystem.text.Words
 import app.moneta.core.model.account.Account
@@ -19,6 +20,7 @@ import app.moneta.core.model.payee.Payee
 import app.moneta.core.model.repository.AccountRepository
 import app.moneta.core.model.repository.OperationRepository
 import app.moneta.core.model.repository.PayeeRepository
+import app.moneta.feature.operations.feed.FeedSums
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
@@ -34,7 +36,8 @@ internal data class UncategorizedRow(
     val amount: Money,
 )
 
-internal data class UncategorizedDay(val title: String, val rows: List<UncategorizedRow>)
+/** [total] — what the day spent, transfers aside, «−12 400 ֏»; `null` without spending. */
+internal data class UncategorizedDay(val title: String, val rows: List<UncategorizedRow>, val total: String? = null)
 
 /** The spending of the budget that went past the envelopes (8.6); the feed shows [count] and [total] above its filters. */
 internal data class UncategorizedUiState(
@@ -43,6 +46,8 @@ internal data class UncategorizedUiState(
     val total: Money?,
     val days: List<UncategorizedDay>,
     val ids: Set<OperationId>,
+    /** The budget has answered: until then an empty list does not mean that all is sorted out. */
+    val loaded: Boolean = false,
 ) {
     companion object {
         val EMPTY = UncategorizedUiState(0, null, emptyList(), emptySet())
@@ -59,7 +64,7 @@ internal object UncategorizedMapper {
         payees: List<Payee>,
         today: LocalDate,
     ): UncategorizedUiState {
-        if (lines.isEmpty()) return UncategorizedUiState.EMPTY
+        if (lines.isEmpty()) return UncategorizedUiState.EMPTY.copy(loaded = true)
         val byId = operations.associateBy { it.id }
         val accountNames = accounts.associate { it.id to it.name }
         val payeeNames = payees.associate { it.id to it.name }
@@ -75,20 +80,26 @@ internal object UncategorizedMapper {
             }
             UncategorizedRow(
                 operationId = line.operationId,
-                title = payee ?: kindTitle,
-                subtitle = listOfNotNull(accountNames[line.accountId], comment).joinToString(" · "),
+                title = kindTitle,
+                subtitle = listOfNotNull(payee, accountNames[line.accountId], comment).joinToString(" · "),
                 amount = line.original,
             )
         }
-        val days = lines.zip(rows).groupBy({ it.first.date }, { it.second }).map { (date, dayRows) ->
-            UncategorizedDay(RuDates.dayHeader(date, today), dayRows)
-        }
         val currency = lines.first().amount.currency
+        val sums = FeedSums(currency, rates = null)
+        val days = lines.zip(rows).groupBy { it.first.date }.map { (date, ofDay) ->
+            val spent = ofDay.map { it.first }.filter { it.kind != OperationKind.TRANSFER }
+            val total = spent.takeIf { it.isNotEmpty() }?.let {
+                FeedSums.Total(-spent.map { it.amount }.sum(currency), approximate = spent.any { it.original.currency != currency })
+            }
+            UncategorizedDay(RuDates.dayHeader(date, today), ofDay.map { it.second }, total?.let { sums.text(it, AmountSign.Minus) })
+        }
         return UncategorizedUiState(
             count = lines.size,
             total = -lines.map { it.amount }.sum(currency),
             days = days,
             ids = lines.map { it.operationId }.toSet(),
+            loaded = true,
         )
     }
 }

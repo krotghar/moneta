@@ -50,6 +50,25 @@ internal object DebtEntryTexts {
         }
     }
 
+    /**
+     * The line under the amount of a phone: what stands now and, while the debt stays on its side, what it becomes. A set-off,
+     * a change of the side and a first debt are said by [phrase] alone. [next] and [phrase] are `null` until an amount
+     * is typed; [setsOff] — giving or taking that lessens the debt.
+     */
+    fun footer(saldoMinor: Long, next: Long?, currency: CurrencyCode, phrase: String?, kind: DebtEntryKind, edit: Boolean): DebtFooter? {
+        val standing = meta(saldoMinor, currency)
+        if (next == null || phrase == null) return standing?.let { DebtFooter(it) }
+        if (standing == null) return DebtFooter(phrase)
+        if (next == 0L) return DebtFooter(standing, "Рассчитаетесь")
+        if ((saldoMinor > 0) != (next > 0)) return DebtFooter(phrase)
+        val lessens = !edit && abs(next) < abs(saldoMinor)
+        return when {
+            !lessens -> DebtFooter(standing, "станет ${money(next, currency)}")
+            kind == DebtEntryKind.RETURN -> DebtFooter(standing, phrase)
+            else -> DebtFooter(phrase)
+        }
+    }
+
     /** The debt [saldoMinor] a return from an account of another currency does not close; [accountName] would. */
     fun otherCurrencyNote(saldoMinor: Long, currency: CurrencyCode, accountName: String?): String {
         val note = "Долг ${money(saldoMinor, currency)} так не закроется"

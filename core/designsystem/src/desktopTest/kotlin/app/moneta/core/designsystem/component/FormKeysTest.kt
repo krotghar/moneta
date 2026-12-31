@@ -1,6 +1,7 @@
 package app.moneta.core.designsystem.component
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
@@ -365,6 +366,33 @@ class FormKeysTest {
         enter()
         it.settle()
         held to log.size
+    }
+
+    @Test
+    fun `WHEN a held Enter repeats over a field that types no text EXPECT the page to keep the repeats`() {
+        // Prepare
+        val saved = mutableListOf<String>()
+        val expected = listOf(true, true, false) to emptyList<String>()
+
+        // Do
+        val taken = TestScreen {
+            val state = rememberMtFormState()
+            MtCardForm("Долг", dirty = true, onSave = { saved += "save" }, onClose = {}, state = state) {
+                Box(Modifier.formField(state, "amount", first = true).focusable().size(20.dp))
+            }
+        }.use {
+            it.frames()
+            listOf(
+                page.press(PageKey("Enter", "Enter", repeat = true)),
+                page.press(PageKey("Enter", "Enter", repeat = true)),
+                // A press of its own goes on to Compose, which saves.
+                page.press(PageKey("Enter", "Enter")),
+            )
+        }
+        val actual = taken to saved.toList()
+
+        // Check
+        assertEquals(expected, actual)
     }
 
     @Test

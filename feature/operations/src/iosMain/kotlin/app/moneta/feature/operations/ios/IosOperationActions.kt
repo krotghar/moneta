@@ -51,8 +51,9 @@ class IosOperationActions(private val koin: Koin) {
                 koin.get<CategoryRepository>().observeCategories(includeArchived = true).first(),
                 koin.get<PayeeRepository>().observePayees().first(),
             )
-            val sheet = PlannedOccurrenceUi.sheet(PlannedOccurrence(rule, key.date), lookup) ?: return@launch
-            onReady(IosPlanned.of(key, sheet, koin.get<TodaySource>().observeToday().first()))
+            val today = koin.get<TodaySource>().observeToday().first()
+            val sheet = PlannedOccurrenceUi.sheet(PlannedOccurrence(rule, key.date), today, lookup) ?: return@launch
+            onReady(IosPlanned.of(key, sheet, today))
         }
     }
 

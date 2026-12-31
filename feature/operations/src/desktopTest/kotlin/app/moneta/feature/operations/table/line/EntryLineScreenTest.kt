@@ -232,7 +232,7 @@ class EntryLineScreenTest {
         // Prepare
         stand.run { stand.startBudget() }
         showScrolled()
-        screen.click("Разнести 61")
+        screen.click("Разнести · 61")
         screen.frames()
         val top = screen.firstRow(long)
         screen.wheel(12f)
@@ -654,17 +654,17 @@ class EntryLineScreenTest {
     }
 
     @Test
-    fun `WHEN the debt is saved on the way to a new operation EXPECT it once and the line empty`() {
+    fun `WHEN the debt is dropped on the way to a new operation EXPECT nothing written and the line kept`() {
         // Prepare
         seed()
         show()
         openDebt("Кофейня")
-        val expected = Triple(1, "", false)
+        val expected = Triple(0, "Кофейня", true)
 
         // Do
         screen.guard.leave { stand.koin.get<FeedRequests>().newOperation(NewOperation.Line) }
         screen.frames()
-        screen.click("Сохранить")
+        screen.click("Не сохранять")
         screen.frames(60)
         val actual = Triple(added().size, screen.field(PAYEE), screen.has("$AMOUNT: 100+50"))
 

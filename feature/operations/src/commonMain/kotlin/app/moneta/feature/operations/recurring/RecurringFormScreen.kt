@@ -22,7 +22,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.SnackbarHost
@@ -53,12 +52,10 @@ import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
 import app.moneta.core.designsystem.component.AmountField
 import app.moneta.core.designsystem.component.AmountFieldKind
-import app.moneta.core.designsystem.component.ButtonVariant
 import app.moneta.core.designsystem.component.FabMenuItem
 import app.moneta.core.designsystem.component.FieldGroup
 import app.moneta.core.designsystem.component.Keypad
 import app.moneta.core.designsystem.component.LinkField
-import app.moneta.core.designsystem.component.MtButton
 import app.moneta.core.designsystem.component.MtExtendedFab
 import app.moneta.core.designsystem.component.MtFabStack
 import app.moneta.core.designsystem.component.MtFilterChip
@@ -72,7 +69,6 @@ import app.moneta.core.designsystem.component.iconName
 import app.moneta.core.designsystem.format.RuDates
 import app.moneta.core.designsystem.icon.MtIcon
 import app.moneta.core.designsystem.icon.MtIcons
-import app.moneta.core.designsystem.mapping.categoryPath
 import app.moneta.core.designsystem.mapping.categoryVisualOf
 import app.moneta.core.designsystem.text.SectionName
 import app.moneta.core.designsystem.theme.MonetaTheme
@@ -110,12 +106,6 @@ private enum class FormPage { Main, Categories, Payee }
 private enum class DateTarget { Start, End }
 
 private val kindOptions = listOf("Расход", "Доход", "Перевод")
-private val intervalOptions = listOf("День", "Неделя", "Месяц", "Год")
-private val unitLabels = mapOf(PeriodUnit.DAY to "дн.", PeriodUnit.WEEK to "нед.", PeriodUnit.MONTH to "мес.", PeriodUnit.YEAR to "год")
-private const val AMOUNT_HINT = "При проведении сумму можно поправить"
-private const val NEW_FOOTNOTE = "Сама не проводится: в ленте появится в свой день с кнопками «Провести» и «Пропустить»."
-private const val EDIT_FOOTNOTE = "Изменения — только для будущих повторов. Уже проведённые операции не меняются."
-private const val LAST_DAY_CHIP = "последний день"
 private const val MAX_PICKED_DAY = 30
 private val FAB_AREA = 96.dp
 private val FAB_STACK_AREA = 152.dp
@@ -207,7 +197,6 @@ private fun FormMain(
     onClose: () -> Unit,
     onOpenPage: (FormPage) -> Unit,
 ) {
-    var confirmDelete by remember { mutableStateOf(false) }
     val colors = MonetaTheme.colors
     Box(Modifier.fillMaxSize().background(colors.surface).windowInsetsPadding(WindowInsets.safeDrawing)) {
         Column(Modifier.fillMaxSize()) {
@@ -242,7 +231,7 @@ private fun FormMain(
                     mainText = "Сохранить",
                     mainIcon = "check",
                     onMain = viewModel::save,
-                    items = listOf(FabMenuItem("Удалить правило", "delete", danger = true) { confirmDelete = true }),
+                    items = listOf(FabMenuItem(DELETE_RULE, "delete", danger = true, onClick = viewModel::delete)),
                     expanded = menuExpanded,
                     onExpandedChange = onMenuExpanded,
                 )
@@ -256,17 +245,6 @@ private fun FormMain(
         } else if (state !is RecurringFormUiState.Ready) {
             SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
         }
-    }
-    if (confirmDelete) {
-        AlertDialog(
-            onDismissRequest = { confirmDelete = false },
-            title = { Text("Удалить правило?") },
-            text = { Text("Запланированные повторы пропадут из ленты и бюджета. Проведённые операции останутся.") },
-            confirmButton = {
-                MtButton("Удалить", { confirmDelete = false; viewModel.delete() }, variant = ButtonVariant.Text, contentColor = colors.error)
-            },
-            dismissButton = { MtButton("Отмена", { confirmDelete = false }, variant = ButtonVariant.Text) },
-        )
     }
 }
 
@@ -357,7 +335,6 @@ private fun FormBody(
                     focusManager.clearFocus()
                     viewModel.placeCaret(AmountSlot.To, position)
                 },
-                hint = AMOUNT_HINT,
                 modifier = Modifier.clickable {
                     focusManager.clearFocus()
                     viewModel.focus(AmountSlot.To)
@@ -375,7 +352,6 @@ private fun FormBody(
                     focusManager.clearFocus()
                     viewModel.placeCaret(AmountSlot.From, position)
                 },
-                hint = AMOUNT_HINT,
                 modifier = Modifier.clickable {
                     focusManager.clearFocus()
                     viewModel.openKeypad()
@@ -402,7 +378,7 @@ private fun FormBody(
                 }
                 LinkField(
                     icon = category?.let { categoryVisualOf(it, byId).icon } ?: "category",
-                    text = category?.let { categoryPath(it, byId) }
+                    text = category?.name
                         ?: if (mode == CategoryMode.TransferOptional) emptyTransferTitle(to) else NO_CATEGORY_TITLE,
                     onClick = { onOpenPage(FormPage.Categories) },
                 )
@@ -419,6 +395,7 @@ private fun FormBody(
                 "notes",
                 form.comment,
                 viewModel::setComment,
+                keepsTyped = true,
                 modifier = Modifier.onFocusChanged { viewModel.onCommentFocus(it.hasFocus) },
                 placeholder = "Комментарий",
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
@@ -433,7 +410,7 @@ private fun FormBody(
             modifier = Modifier.padding(top = Spacing.space1),
         )
         MtSegmentedButton(
-            intervalOptions,
+            unitTitles,
             form.interval.ordinal,
             onSelect = { viewModel.setInterval(PeriodUnit.entries[it]) },
             showCheck = false,
@@ -457,10 +434,9 @@ private fun chip(id: app.moneta.core.model.account.AccountId, name: String, icon
 private fun RepeatRow(form: RecurringFormState, viewModel: RecurringFormViewModel) {
     val colors = MonetaTheme.colors
     Row(horizontalArrangement = Arrangement.spacedBy(Spacing.space2), verticalAlignment = Alignment.CenterVertically) {
-        Text("Раз в", style = MonetaTheme.typography.bodyLarge, color = colors.onSurface)
+        Text(EVERY_LABEL, style = MonetaTheme.typography.bodyLarge, color = colors.onSurface)
         Stepper(form.shownStep, onMinus = { viewModel.changeStep(-1) }, onPlus = { viewModel.changeStep(1) })
-        val unit = if (form.byDays) "дн." else unitLabels.getValue(form.interval)
-        Text(unit, style = MonetaTheme.typography.bodyLarge, color = colors.onSurface)
+        Text(form.shortUnit, style = MonetaTheme.typography.bodyLarge, color = colors.onSurface)
     }
 }
 
@@ -505,21 +481,16 @@ private fun ScheduleDetails(form: RecurringFormState, viewModel: RecurringFormVi
         }
         PeriodUnit.MONTH -> {
             SwitchRow(
-                title = "Календарный месяц",
+                title = CALENDAR_MONTH_LABEL,
                 checked = form.calendarMonth,
                 onCheckedChange = viewModel::setCalendarMonth,
-                subtitle = if (form.calendarMonth) {
-                    "в одно и то же число, длина месяца не важна"
-                } else {
-                    "ровно через N дней — для подписок на 28 или 30 дней"
-                },
             )
             if (form.calendarMonth) {
                 Row(horizontalArrangement = Arrangement.spacedBy(Spacing.space2), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Число", style = MonetaTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                    Text(MONTH_DAY_LABEL, style = MonetaTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
                     MonthDayChip(form.monthDay, onPick = viewModel::setMonthDay)
                     MtFilterChip(
-                        LAST_DAY_CHIP,
+                        LAST_DAY_TITLE,
                         selected = form.monthDay == RecurringFormState.LAST_DAY,
                         onClick = { viewModel.setMonthDay(RecurringFormState.LAST_DAY) },
                     )
@@ -539,7 +510,7 @@ private fun MonthDayChip(day: Int, onPick: (Int) -> Unit) {
     var open by remember { mutableStateOf(false) }
     val last = day == RecurringFormState.LAST_DAY
     Box {
-        MtFilterChip(if (last) "число" else "$day-го", selected = !last, onClick = { open = true }, dropdown = true)
+        MtFilterChip(if (last) MONTH_DAY_LABEL.lowercase() else "$day-го", selected = !last, onClick = { open = true }, dropdown = true)
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             (1..MAX_PICKED_DAY).forEach { value ->
                 DropdownMenuItem(
@@ -577,21 +548,21 @@ private fun WeekdayCircle(label: String, selected: Boolean, onClick: () -> Unit)
 @Composable
 private fun EndingGroup(form: RecurringFormState, viewModel: RecurringFormViewModel, onPickStart: () -> Unit, onPickEnd: () -> Unit) {
     FieldGroup {
-        ValueRow("event", "Начало", fullDate(form.startDate), onPickStart)
+        ValueRow("event", START_LABEL, fullDate(form.startDate), onPickStart)
         Row(
             Modifier.fillMaxWidth().defaultMinSize(minHeight = 44.dp),
             horizontalArrangement = Arrangement.spacedBy(Spacing.space3),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             MtIcon("event_busy", tint = MonetaTheme.colors.onSurfaceVariant)
-            Text("Окончание", style = MonetaTheme.typography.bodyMedium, color = MonetaTheme.colors.onSurfaceVariant, modifier = Modifier.weight(1f))
+            Text(ENDING_LABEL, style = MonetaTheme.typography.bodyMedium, color = MonetaTheme.colors.onSurfaceVariant, modifier = Modifier.weight(1f))
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                MtFilterChip("никогда", form.ending == RuleEnding.Never, { viewModel.setEnding(RuleEnding.Never) }, compact = true)
-                MtFilterChip("дата", form.ending == RuleEnding.Date, { viewModel.setEnding(RuleEnding.Date) }, compact = true)
-                MtFilterChip("N раз", form.ending == RuleEnding.Count, { viewModel.setEnding(RuleEnding.Count) }, compact = true)
+                RuleEnding.entries.forEach { ending ->
+                    MtFilterChip(endingTitle(ending), form.ending == ending, { viewModel.setEnding(ending) }, compact = true)
+                }
             }
         }
-        if (form.ending == RuleEnding.Date) ValueRow(null, "Последний повтор", fullDate(form.endDate), onPickEnd)
+        if (form.ending == RuleEnding.Date) ValueRow(null, END_DATE_LABEL, fullDate(form.endDate), onPickEnd)
         if (form.ending == RuleEnding.Count) {
             Row(
                 Modifier.fillMaxWidth().defaultMinSize(minHeight = 44.dp),
@@ -599,7 +570,7 @@ private fun EndingGroup(form: RecurringFormState, viewModel: RecurringFormViewMo
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(Modifier.size(24.dp))
-                Text("Сколько раз", style = MonetaTheme.typography.bodyMedium, color = MonetaTheme.colors.onSurfaceVariant, modifier = Modifier.weight(1f))
+                Text(COUNT_LABEL, style = MonetaTheme.typography.bodyMedium, color = MonetaTheme.colors.onSurfaceVariant, modifier = Modifier.weight(1f))
                 Stepper(form.count, onMinus = { viewModel.changeCount(-1) }, onPlus = { viewModel.changeCount(1) })
             }
         }
@@ -625,25 +596,19 @@ private fun fullDate(date: LocalDate): String = "${RuDates.dayMonth(date)} ${dat
 @Composable
 private fun NextDates(form: RecurringFormState, state: RecurringFormUiState.Ready) {
     val planned = MonetaTheme.extendedColors.planned
-    Column(
+    Row(
         Modifier
             .fillMaxWidth()
             .dashedBorder(1.5.dp, planned, MtShapes.md)
             .padding(Spacing.space3),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            MtIcon(MtIcons.PLANNED, size = 18.dp, tint = planned)
-            Text(
-                "Ближайшие: ${form.nextDates(state.datesFrom)}",
-                style = MonetaTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                color = planned,
-            )
-        }
+        MtIcon(MtIcons.PLANNED, size = 18.dp, tint = planned)
         Text(
-            if (state.isEdit) EDIT_FOOTNOTE else NEW_FOOTNOTE,
-            style = MonetaTheme.typography.bodySmall,
-            color = MonetaTheme.colors.onSurfaceVariant,
+            "Ближайшие: ${form.nextDates(state.datesFrom)}",
+            style = MonetaTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+            color = planned,
         )
     }
 }

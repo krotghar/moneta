@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -37,6 +38,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -72,6 +74,15 @@ import kotlin.math.abs
 import kotlinx.coroutines.delay
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.daysUntil
+
+/** Where the label of a form field stands: [Start] — in a column at its left, as on a wide window. */
+enum class MtFormLabels { Above, Start }
+
+/** [MtCardForm] reads it too: with [MtFormLabels.Start] its buttons stand at the right. */
+val LocalFormLabels = staticCompositionLocalOf { MtFormLabels.Above }
+
+private val LabelColumn = 96.dp
+private val FieldHeight = 32.dp
 
 /** By then a caller that keeps its state in a flow has answered, or does not want the text. */
 private const val ANSWER_MILLIS = 500L
@@ -141,6 +152,8 @@ fun MtMenuFormField(
     error: String? = null,
     hint: String? = null,
     enabled: Boolean = true,
+    /** The [hint] tells of a trouble, though nothing in the field is wrong: a balance below zero. */
+    hintAlarm: Boolean = false,
 ) {
     var open by remember { mutableStateOf(false) }
     var anchor by remember { mutableStateOf(Rect.Zero) }
@@ -150,7 +163,7 @@ fun MtMenuFormField(
         open = true
     }
     val colors = MonetaTheme.colors
-    FormField(label, modifier, error, hint) {
+    FormField(label, modifier, error, hint, hintAlarm = hintAlarm) {
         Row(
             Modifier
                 .fieldBox(focused, error != null)
@@ -180,6 +193,32 @@ fun MtMenuFormField(
     if (open) {
         val width = with(LocalDensity.current) { anchor.width.toDp() }
         MtAnchoredMenu(anchor, entries, { open = false }, searchHint, maxOf(width, 240.dp))
+    }
+}
+
+/** A field whose value is chosen elsewhere — on a page or in a dialog that [onClick] opens. */
+@Composable
+fun MtLinkFormField(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    hint: String? = null,
+    content: @Composable RowScope.() -> Unit,
+) {
+    var focused by remember { mutableStateOf(false) }
+    FormField(label, modifier, error = null, hint) {
+        Row(
+            Modifier
+                .fieldBox(focused, isError = false)
+                .onFocusChanged { focused = it.isFocused }
+                .mtFormButton(onClick)
+                .clickable(role = Role.Button, onClick = onClick)
+                .semantics { contentDescription = label }
+                .padding(horizontal = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            content = content,
+        )
     }
 }
 
@@ -412,18 +451,38 @@ private fun FormField(
     hint: String?,
     trailing: String? = null,
     below: String? = null,
+    hintAlarm: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val colors = MonetaTheme.colors
+    val under = @Composable {
+        if (below != null) Note(below, colors.onSurface)
+        if (error != null) Note(error, colors.error, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+        if (hint != null) Note(hint, if (hintAlarm) colors.error else colors.onSurfaceVariant)
+    }
+    if (LocalFormLabels.current == MtFormLabels.Start) {
+        Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            // In the middle of the field, whatever stands under it.
+            Box(Modifier.width(LabelColumn).heightIn(min = denseHeight(FieldHeight)), contentAlignment = Alignment.CenterStart) {
+                Note(label, colors.onSurfaceVariant)
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f)) { content() }
+                    if (trailing != null) Note(trailing, colors.onSurfaceVariant)
+                }
+                under()
+            }
+        }
+        return
+    }
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Box(Modifier.weight(1f)) { Note(label, colors.onSurfaceVariant) }
             if (trailing != null) Note(trailing, colors.onSurfaceVariant)
         }
         content()
-        if (below != null) Note(below, colors.onSurface)
-        if (error != null) Note(error, colors.error, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-        if (hint != null) Note(hint, colors.onSurfaceVariant)
+        under()
     }
 }
 
@@ -438,7 +497,7 @@ private fun Note(text: String, color: Color, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun Modifier.fieldBox(focused: Boolean, isError: Boolean, height: Dp = denseHeight(32.dp)): Modifier {
+private fun Modifier.fieldBox(focused: Boolean, isError: Boolean, height: Dp = denseHeight(FieldHeight)): Modifier {
     val colors = MonetaTheme.colors
     val line = when {
         isError -> colors.error

@@ -156,6 +156,59 @@ class DebtEntryMapperTest {
     }
 
     @Test
+    fun `WHEN the debt stays on its side EXPECT what stands at the left and what it becomes at the right`() {
+        // Prepare
+        val expected = listOf(DebtFooter("Мне должны 3\u00A0֏", "станет 13\u00A0֏"), DebtFooter("Мне должны 3\u00A0֏", "Останется 2\u00A0֏"))
+        val returned = giveDraft.copy(kind = DebtEntryKind.RETURN, amount = AmountExpression.ofMinor(100, 2))
+
+        // Do
+        val actual = listOf(ready(giveDraft).footer, ready(returned).footer)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the debt changes its side or there was none EXPECT one phrase`() {
+        // Prepare
+        val expected = listOf(DebtFooter("Взаимозачёт: я должен 7\u00A0֏"), DebtFooter("Станет: мне должны 10\u00A0֏"))
+        val noDebts = DebtEntryData(listOf(card), emptyList(), categories, listOf(person))
+
+        // Do
+        val actual = listOf(
+            ready(giveDraft.copy(kind = DebtEntryKind.TAKE)).footer,
+            DebtEntryMapper.ready(giveDraft, noDebts, false, null, null, today, true, false).footer,
+        )
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN nothing is typed EXPECT only what stands`() {
+        // Prepare
+        val expected = DebtFooter("Мне должны 3\u00A0֏")
+
+        // Do
+        val actual = ready(giveDraft.copy(amount = AmountExpression())).footer
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN debt is edited EXPECT the standing saldo and the one the edit leads to`() {
+        // Prepare
+        val expected = listOf(DebtFooter("Мне должны 770\u00A0֏", "станет 770\u00A0֏"), DebtFooter("Мне должны 770\u00A0֏", "станет 270\u00A0֏"))
+
+        // Do
+        val actual = listOf(editDraft, editDraft.copy(amount = AmountExpression.ofMinor(30_000, 2))).map { readyEdit(it).footer }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN debt is edited EXPECT current saldo with the edited operation as the meta`() {
         // Prepare
         val expected = "Мне должны 770\u00A0֏"

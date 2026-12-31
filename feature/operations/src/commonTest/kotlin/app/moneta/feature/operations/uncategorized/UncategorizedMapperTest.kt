@@ -59,16 +59,19 @@ class UncategorizedMapperTest {
                 UncategorizedDay(
                     RuDates.dayHeader(today, today),
                     listOf(
-                        UncategorizedRow(firstOperationId, "Пиццерия", "Карта USD · ужин", Money(1_500, USD)),
+                        UncategorizedRow(firstOperationId, "Без категории", "Пиццерия · Карта USD · ужин", Money(1_500, USD)),
                         UncategorizedRow(secondOperationId, "Перевод на «Старый счёт»", "Карта Ameria", Money(20_000, AMD)),
                     ),
+                    "≈ −59\u00A0֏",
                 ),
                 UncategorizedDay(
                     RuDates.dayHeader(yesterday, today),
                     listOf(UncategorizedRow(thirdOperationId, "Дал в долг", "Карта Ameria", Money(5_000, AMD))),
+                    "−50\u00A0֏",
                 ),
             ),
             ids = setOf(firstOperationId, secondOperationId, thirdOperationId),
+            loaded = true,
         )
 
         // Do
@@ -83,7 +86,7 @@ class UncategorizedMapperTest {
     @Test
     fun `WHEN nothing is left without category EXPECT empty state`() {
         // Prepare
-        val expected = UncategorizedUiState.EMPTY
+        val expected = UncategorizedUiState(0, null, emptyList(), emptySet(), loaded = true)
 
         // Do
         val actual = UncategorizedMapper.state(emptyList(), listOf(pizzaExpense), listOf(card), listOf(pizzeria), today)

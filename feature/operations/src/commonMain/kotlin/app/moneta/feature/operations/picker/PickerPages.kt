@@ -85,7 +85,7 @@ internal fun emptyTransferTitle(to: Account?): String =
 /** Heading of expense categories offered for an income: the money returns to that envelope (P8). */
 private const val REFUND_HEADING = "Возврат в конверт"
 
-private fun LazyListScope.categoryNodeItems(
+internal fun LazyListScope.categoryNodeItems(
     keyPrefix: String,
     nodes: List<CategoryNode>,
     expanded: Set<CategoryId>,

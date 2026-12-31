@@ -204,7 +204,7 @@ class OperationsTableEditTest {
             stand.category("Еда")
         }.let { seed() to it }
         show()
-        screen.click("Разнести 3")
+        screen.click("Разнести · 3")
         screen.click(screen.cell("first", "Категория"))
         screen.click("Еда")
         val gone = screen.row("first")
@@ -516,7 +516,7 @@ class OperationsTableEditTest {
         val expected = 70_000L
 
         // Do
-        screen.click("Ждут «Провести» 0")
+        screen.click("Ждут «Провести» · 0")
         screen.frames()
         val actual = amount(seed.first)
 

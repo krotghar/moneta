@@ -39,7 +39,7 @@ private const val LAYOUT_LIMIT = 2_000
 private const val UNBOUNDED = 100_000
 private const val LIGATURE_WIDTH_LIMIT = 1.5f
 
-internal enum class CellStyle { Text, Strong, Number, StrongNumber, Small }
+internal enum class CellStyle { Text, Strong, Number, StrongNumber, Small, Under }
 
 /** The table text: cells draw it and the field in a cell types it. */
 @Composable
@@ -189,6 +189,25 @@ class MtCellScope internal constructor(
         }
     }
 
+    /** Two lines that fit the height of a row, the second one smaller; in an `end` column both stand at the right. */
+    fun lines(top: String, bottom: String, color: Color = content, bottomColor: Color = muted, highlight: String = "") {
+        val draw = draw ?: return
+        if (room < 1f) return
+        val first = painter.layout(top, textStyle, room.toInt())
+        val second = painter.layout(bottom, CellStyle.Under, room.toInt())
+        val width = max(first.size.width, second.size.width)
+        val left = take(width.toFloat())
+        val y = ((draw.size.height - first.size.height - second.size.height) / 2).roundToInt().toFloat()
+        fun x(layout: TextLayoutResult) = if (end) left + width - layout.size.width else left
+        val at = Offset(x(first), y)
+        if (highlight.isNotEmpty()) {
+            val start = top.indexOf(highlight, ignoreCase = true)
+            if (start >= 0) painter.highlight(draw, first, at, start, highlight.length)
+        }
+        draw.drawText(first, color, at)
+        draw.drawText(second, bottomColor, Offset(x(second), y + first.size.height))
+    }
+
     fun icon(name: String, color: Color = muted, size: Dp = 18.dp) {
         val draw = draw ?: return
         val px = size.toPx()
@@ -290,6 +309,7 @@ internal fun rememberCellPainter(width: Int): CellPainter {
                 CellStyle.Number to text.copy(fontFeatureSettings = "tnum"),
                 CellStyle.StrongNumber to strong.copy(fontFeatureSettings = "tnum"),
                 CellStyle.Small to small,
+                CellStyle.Under to small.copy(fontSize = 12.sp, lineHeight = 14.sp, fontFeatureSettings = "tnum"),
             ),
             armenian, icons, colors.onSurface, colors.onSurfaceVariant, colors.error, highlight, colors.outline,
         )

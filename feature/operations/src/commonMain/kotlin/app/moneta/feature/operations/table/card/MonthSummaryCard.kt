@@ -18,7 +18,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.moneta.core.designsystem.component.LocalTouchInput
 import app.moneta.core.designsystem.component.LocalWindowLayout
 import app.moneta.core.designsystem.component.WideSize
 import app.moneta.core.designsystem.component.denseHeight
@@ -35,8 +34,6 @@ import app.moneta.feature.operations.table.monthTitle
 import app.moneta.feature.operations.table.operationCount
 
 private const val TOP = 9
-private const val HOW = "Категория ставится прямо в таблице: щелчком по ней или клавишей C."
-private const val HOW_TOUCH = "Категория ставится прямо в таблице: коснитесь её."
 private const val TOP_EXTRA_LARGE = 14
 
 /** The card with nothing chosen: what the shown operations come to and where the money went. */
@@ -58,7 +55,6 @@ internal fun MonthSummaryCard(content: TableUiState.Content, host: TableHost) {
         if (uncategorized > 0 && content.filter.view != TableView.Uncategorized) {
             CardBox {
                 CardText("${operationCount(uncategorized)} без категории")
-                CardText(if (LocalTouchInput.current) HOW_TOUCH else HOW, color = colors.onSurfaceVariant, maxLines = 3)
                 CardButton("Разнести", "help") { host.showUncategorized() }
             }
         }

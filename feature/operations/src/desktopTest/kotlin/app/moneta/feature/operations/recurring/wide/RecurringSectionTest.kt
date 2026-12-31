@@ -2,7 +2,7 @@ package app.moneta.feature.operations.recurring.wide
 
 import androidx.compose.ui.input.key.Key
 import app.moneta.core.designsystem.format.AmountSign
-import app.moneta.core.designsystem.format.formatAmount
+import app.moneta.core.designsystem.format.nearAmount
 import app.moneta.core.model.account.AccountInput
 import app.moneta.core.model.account.AccountType
 import app.moneta.core.model.common.PeriodUnit
@@ -63,9 +63,9 @@ class RecurringSectionTest {
 
         // Do
         val actual = RecurringScreen(prepare = { rent() }).use {
-            val before = it.has("Удалить")
+            val before = it.has("Удалить правило")
             it.clickRow("Аренда")
-            listOf(before, it.has("Удалить"))
+            listOf(before, it.has("Удалить правило"))
         }
 
         // Check
@@ -101,7 +101,7 @@ class RecurringSectionTest {
     @Test
     fun `WHEN there is a main currency EXPECT the monthly total above the table`() {
         // Prepare
-        val total = formatAmount(Money(1_200_000, AMD), AmountSign.None, wholeUnits = true)
+        val total = nearAmount(Money(1_200_000, AMD), AmountSign.None)
         val expected = true
 
         // Do
@@ -110,19 +110,69 @@ class RecurringSectionTest {
                 rent()
                 koin.get<SettingsRepository>().setMainCurrency(AMD)
             },
-        ).use { it.has("Обязательных трат около $total в месяц. Сами не проводятся: ждут «Провести» в операциях.") }
+        ).use { it.has("Обязательных трат $total в месяц") }
 
         // Check
         assertEquals(expected, actual)
     }
 
     @Test
-    fun `WHEN there is no main currency EXPECT only the second sentence`() {
+    fun `WHEN there is no main currency EXPECT no line of the total`() {
         // Prepare
-        val expected = true
+        val expected = false
 
         // Do
-        val actual = RecurringScreen(prepare = { rent() }).use { it.has("Сами не проводятся: ждут «Провести» в операциях.") }
+        val actual = RecurringScreen(prepare = { rent() }).use { it.hasStarting("Обязательных трат") }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the calendar month is switched off EXPECT no day of the month`() {
+        // Prepare
+        val expected = listOf(true, false)
+
+        // Do
+        val actual = RecurringScreen(prepare = { rent() }).use {
+            it.clickRow("Аренда")
+            val before = it.has("Число")
+            it.click("Календарный месяц")
+            listOf(before, it.has("Число"))
+        }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the calendar month is switched off EXPECT the step said in days`() {
+        // Prepare
+        val expected = listOf(true, false, false, true)
+
+        // Do
+        val actual = RecurringScreen(prepare = { rent() }).use {
+            it.clickRow("Аренда")
+            val before = listOf(it.has("Раз в"), it.has("Раз в, дней"))
+            it.click("Календарный месяц")
+            before + listOf(it.has("Раз в"), it.has("Раз в, дней"))
+        }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN «Удалить правило» clicked in the header EXPECT the rule gone`() {
+        // Prepare
+        val expected = 0
+
+        // Do
+        val actual = RecurringScreen(prepare = { rent() }).use { screen ->
+            screen.clickRow("Аренда")
+            screen.click("Удалить правило")
+            screen.run { screen.koin.get<RecurringOperationRepository>().observeRecurringOperations().first().size }
+        }
 
         // Check
         assertEquals(expected, actual)
@@ -135,7 +185,7 @@ class RecurringSectionTest {
 
         // Do
         val actual = RecurringScreen(prepare = { rent() }).use {
-            it.click("Регулярная")
+            it.click("Новая регулярная")
             it.type("Комментарий", "Свет")
             it.click("Сохранить")
             listOf(it.has("Введите сумму"), it.isFocused("Сумма, ֏"))
@@ -217,7 +267,7 @@ class RecurringSectionTest {
         val actual = RecurringScreen(prepare = { rentAndFinished() }).use {
             it.clickRow("Аренда")
             it.press(Key.DirectionDown)
-            it.has("Правило не найдено") to it.has("Удалить")
+            it.has("Правило не найдено") to it.has("Удалить правило")
         }
 
         // Check

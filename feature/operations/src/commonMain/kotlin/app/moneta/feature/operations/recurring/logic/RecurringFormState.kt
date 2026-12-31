@@ -180,16 +180,18 @@ internal data class RecurringFormState(
     }
 
     /** The «Ближайшие» line: the next dates from [today] (or from the start, when it is later). */
-    fun nextDates(today: LocalDate, count: Int = if (interval == PeriodUnit.YEAR) YEAR_PREVIEW else PREVIEW): String {
+    fun nextDates(today: LocalDate): String {
         val rule = rule() ?: return NO_DATES
+        val count = if (interval == PeriodUnit.YEAR) YEAR_PREVIEW else PREVIEW
         val dates = rule.firstDates(maxOf(startDate, today), count)
         if (dates.isEmpty()) return NO_DATES
         return dates.joinToString(" · ") { date ->
+            // A date is not broken between lines.
             when {
                 interval == PeriodUnit.WEEK -> "${RuDates.weekdayShort(date.dayOfWeek)} ${RuDates.dayMonthShort(date)}"
                 interval == PeriodUnit.YEAR -> "${RuDates.dayMonthShort(date)} ${date.year}"
                 else -> RuDates.dayMonthShort(date)
-            }
+            }.replace(' ', '\u00A0')
         }
     }
 

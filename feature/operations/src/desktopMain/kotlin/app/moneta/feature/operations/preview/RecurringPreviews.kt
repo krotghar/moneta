@@ -26,6 +26,7 @@ import org.koin.core.KoinApplication
 import org.koin.core.parameter.parametersOf
 
 private const val FORM_HEIGHT = 1200
+private const val WIDE_HEIGHT = 800
 private const val RENT_AMOUNT_MINOR = 25_000_000L
 private val YEAR_DATE = LocalDate(2026, 12, 10)
 
@@ -77,6 +78,13 @@ internal fun recurringPreviews(): List<PreviewScreen> = listOf(
     },
     PreviewScreen("recurring-form-edit-menu", FORM_HEIGHT) { app ->
         EditRentForm(app, menu = true)
+    },
+    PreviewScreen("recurring-wide", WIDE_HEIGHT, width = 1440) { RecurringListRoute(PreviewNavigator) },
+    PreviewScreen("recurring-wide-form", FORM_HEIGHT, width = 1024) { app ->
+        EditRentForm(app, menu = false)
+    },
+    PreviewScreen("recurring-wide-form-1440", FORM_HEIGHT, width = 1440) { app ->
+        EditRentForm(app, menu = false)
     },
 )
 

@@ -1,4 +1,4 @@
-package app.moneta.core.designsystem.ios
+package app.moneta.core.designsystem.component
 
 import kotlin.test.Test
 import kotlin.test.assertEquals

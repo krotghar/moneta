@@ -46,6 +46,8 @@ fun MtFilterChip(
     dropdown: Boolean = false,
     compact: Boolean = false,
     leadingIcon: String? = null,
+    /** The label gives way with an ellipsis. Only for a chip in a place of a known width: in a scrolled row it would vanish. */
+    shrinks: Boolean = false,
 ) {
     val colors = MonetaTheme.colors
     val content = if (selected) colors.onSecondaryContainer else colors.onSurfaceVariant
@@ -66,7 +68,10 @@ fun MtFilterChip(
             label,
             style = if (compact) MonetaTheme.typography.labelLarge.copy(fontSize = 13.sp, lineHeight = 18.sp) else MonetaTheme.typography.labelLarge,
             color = content,
+            modifier = if (shrinks) Modifier.weight(1f, fill = false) else Modifier,
             maxLines = 1,
+            softWrap = !shrinks,
+            overflow = if (shrinks) TextOverflow.Ellipsis else TextOverflow.Clip,
         )
         if (dropdown) MtIcon("arrow_drop_down", size = iconSize, tint = content)
     }

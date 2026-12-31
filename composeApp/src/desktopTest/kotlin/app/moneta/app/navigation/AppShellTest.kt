@@ -481,6 +481,139 @@ class AppShellTest {
         assertEquals(expected, actual)
     }
 
+    /**
+     * Chooses «Продукты» for the only operation without a category and takes it back: what is stored after each of the two
+     * and what has to be. [seeded] replaces the coffee of [seed].
+     */
+    private fun sortOnPhone(seeded: (suspend (AccountId) -> OperationDetails)? = null): Pair<List<Any?>, List<Any?>> {
+        seed()
+        val operations = koin.get<OperationRepository>()
+        val food = onDatabase {
+            koin.get<SettingsRepository>().setMainCurrency(AMD)
+            koin.get<SettingsRepository>().setBudgetStartMonth(YearMonth(2026, 11))
+            if (seeded != null) {
+                operations.observeOperations().first().forEach { operations.delete(it.id) }
+                val card = koin.get<AccountRepository>().observeAccounts(includeArchived = false).first().first { it.name == "Карта" }.id
+                operations.create(OperationInput(day, seeded(card), "кофе", emptySet()))
+            }
+            koin.get<CategoryRepository>().create(CategoryInput(null, "Продукты", CategoryKind.EXPENSE, false, null, null))
+        }
+        fun stored(): OperationInput =
+            onDatabase { operations.observeOperations().first().single().let { OperationInput(it.date, it.details, it.comment, it.tagIds) } }
+        val before = stored()
+        val sorted = before.copy(
+            details = when (val details = before.details) {
+                is OperationDetails.Expense -> details.copy(categoryId = food)
+                is OperationDetails.Debt -> details.copy(categoryId = food)
+                is OperationDetails.Transfer -> details.copy(categoryId = food)
+                is OperationDetails.Income -> details.copy(categoryId = food)
+            },
+        )
+        show(PHONE)
+        click("без категории", part = true)
+        click("разнести")
+        click("Продукты")
+        await("the message") { has("Вернуть") && has("Всё разобрано") }
+        val written = stored()
+        click("Вернуть")
+        await("the row") { has("разнести") }
+        return listOf(written, stored()) to listOf(sorted, before)
+    }
+
+    @Test
+    fun `WHEN spending is given a category on a phone EXPECT only it written and taken back by the message`() {
+        // Prepare and Do
+        val (actual, expected) = sortOnPhone()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a given debt is given an envelope on a phone EXPECT the rest of it kept and the envelope taken back`() {
+        // Prepare and Do
+        val (actual, expected) = sortOnPhone { card ->
+            OperationDetails.Debt(card, 500_00, DebtDirection.GIVEN, koin.get<PayeeRepository>().create("Арам"))
+        }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a transfer out of the budget is given an envelope on a phone EXPECT it written and taken back`() {
+        // Prepare and Do
+        val (actual, expected) = sortOnPhone { card ->
+            val outside = koin.get<AccountRepository>().create(AccountInput("Кредит", AccountType.LOAN, AMD, false, false, 0, day, null))
+            OperationDetails.Transfer(card, 500_00, outside, 500_00, null)
+        }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a rule is deleted on a phone EXPECT it offered back and brought back`() {
+        // Prepare
+        seed()
+        seedRule()
+        show(PHONE)
+        open(PhoneForm.Rule)
+        fun stored() = onDatabase { koin.get<RecurringOperationRepository>().observeRecurringOperations().first().size }
+        val expected = listOf(0, 1)
+
+        // Do
+        click("Ещё действия")
+        click("Удалить правило")
+        await("the message") { has("Правило удалено") && has("Вернуть") }
+        val deleted = stored()
+        click("Вернуть")
+        await("the rule") { has(RULE, part = true) }
+        val actual = listOf(deleted, stored())
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN an edit of another section is recorded on a phone EXPECT no message`() {
+        // Prepare
+        seed()
+        show(PHONE)
+        val expected = false
+
+        // Do
+        koin.get<UndoHistory>().record("Счёт изменён") {}
+        frames()
+        val actual = has("Счёт изменён")
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN two edits are made one after another on a phone EXPECT the last one offered back`() {
+        // Prepare
+        seed()
+        show(PHONE)
+        val undone = mutableListOf<String>()
+        val history = koin.get<UndoHistory>()
+        history.record("Первая", onPhone = true) { undone += "первая" }
+        await("the first message") { has("Первая") }
+        history.record("Вторая", onPhone = true) { undone += "вторая" }
+        await("the second message") { has("Вторая") }
+        val expected = listOf("вторая") to null
+
+        // Do
+        click("Вернуть")
+        frames(60)
+        // Taken back, its message is not kept to be said again.
+        val actual = undone.toList() to history.notice.value
+
+        // Check
+        assertEquals<Pair<List<String>, Any?>>(expected, actual)
+    }
+
     @Test
     fun `WHEN section keys are pressed EXPECT their sections`() {
         // Prepare
@@ -861,7 +994,18 @@ class AppShellTest {
         click("Счета")
         click("Арам, ", part = true)
         click("Вернули")
-        typeInto("Вам возвращают", "200")
+        typeAmount("Вам возвращают", "200")
+    }
+
+    /** The amount of a debt is a card the keys type into. */
+    private fun typeAmount(label: String, text: String) {
+        fun card() = nodes().firstOrNull {
+            it.config.getOrNull(SemanticsProperties.Focused) != null && it.config.getOrNull(SemanticsProperties.ContentDescription)?.contains(label) == true
+        }
+        await("the amount «$label»") { card() != null }
+        card()?.config?.get(SemanticsActions.RequestFocus)?.action?.invoke()
+        frames()
+        text.forEach { press(Key.Unknown, it) }
     }
 
     private fun money(minor: Long): String = formatAmount(Money(minor, AMD), AmountSign.None)
@@ -945,21 +1089,21 @@ class AppShellTest {
     }
 
     @Test
-    fun `WHEN a typed debt is saved on the way to another section EXPECT no form on the return to «Счета»`() {
+    fun `WHEN a typed debt is dropped on the way to another section EXPECT no form on the return to «Счета»`() {
         // Prepare
         seed()
         seedDebt()
         show(WIDE)
         typedReturn()
         click("Бюджет")
-        click("Сохранить")
+        click("Не сохранять")
         await("the other section") { selected() == "Бюджет" }
-        val expected = Triple(false, true, listOf(200_00L, 500_00L))
+        val expected = Triple(false, true, listOf(500_00L))
 
         // Do
         click("Счета")
-        await("the accounts") { has(money(300_00), part = true) }
-        val actual = Triple(has("Что происходит"), has(money(300_00), part = true), debts())
+        await("the accounts") { has(money(500_00), part = true) }
+        val actual = Triple(has("Что происходит"), has(money(500_00), part = true), debts())
 
         // Check
         assertEquals(expected, actual)
@@ -983,7 +1127,7 @@ class AppShellTest {
         click(RULE, part = true, atStart = true)
         await("the planned card") { has("Правило") }
         click(RULE_TEXT, part = true)
-        await("the rule form") { has("Изменения только для будущих повторов.") }
+        await("the rule form") { has("Удалить правило") }
         type("700", "7700")
         check(field("7700") != null) { "Nothing typed: ${fields()}" }
     }
@@ -1055,7 +1199,7 @@ class AppShellTest {
         click("Закрыть")
         click("Не сохранять")
         await("the feed") { has("кофе", part = true) }
-        val actual = selected() to has("Изменения только для будущих повторов.")
+        val actual = selected() to has("Удалить правило")
 
         // Check
         assertEquals(expected, actual)
@@ -1076,7 +1220,7 @@ class AppShellTest {
         // Do
         click("Операции")
         await("the feed") { has("кофе", part = true) }
-        val actual = (field("7700") != null) to has("Изменения только для будущих повторов.")
+        val actual = (field("7700") != null) to has("Удалить правило")
 
         // Check
         assertEquals(expected, actual)
@@ -1097,7 +1241,7 @@ class AppShellTest {
         click("Не сохранять")
         frames(60)
         // Only the screen of the jump says it: the feed has «Без категории» too. No budget here, so nothing to sort.
-        val actual = has("Всё разобрано: у каждой траты есть конверт.") to has("Изменения только для будущих повторов.")
+        val actual = has("Всё разобрано") to has("Удалить правило")
 
         // Check
         assertEquals(expected, actual)
@@ -1113,14 +1257,14 @@ class AppShellTest {
         click("Наличные, ", part = true)
         await("the planned row") { has(RULE, part = true) }
         click(RULE, part = true)
-        await("the rule form") { has("Изменения только для будущих повторов.") }
+        await("the rule form") { has("Удалить правило") }
         val expected = listOf(true, false, true)
         val panel = has("Новая операция")
 
         // Do
         click("Закрыть")
-        await("the card") { !has("Изменения только для будущих повторов.") }
-        val actual = listOf(panel, has("Изменения только для будущих повторов."), selected() == "Счета")
+        await("the card") { !has("Удалить правило") }
+        val actual = listOf(panel, has("Удалить правило"), selected() == "Счета")
 
         // Check
         assertEquals(expected, actual)

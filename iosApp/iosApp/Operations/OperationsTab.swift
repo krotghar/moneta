@@ -11,11 +11,14 @@ struct OperationsTab: View {
 private struct FeedView: View {
     let shell: Shell
     @Environment(Family.self) private var family
+    @State private var search: Search
     @StateObject private var host: ScreenHost<OperationsIosFeedScreen>
 
     init(shell: Shell) {
         self.shell = shell
-        _host = StateObject(wrappedValue: ScreenHost { shell.operations.feed(navigator: FeedNavigator(shell: shell)) })
+        let search = Search()
+        _search = State(wrappedValue: search)
+        _host = StateObject(wrappedValue: ScreenHost { shell.operations.feed(navigator: FeedNavigator(shell: shell, search: search)) })
     }
 
     var body: some View {
@@ -24,7 +27,9 @@ private struct FeedView: View {
                 SyncProblemItem(family: family, shell: shell)
                 UndoItem(shell: shell)
                 ToolbarItemGroup {
-                    Button("Поиск", icon: "search", action: host.screen.toggleSearch).tint(.primary)
+                    if !search.open {
+                        Button("Поиск", icon: "search", action: host.screen.toggleSearch).tint(.primary)
+                    }
                     Button("Регулярные платежи", icon: "event_repeat") { shell.push(Place.recurring) }.tint(.primary)
                 }
             }
@@ -36,6 +41,9 @@ private struct FeedView: View {
                 }
             }
     }
+
+    @Observable
+    final class Search { var open = false }
 }
 
 private struct UncategorizedView: View {
@@ -51,7 +59,7 @@ private struct UncategorizedView: View {
     }
 
     var body: some View {
-        ComposeScreen("Без категории", host.screen)
+        ComposeScreen(choice.count > 0 ? "Без категории · \(choice.count)" : "Без категории", host.screen)
             .stepTitle()
             .toolbar { UndoItem(shell: shell) }
             .sheet(item: $choice.operation) { CategorySheet(shell: shell, operation: $0.id) }
@@ -61,6 +69,7 @@ private struct UncategorizedView: View {
     final class Choice {
         struct Operation: Identifiable { let id: String }
         var operation: Operation?
+        var count = 0
     }
 }
 
@@ -102,12 +111,19 @@ private final class UncategorizedNavigator: OperationsIosUncategorizedNavigator 
 
     func chooseCategory(operationId: String) { choice?.operation = .init(id: operationId) }
     func openOperation(operationId: String) { shell?.editOperation(operationId) }
+    func showCount(count: Int32) { choice?.count = Int(count) }
 }
 
 private final class FeedNavigator: OperationsIosFeedNavigator {
     private weak var shell: Shell?
+    private weak var search: FeedView.Search?
 
-    init(shell: Shell) { self.shell = shell }
+    init(shell: Shell, search: FeedView.Search) {
+        self.shell = shell
+        self.search = search
+    }
+
+    func showSearching(on: Bool) { search?.open = on }
 
     func openEntry(target: any OperationsIosEntryTarget) { shell?.open(target) }
     func openPlanned(planned: DesignsystemIosPlanned) { shell?.openPlanned(planned) }
