@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -154,6 +155,9 @@ fun MtMenuFormField(
     enabled: Boolean = true,
     /** The [hint] tells of a trouble, though nothing in the field is wrong: a balance below zero. */
     hintAlarm: Boolean = false,
+    /** Before the value, in a circle of [signColor]: the category of the field. */
+    sign: String? = null,
+    signColor: Color = Color.Unspecified,
 ) {
     var open by remember { mutableStateOf(false) }
     var anchor by remember { mutableStateOf(Rect.Zero) }
@@ -179,6 +183,10 @@ fun MtMenuFormField(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             val empty = value.isEmpty()
+            if (sign != null) {
+                MenuSign(sign, signColor)
+                Spacer(Modifier.width(6.dp))
+            }
             Text(
                 withCurrencyGlyphs(if (empty) placeholder else value),
                 Modifier.weight(1f),

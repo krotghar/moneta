@@ -151,16 +151,28 @@ internal fun categoryFilterEntries(
     content: TableUiState.Content,
     colorOf: (CategoryColor) -> Color,
     onPick: (CategoryId?) -> Unit,
+): List<MtMenuEntry> = categoryFilterEntries(content.base.refs.categories, content.filter.categoryId, colorOf, onPick)
+
+internal fun categoryFilterEntries(
+    categories: List<Category>,
+    chosen: CategoryId?,
+    colorOf: (CategoryColor) -> Color,
+    onPick: (CategoryId?) -> Unit,
 ): List<MtMenuEntry> = buildList {
-    val categories = content.base.refs.categories
-    val byId = content.base.refs.names.categories
-    fun item(category: Category, text: String = category.name, group: String = ""): MtMenuEntry.Item {
+    val byId = categories.associateBy { it.id }
+    fun item(category: Category, text: String = category.name, group: String = "", alias: String? = null): MtMenuEntry.Item {
         val visual = categoryVisualOf(category, byId)
         return MtMenuEntry.Item(
-            text, icon = visual.icon, keywords = group, selected = category.id == content.filter.categoryId, avatar = colorOf(visual.color),
+            text,
+            icon = visual.icon,
+            keywords = group,
+            selected = category.id == chosen,
+            avatar = colorOf(visual.color),
+            indented = group.isNotEmpty(),
+            alias = alias,
         ) { onPick(category.id) }
     }
-    add(MtMenuEntry.Item("Все категории", selected = content.filter.categoryId == null) { onPick(null) })
+    add(MtMenuEntry.Item("Все категории", selected = chosen == null) { onPick(null) })
     add(MtMenuEntry.Divider)
     val expenses = setOf(CategoryKind.EXPENSE, CategoryKind.BOTH)
     listOf(null to expenses, "Доходы" to setOf(CategoryKind.INCOME)).forEach { (title, kinds) ->
@@ -168,8 +180,13 @@ internal fun categoryFilterEntries(
         if (title != null && nodes.isNotEmpty()) add(MtMenuEntry.Header(title))
         nodes.forEach { node ->
             val name = node.parent.name
-            add(item(node.parent, if (node.children.isEmpty()) name else "$name, вся группа", name))
-            node.children.forEach { add(item(it, group = name)) }
+            if (node.children.isEmpty()) {
+                add(item(node.parent))
+            } else {
+                add(MtMenuEntry.Header(name, group = true))
+                add(item(node.parent, "Вся группа", name, alias = "$name, вся группа"))
+                node.children.forEach { add(item(it, group = name)) }
+            }
         }
     }
 }

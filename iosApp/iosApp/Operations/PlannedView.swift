@@ -40,6 +40,7 @@ struct PlannedView: View {
             }
         }
         .presentationDetents([.height(height)])
+        .presentationBackground(Color(.systemGroupedBackground))
         .presentationDragIndicator(.visible)
     }
 

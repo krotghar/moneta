@@ -4,10 +4,12 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.moneta.core.budget.BreakdownLine
 import app.moneta.core.budget.BudgetService
+import app.moneta.core.designsystem.content.OperationRowUi
 import app.moneta.core.designsystem.format.AmountSign
 import app.moneta.core.designsystem.format.RuDates
 import app.moneta.core.designsystem.text.Words
 import app.moneta.core.model.account.Account
+import app.moneta.core.model.category.Category
 import app.moneta.core.model.common.TodaySource
 import app.moneta.core.model.money.Money
 import app.moneta.core.model.money.sum
@@ -17,24 +19,27 @@ import app.moneta.core.model.operation.OperationId
 import app.moneta.core.model.operation.OperationKind
 import app.moneta.core.model.operation.payeeId
 import app.moneta.core.model.payee.Payee
+import app.moneta.core.model.recurring.RecurringOperationId
+import app.moneta.core.model.recurring.isOneTime
 import app.moneta.core.model.repository.AccountRepository
+import app.moneta.core.model.repository.CategoryRepository
 import app.moneta.core.model.repository.OperationRepository
 import app.moneta.core.model.repository.PayeeRepository
+import app.moneta.core.model.repository.RecurringOperationRepository
+import app.moneta.core.model.repository.TagRepository
+import app.moneta.core.model.tag.Tag
+import app.moneta.feature.operations.feed.FeedMapper
 import app.moneta.feature.operations.feed.FeedSums
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.datetime.LocalDate
 
-internal data class UncategorizedRow(
-    val operationId: OperationId,
-    val title: String,
-    val subtitle: String,
-    /** In the account currency, unsigned, as the feed shows a spending. */
-    val amount: Money,
-)
+/** [content] — the row as the feed draws the operation, with the badge of one to sort out. */
+internal data class UncategorizedRow(val operationId: OperationId, val content: OperationRowUi)
 
 /** [total] — what the day spent, transfers aside, «−12 400 ֏»; `null` without spending. */
 internal data class UncategorizedDay(val title: String, val rows: List<UncategorizedRow>, val total: String? = null)
@@ -55,39 +60,27 @@ internal data class UncategorizedUiState(
 }
 
 internal object UncategorizedMapper {
-    private const val TITLE = Words.NO_CATEGORY
-
     fun state(
         lines: List<BreakdownLine.OperationLine>,
         operations: List<Operation>,
         accounts: List<Account>,
+        categories: List<Category>,
         payees: List<Payee>,
+        tags: List<Tag>,
         today: LocalDate,
+        oneTimeRules: Set<RecurringOperationId> = emptySet(),
     ): UncategorizedUiState {
         if (lines.isEmpty()) return UncategorizedUiState.EMPTY.copy(loaded = true)
-        val byId = operations.associateBy { it.id }
-        val accountNames = accounts.associate { it.id to it.name }
-        val payeeNames = payees.associate { it.id to it.name }
-        val rows = lines.map { line ->
-            val operation = byId[line.operationId]
-            val details = operation?.details
-            val payee = details?.payeeId()?.let(payeeNames::get)
-            val comment = operation?.comment?.takeIf { it.isNotBlank() }
-            val kindTitle = when {
-                details is OperationDetails.Transfer -> "Перевод на «${accountNames[details.toAccountId].orEmpty()}»"
-                line.kind == OperationKind.DEBT -> "Дал в долг"
-                else -> TITLE
-            }
-            UncategorizedRow(
-                operationId = line.operationId,
-                title = kindTitle,
-                subtitle = listOfNotNull(payee, accountNames[line.accountId], comment).joinToString(" · "),
-                amount = line.original,
-            )
-        }
+        val ids = lines.mapTo(mutableSetOf()) { it.operationId }
+        val byId = FeedMapper.map(
+            operations.filter { it.id in ids }, accounts, categories, payees, tags,
+            mainCurrency = null, rates = null, today = today, oneTimeRules = oneTimeRules,
+        ).flatMap { it.rows }.associateBy { it.operationId }
+        // The lines and the operations come separately: a line waits for its operation.
+        val shown = lines.mapNotNull { line -> byId[line.operationId]?.let { line to UncategorizedRow(line.operationId, it.content(TODO_BADGE)) } }
         val currency = lines.first().amount.currency
         val sums = FeedSums(currency, rates = null)
-        val days = lines.zip(rows).groupBy { it.first.date }.map { (date, ofDay) ->
+        val days = shown.groupBy { it.first.date }.map { (date, ofDay) ->
             val spent = ofDay.map { it.first }.filter { it.kind != OperationKind.TRANSFER }
             val total = spent.takeIf { it.isNotEmpty() }?.let {
                 FeedSums.Total(-spent.map { it.amount }.sum(currency), approximate = spent.any { it.original.currency != currency })
@@ -109,18 +102,30 @@ internal class UncategorizedViewModel(
     budget: BudgetService,
     operations: OperationRepository,
     accounts: AccountRepository,
+    categories: CategoryRepository,
     payees: PayeeRepository,
+    tags: TagRepository,
+    recurring: RecurringOperationRepository,
     today: TodaySource,
 ) : ViewModel() {
+    private val names = combine(
+        categories.observeCategories(includeArchived = true),
+        payees.observePayees(),
+        tags.observeTags(),
+        recurring.observeRecurringOperations().map { rules -> rules.filter { it.isOneTime }.mapTo(mutableSetOf()) { it.id } },
+    ) { categoryList, payeeList, tagList, oneTime -> Names(categoryList, payeeList, tagList, oneTime) }
+
     val state: StateFlow<UncategorizedUiState> = combine(
         budget.observeUncategorized().catch { emit(emptyList()) },
         operations.observeOperations(),
         accounts.observeAccounts(includeArchived = true),
-        payees.observePayees(),
+        names,
         today.observeToday(),
-    ) { lines, operationList, accountList, payeeList, day ->
-        UncategorizedMapper.state(lines, operationList, accountList, payeeList, day)
+    ) { lines, operationList, accountList, names, day ->
+        UncategorizedMapper.state(lines, operationList, accountList, names.categories, names.payees, names.tags, day, names.oneTimeRules)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UncategorizedUiState.EMPTY)
+
+    private class Names(val categories: List<Category>, val payees: List<Payee>, val tags: List<Tag>, val oneTimeRules: Set<RecurringOperationId>)
 
     private companion object {
         const val STOP_TIMEOUT_MILLIS = 5_000L

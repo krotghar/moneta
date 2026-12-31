@@ -94,7 +94,8 @@ sealed interface MtMenuEntry {
     /**
      * [keywords] — what else the search looks at (the group of a category). [trailing] — the text at the right (what is
      * left in the envelope), red with [trailingError]. [avatar] — draws [icon] in a circle of this colour.
-     * [selected] — the current choice, marked by a check.
+     * [selected] — the current choice, marked by a check. [indented] — an item of the group whose header stands above.
+     * [alias] — the name the search ranks the item by when [text] does not say which it is.
      */
     class Item(
         val text: String,
@@ -106,10 +107,13 @@ sealed interface MtMenuEntry {
         val selected: Boolean = false,
         val trailingError: Boolean = false,
         val avatar: Color? = null,
+        val indented: Boolean = false,
+        val alias: String? = null,
         val onClick: () -> Unit,
     ) : MtMenuEntry
 
-    class Header(val text: String) : MtMenuEntry
+    /** [group] — the name of a group: it stays above its indented items that a search has left. */
+    class Header(val text: String, val group: Boolean = false) : MtMenuEntry
 
     data object Divider : MtMenuEntry
 }
@@ -117,11 +121,27 @@ sealed interface MtMenuEntry {
 /** The bounds of the button that opens a menu, in window coordinates, as [MtAnchoredMenu] wants them. */
 fun Modifier.menuAnchor(onBounds: (Rect) -> Unit): Modifier = onGloballyPositioned { onBounds(it.boundsInWindow()) }
 
-/** With a [query] only the items that match it are left, without headers and dividers. */
+/** With a [query] only the items that match it are left, without dividers and headers other than those of groups. */
 internal fun menuEntries(entries: List<MtMenuEntry>, query: String): List<MtMenuEntry> {
     val asked = query.trim()
     if (asked.isEmpty()) return entries
-    return entries.filter { it is MtMenuEntry.Item && "${it.text} ${it.keywords}".contains(asked, ignoreCase = true) }
+    return buildList {
+        var group: MtMenuEntry.Header? = null
+        entries.forEach { entry ->
+            when (entry) {
+                is MtMenuEntry.Header -> group = entry.takeIf { it.group }
+                MtMenuEntry.Divider -> group = null
+                is MtMenuEntry.Item -> {
+                    if (!entry.indented) group = null
+                    if ("${entry.text} ${entry.keywords}".contains(asked, ignoreCase = true)) {
+                        group?.let(::add)
+                        group = null
+                        add(entry)
+                    }
+                }
+            }
+        }
+    }
 }
 
 /**
@@ -132,7 +152,7 @@ internal fun menuBest(items: List<MtMenuEntry.Item>, query: String): Int {
     val asked = query.trim()
     if (asked.isEmpty() || items.isEmpty()) return 0
     return items.indices.minBy { index ->
-        val text = items[index].text
+        val text = items[index].alias ?: items[index].text
         when {
             text.equals(asked, ignoreCase = true) -> -2
             text.startsWith("$asked,", ignoreCase = true) -> -1
@@ -436,7 +456,7 @@ private fun MenuContent(entries: List<MtMenuEntry>, onDismiss: () -> Unit, searc
             shown.forEach { entry ->
                 when (entry) {
                     MtMenuEntry.Divider -> Box(Modifier.padding(vertical = 5.dp).fillMaxWidth().height(1.dp).background(colors.outlineVariant))
-                    is MtMenuEntry.Header -> MenuNote(entry.text)
+                    is MtMenuEntry.Header -> MenuNote(entry.text, strong = entry.group)
                     is MtMenuEntry.Item -> {
                         val index = items.indexOfFirst { it === entry }
                         MenuItem(entry, atCursor = index >= 0 && index == cursor, onHover = { if (index >= 0 && state.pointerMoved) cursor = index }) { choose(entry) }
@@ -449,13 +469,21 @@ private fun MenuContent(entries: List<MtMenuEntry>, onDismiss: () -> Unit, searc
 }
 
 @Composable
-private fun MenuNote(text: String) {
+private fun MenuNote(text: String, strong: Boolean = false) {
     Text(
         text,
         Modifier.padding(start = 9.dp, end = 9.dp, top = 8.dp, bottom = 3.dp),
-        style = MonetaTheme.typography.bodySmall,
-        color = MonetaTheme.colors.onSurfaceVariant,
+        style = if (strong) MonetaTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold) else MonetaTheme.typography.bodySmall,
+        color = if (strong) MonetaTheme.colors.onSurface else MonetaTheme.colors.onSurfaceVariant,
     )
+}
+
+/** The icon of a category in the circle of its colour. */
+@Composable
+internal fun MenuSign(icon: String, color: Color) {
+    Box(Modifier.size(22.dp).clip(CircleShape).background(color.copy(alpha = CATEGORY_CIRCLE_ALPHA)), contentAlignment = Alignment.Center) {
+        MtIcon(icon, size = 14.dp, tint = color)
+    }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -487,15 +515,13 @@ private fun MenuItem(item: MtMenuEntry.Item, atCursor: Boolean, onHover: () -> U
             .focusProperties { canFocus = false }
             .clickable(enabled = item.enabled, role = Role.Button, onClick = onClick)
             .semantics { if (item.selected) selected = true }
-            .padding(horizontal = 9.dp, vertical = 6.dp),
+            .padding(start = if (item.indented) 25.dp else 9.dp, end = 9.dp, top = 6.dp, bottom = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (item.icon != null) {
             if (item.avatar != null) {
-                Box(Modifier.size(22.dp).clip(CircleShape).background(item.avatar.copy(alpha = CATEGORY_CIRCLE_ALPHA)), contentAlignment = Alignment.Center) {
-                    MtIcon(item.icon, size = 14.dp, tint = item.avatar)
-                }
+                MenuSign(item.icon, item.avatar)
             } else {
                 MtIcon(item.icon, size = 20.dp, tint = content)
             }

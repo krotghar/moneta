@@ -43,6 +43,38 @@ class MenuTest {
     }
 
     @Test
+    fun `WHEN items of a group match EXPECT the header of the group above them and no header of an empty one`() {
+        // Prepare
+        val food = MtMenuEntry.Header("Еда", group = true)
+        val whole = MtMenuEntry.Item("Вся группа", keywords = "Еда", indented = true) {}
+        val cafe = MtMenuEntry.Item("Кафе", keywords = "Еда", indented = true) {}
+        val car = MtMenuEntry.Header("Транспорт", group = true)
+        val fuel = MtMenuEntry.Item("Топливо", keywords = "Транспорт", indented = true) {}
+        val gift = MtMenuEntry.Item("Кафтан") {}
+        val expected: List<MtMenuEntry> = listOf(food, cafe, gift)
+
+        // Do
+        val actual = menuEntries(listOf(food, whole, cafe, car, fuel, gift), "каф")
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the name of a group is asked EXPECT Enter on the whole group`() {
+        // Prepare
+        val outside = MtMenuEntry.Item("Еда вне дома", keywords = "Еда", indented = true) {}
+        val whole = MtMenuEntry.Item("Вся группа", keywords = "Еда", indented = true, alias = "Еда, вся группа") {}
+        val expected = 1
+
+        // Do
+        val actual = menuBest(listOf(outside, whole), "еда")
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN stepping past the last item EXPECT the cursor to stay on it`() {
         // Prepare
         val expected = 2
