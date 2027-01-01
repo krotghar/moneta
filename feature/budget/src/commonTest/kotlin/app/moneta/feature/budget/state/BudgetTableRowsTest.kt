@@ -360,6 +360,19 @@ class BudgetTableRowsTest {
     }
 
     @Test
+    fun `WHEN the money of a group covered a subcategory EXPECT the sign of it in the row of the unfolded group`() {
+        // Prepare
+        val expected = RowMark.Covered to "покрыл перерасход · 10\u00A0֏"
+
+        // Do
+        val row = budgetRows(state, emptySet(), december).first { it.key == BudgetRowKey.Group(home) }
+        val actual = row.mark to row.note
+
+        // Check
+        assertEquals<Pair<RowMark?, String?>>(expected, actual)
+    }
+
+    @Test
     fun `WHEN envelope is below zero EXPECT no mark of a shortage and the hint kept`() {
         // Prepare
         val expected = null to "перерасход"

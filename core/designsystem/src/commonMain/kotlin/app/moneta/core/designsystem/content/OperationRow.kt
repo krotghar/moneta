@@ -1,5 +1,6 @@
 package app.moneta.core.designsystem.content
 
+import app.moneta.core.designsystem.format.AmountSign
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -47,6 +48,13 @@ data class OperationRowUi(
     val alert: String? = null,
     val todo: String? = null,
 )
+
+/**
+ * The line under the sum of a row: [exact] — what left or came to the account of a purchase in another currency, else
+ * about how much the sum of a foreign account is in the main one.
+ */
+fun secondSum(amount: Money, exact: Boolean): String =
+    "${if (exact) "\u2192" else "\u2248"}\u00A0${formatAmount(amount, AmountSign.Auto, wholeUnits = !exact)}"
 
 private val systemSigns = setOf(MtIcons.DEBT, MtIcons.UNCATEGORIZED)
 

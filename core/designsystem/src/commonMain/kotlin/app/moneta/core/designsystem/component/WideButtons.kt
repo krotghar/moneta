@@ -94,17 +94,18 @@ fun WideButton(
 
 /** Square icon button of card headers: 32, 44 under a finger. */
 @Composable
-fun WideIconButton(icon: String, contentDescription: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun WideIconButton(icon: String, contentDescription: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
     val side = denseHeight(32.dp)
     Box(
         modifier
             .size(side)
             .clip(MtShapes.sm)
-            .mtFormButton(onClick)
-            .clickable(role = Role.Button, onClick = onClick),
+            .then(if (enabled) Modifier.mtFormButton(onClick) else Modifier)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        MtIcon(icon, contentDescription = contentDescription, size = 20.dp, tint = MonetaTheme.colors.onSurfaceVariant)
+        val tint = MonetaTheme.colors.onSurfaceVariant
+        MtIcon(icon, contentDescription = contentDescription, size = 20.dp, tint = if (enabled) tint else tint.copy(alpha = DISABLED_ICON))
     }
 }
 
@@ -122,3 +123,5 @@ internal fun KeyHint(text: String, color: Color, modifier: Modifier = Modifier) 
         maxLines = 1,
     )
 }
+
+private const val DISABLED_ICON = 0.38f

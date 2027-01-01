@@ -47,6 +47,10 @@ class BudgetTableViewModel(
     /** Failed actions and actions that had nothing to do; a done one is told by [UndoHistory]. */
     val messages: Flow<String> = messageChannel.receiveAsFlow()
 
+    /** The same of the writes asked for on a narrow window: the ones of the table wait for the table. */
+    private val phoneChannel = Channel<String>(Channel.BUFFERED)
+    val phoneMessages: Flow<String> = phoneChannel.receiveAsFlow()
+
     /** A typed or an offered amount that did not get to the budget; told when the table is on the screen. */
     fun notWritten(text: String) {
         viewModelScope.launch {
@@ -95,16 +99,17 @@ class BudgetTableViewModel(
         record(edit) { "Как в ${RuDates.prepositional(month.minusMonth())}: конвертов — ${edit.changes.size}" }
     }
 
-    fun coverAll(month: YearMonth) = act {
+    /** [onPhone] — the step offers «Вернуть» on a narrow window too. */
+    fun coverAll(month: YearMonth, onPhone: Boolean = false) = act(say = if (onPhone) phoneChannel else messageChannel) {
         val budget = latest(month) ?: return@act
         val free = budget.free?.total ?: return@act
         val plan = AllocateBulk.coverAll(rowsOf(budget), free)
         if (plan.isEmpty) {
             // Nothing in the red any more — nothing to say; no free money is worth telling.
-            if (!plan.wanted.isZero) messageChannel.send(AllocateBulk.doneText(plan))
+            if (!plan.wanted.isZero) (if (onPhone) phoneChannel else messageChannel).send(AllocateBulk.doneText(plan))
             return@act
         }
-        record(apply(month, budget.mainCurrency, plan)) { AllocateBulk.doneText(plan) }
+        record(apply(month, budget.mainCurrency, plan), onPhone = onPhone) { AllocateBulk.doneText(plan) }
     }
 
     /** Writes a whole form of [amounts] in one step. */
@@ -146,10 +151,16 @@ class BudgetTableViewModel(
         plan.after
     }
 
-    private fun record(edit: AllocationEdit, whole: Boolean = false, undone: (() -> String)? = null, text: () -> String) {
+    private fun record(
+        edit: AllocationEdit,
+        whole: Boolean = false,
+        undone: (() -> String)? = null,
+        onPhone: Boolean = false,
+        text: () -> String,
+    ) {
         if (edit.isEmpty) return
         recorded++
-        undo.record(text(), undone?.invoke()) {
+        undo.record(text(), undone?.invoke(), onPhone) {
             try {
                 service.revert(edit, whole)
             } catch (_: DomainException.Conflict) {
@@ -158,7 +169,12 @@ class BudgetTableViewModel(
         }
     }
 
-    private fun act(write: Boolean = true, done: (Boolean) -> Unit = {}, action: suspend () -> Unit) {
+    private fun act(
+        write: Boolean = true,
+        done: (Boolean) -> Unit = {},
+        say: Channel<String> = messageChannel,
+        action: suspend () -> Unit,
+    ) {
         pending++
         if (write) pendingWrites++
         viewModelScope.launch {
@@ -173,7 +189,7 @@ class BudgetTableViewModel(
                             throw error
                         } catch (error: Throwable) {
                             // Throwable: a failure in the browser's database is not an Exception.
-                            messageChannel.send("Не получилось: ${error.message}")
+                            say.send("Не получилось: ${error.message}")
                             done(false)
                         }
                     }

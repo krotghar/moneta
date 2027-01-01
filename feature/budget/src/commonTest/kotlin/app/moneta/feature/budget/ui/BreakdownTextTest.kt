@@ -6,11 +6,12 @@ import app.moneta.core.budget.BreakdownLine
 import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.money.CurrencyCode
-import app.moneta.core.model.money.FixedDecimal
 import app.moneta.core.model.money.Money
 import app.moneta.core.model.operation.OperationId
 import app.moneta.core.model.operation.OperationKind
 import app.moneta.feature.budget.state.BudgetNames
+import app.moneta.feature.budget.state.FreeOperations
+import app.moneta.feature.budget.state.splitFreeOperations
 import app.moneta.feature.budget.state.EnvelopeMove
 import app.moneta.feature.budget.state.MoveEnd
 import app.moneta.feature.budget.state.MoveSide
@@ -22,7 +23,6 @@ import kotlin.test.assertEquals
 import kotlin.uuid.Uuid
 
 private val AMD = CurrencyCode("AMD")
-private val USD = CurrencyCode("USD")
 private val card = AccountId(Uuid.parse("00000000-0000-0000-0000-000000000011"))
 private val usdCard = AccountId(Uuid.parse("00000000-0000-0000-0000-000000000012"))
 private val savings = AccountId(Uuid.parse("00000000-0000-0000-0000-000000000013"))
@@ -64,10 +64,8 @@ private val transferIn = BreakdownLine.OperationLine(
 private val debtGiven = BreakdownLine.OperationLine(
     debtId, date, OperationKind.DEBT, card, null, Money(100_000, AMD), null, Money(-100_000, AMD),
 )
-private val usdExpense = BreakdownLine.OperationLine(
-    expenseId, LocalDate(2026, 11, 15), OperationKind.EXPENSE, usdCard, cafe,
-    Money(2_480, USD), FixedDecimal.parse("390"), Money(-967_200, AMD),
-)
+private fun titled(line: BreakdownLine.OperationLine, incoming: Boolean, refund: Boolean = false): String =
+    titleOf(line.kind, line.categoryId, names.operations[line.operationId], names, incoming, refund)
 
 class BreakdownTextTest {
 
@@ -77,7 +75,7 @@ class BreakdownTextTest {
         val expected = "Пиццерия"
 
         // Do
-        val actual = operationTitle(expense, names, incoming = false)
+        val actual = titled(expense, incoming = false)
 
         // Check
         assertEquals(expected, actual)
@@ -89,7 +87,7 @@ class BreakdownTextTest {
         val expected = "обед"
 
         // Do
-        val actual = operationTitle(commentOnlyExpense, names, incoming = false)
+        val actual = titled(commentOnlyExpense, incoming = false)
 
         // Check
         assertEquals(expected, actual)
@@ -101,7 +99,7 @@ class BreakdownTextTest {
         val expected = "Зарплата"
 
         // Do
-        val actual = operationTitle(income, names, incoming = true)
+        val actual = titled(income, incoming = true)
 
         // Check
         assertEquals(expected, actual)
@@ -113,7 +111,7 @@ class BreakdownTextTest {
         val expected = "Работодатель"
 
         // Do
-        val actual = operationTitle(refund, names, incoming = true, refund = true)
+        val actual = titled(refund, incoming = true, refund = true)
 
         // Check
         assertEquals(expected, actual)
@@ -125,7 +123,7 @@ class BreakdownTextTest {
         val expected = "Перевод с «Накопительный»"
 
         // Do
-        val actual = operationTitle(transferIn, names, incoming = true)
+        val actual = titled(transferIn, incoming = true)
 
         // Check
         assertEquals(expected, actual)
@@ -137,19 +135,7 @@ class BreakdownTextTest {
         val expected = "Дал в долг: Аня"
 
         // Do
-        val actual = operationTitle(debtGiven, names, incoming = false)
-
-        // Check
-        assertEquals(expected, actual)
-    }
-
-    @Test
-    fun `WHEN operation in other currency captioned EXPECT date account and its own amount`() {
-        // Prepare
-        val expected = "15 ноя · Карта USD · 24,80 $"
-
-        // Do
-        val actual = operationCaption(usdExpense, names)
+        val actual = titled(debtGiven, incoming = false)
 
         // Check
         assertEquals(expected, actual)

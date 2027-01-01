@@ -113,10 +113,10 @@ class EnvelopeEditorTest {
     @Test
     fun `WHEN formula built for envelope without carryover EXPECT allocation spending and refunds`() {
         // Prepare
-        val expected = "распределено 36${SEP}300 − расход 37${SEP}500 + возвраты 1${SEP}200"
+        val expected = "распределено 36${SEP}300 − потрачено 37${SEP}500 + возвраты 1${SEP}200"
 
         // Do
-        val actual = EnvelopeEditor.formula(cafe, amd(36_300).amountMinor)
+        val actual = EnvelopeEditor.formula(cafe, amd(36_300).amountMinor, YearMonth(2026, 11))
 
         // Check
         assertEquals(expected, actual)
@@ -125,10 +125,10 @@ class EnvelopeEditorTest {
     @Test
     fun `WHEN formula built for envelope without spending EXPECT carryover and allocation only`() {
         // Prepare
-        val expected = "перенос 180${SEP}000 + распределено 20${SEP}000"
+        val expected = "осталось с ноября 180${SEP}000 + распределено 20${SEP}000"
 
         // Do
-        val actual = EnvelopeEditor.formula(vacation, amd(20_000).amountMinor)
+        val actual = EnvelopeEditor.formula(vacation, amd(20_000).amountMinor, YearMonth(2026, 11))
 
         // Check
         assertEquals(expected, actual)
@@ -137,10 +137,10 @@ class EnvelopeEditorTest {
     @Test
     fun `WHEN formula built with zero allocation EXPECT allocation still written`() {
         // Prepare
-        val expected = "перенос 180${SEP}000 + распределено 0"
+        val expected = "осталось с ноября 180${SEP}000 + распределено 0"
 
         // Do
-        val actual = EnvelopeEditor.formula(vacation, 0)
+        val actual = EnvelopeEditor.formula(vacation, 0, YearMonth(2026, 11))
 
         // Check
         assertEquals(expected, actual)
@@ -247,10 +247,10 @@ class EnvelopeEditorTest {
     fun `WHEN formula built with negative allocation EXPECT allocation with true minus`() {
         // Prepare
         val figures = vacation.copy(carryover = amd(1_500))
-        val expected = "перенос 1${SEP}500 + распределено \u2212500"
+        val expected = "осталось с ноября 1${SEP}500 + распределено \u2212500"
 
         // Do
-        val actual = EnvelopeEditor.formula(figures, amd(-500).amountMinor)
+        val actual = EnvelopeEditor.formula(figures, amd(-500).amountMinor, YearMonth(2026, 11))
 
         // Check
         assertEquals(expected, actual)
@@ -295,7 +295,7 @@ class EnvelopeEditorTest {
         val expected = "распределено 8${SEP}000 + покрыто родителем 1${SEP}500"
 
         // Do
-        val actual = EnvelopeEditor.formula(child, amd(8_000).amountMinor)
+        val actual = EnvelopeEditor.formula(child, amd(8_000).amountMinor, YearMonth(2026, 11))
 
         // Check
         assertEquals(expected, actual)
@@ -310,7 +310,7 @@ class EnvelopeEditorTest {
         val expected = "распределено 5${SEP}000 − покрыл перерасход 1${SEP}500"
 
         // Do
-        val actual = EnvelopeEditor.formula(pool, amd(5_000).amountMinor)
+        val actual = EnvelopeEditor.formula(pool, amd(5_000).amountMinor, YearMonth(2026, 11))
 
         // Check
         assertEquals(expected, actual)

@@ -60,7 +60,7 @@ private struct MonthItems: ToolbarContent {
 
     var body: some ToolbarContent {
         ToolbarItemGroup {
-            if arrows { Button("Предыдущий месяц", icon: "chevron_left", action: screen.previousMonth).tint(.primary) }
+            if arrows { Button("Предыдущий месяц", icon: "chevron_left", action: screen.previousMonth).tint(.primary).disabled(!bar.canGoBack) }
             Menu(bar.title) {
                 ForEach(bar.months, id: \.title) { month in
                     Toggle(month.title, isOn: Binding { month.selected } set: { _ in screen.select(choice: month) })
@@ -69,7 +69,7 @@ private struct MonthItems: ToolbarContent {
             .menuOrder(.fixed)
             .tint(.primary)
             .accessibilityLabel("Месяц, \(bar.title)")
-            if arrows { Button("Следующий месяц", icon: "chevron_right", action: screen.nextMonth).tint(.primary) }
+            if arrows { Button("Следующий месяц", icon: "chevron_right", action: screen.nextMonth).tint(.primary).disabled(!bar.canGoForward) }
         }
     }
 }
@@ -139,6 +139,8 @@ final class BudgetTabModel: ObservableObject {
     fileprivate func newExpense(_ category: String) { shell.newOperation(.expense, category: category) }
     fileprivate func openOperation(_ id: String) { shell.editOperation(id) }
     fileprivate func openUncategorized() { shell.show(.uncategorized) }
+    fileprivate func openCategories() { shell.show(.categories) }
+    fileprivate func openCurrency() { shell.showMore() }
     fileprivate func goBack() { shell.path(.budget).wrappedValue = NavigationPath() }
 
     /// An alert has to come from what is on top.
@@ -164,5 +166,7 @@ private final class TabNavigator: BudgetIosBudgetNavigator {
     func openPayment(ruleId: String, date: String) { tab.map { $0.openEntry($0.budget.payment(ruleId: ruleId, date: date)) } }
     func doNewExpense(categoryId: String) { tab?.newExpense(categoryId) }
     func addCategory() { tab?.addsCategory = true }
+    func openCategories() { tab?.openCategories() }
+    func openCurrency() { tab?.openCurrency() }
     func showMessage(text: String) { tab?.say(text) }
 }

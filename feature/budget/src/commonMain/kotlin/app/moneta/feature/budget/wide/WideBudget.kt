@@ -63,7 +63,6 @@ import app.moneta.feature.budget.state.AllocationInput
 import app.moneta.feature.budget.state.EnvelopeMover
 import app.moneta.feature.budget.state.MoveEnd
 import app.moneta.feature.budget.state.quickAmountsOf
-import app.moneta.feature.budget.ui.overspentName
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.datetime.LocalDate
 import androidx.compose.runtime.DisposableEffect
@@ -87,6 +86,9 @@ internal fun WideBudget(
     tableViewModel: BudgetTableViewModel,
     card: MtCardState<BudgetSheet>,
     selectedMonth: StateFlow<YearMonth>,
+    /** The months the switch offers; `null` while they are not known. */
+    months: ClosedRange<YearMonth>?,
+    onShowMonth: (YearMonth) -> Unit,
     onOpenOperation: (OperationId) -> Unit,
     onPostRecurring: (RecurringOperationId, LocalDate) -> Unit,
     snackbar: SnackbarHostState,
@@ -129,7 +131,7 @@ internal fun WideBudget(
         )
     }
     // A category can have no envelope in the month.
-    fun nameOf(id: CategoryId): String = latestState.envelopes.firstOrNull { it.categoryId == id }?.let(::overspentName)
+    fun nameOf(id: CategoryId): String = latestState.envelopes.firstOrNull { it.categoryId == id }?.name
         ?: latestState.names.categories[id].orEmpty()
 
     fun write(row: BudgetRow, month: YearMonth, input: AllocationInput) {
@@ -143,7 +145,8 @@ internal fun WideBudget(
     val hasField = columns.any { it.key == ALLOCATED_COLUMN }
     val coverButton = remember { FocusRequester() }
     val fillButton = remember { FocusRequester() }
-    val canFill = remember(state) { state.canEdit && canFillAsLastMonth(state) }
+    // Below zero the strip offers to take money back instead.
+    val canFill = remember(state) { state.canEdit && (state.free?.total?.amountMinor ?: 0L) >= 0L && canFillAsLastMonth(state) }
 
     /** Ends the field before anything changes what it belongs to: the text is written where it was typed. */
     fun leaveCell() {
@@ -162,15 +165,16 @@ internal fun WideBudget(
      */
     fun changing(paused: Boolean = true, action: () -> Unit) {
         if (awaiting() || paused && !pause.take()) return
+        // The focus goes first: a field of the card writes what is typed in it on losing it, before the action.
         leaveCell()
-        action()
         table.focus()
+        action()
     }
 
     fun leaving(action: () -> Unit) {
         leaveCell()
-        action()
         table.focus()
+        action()
     }
 
     fun show(sheet: BudgetSheet) = leaving { card.show(sheet) }
@@ -229,8 +233,9 @@ internal fun WideBudget(
             }
             BudgetKeyAction.ToggleFold -> toggle(table.current)
             BudgetKeyAction.OpenUncategorized -> onOpenUncategorized()
-            BudgetKeyAction.PreviousMonth -> if (pending == null) leaving(onPrevious)
-            BudgetKeyAction.NextMonth -> if (pending == null) leaving(onNext)
+            // At an edge of the months nothing happens, an open field included.
+            BudgetKeyAction.PreviousMonth -> if (pending == null && (months == null || state.month > months.start)) leaving(onPrevious)
+            BudgetKeyAction.NextMonth -> if (pending == null && (months == null || state.month < months.endInclusive)) leaving(onNext)
             // What waits for its month is the last thing typed: nothing older is taken back over it.
             BudgetKeyAction.Undo -> pending?.undo() ?: return tableViewModel.undoAfterWrites()
             BudgetKeyAction.Swallow -> Unit
@@ -348,10 +353,10 @@ internal fun WideBudget(
         write = { envelope, input ->
             // An addition goes only over the amount it was offered for.
             val shown = envelope.allocated.total.takeIf { input is AllocationInput.Add }
-            changing { tableViewModel.write(envelope.categoryId, overspentName(envelope), latestState.month, input, shown) }
+            changing { tableViewModel.write(envelope.categoryId, envelope.name, latestState.month, input, shown) }
         },
-        writeTyped = { envelope, month, input -> tableViewModel.write(envelope.categoryId, overspentName(envelope), month, input) },
-        notWritten = { envelope, text -> tableViewModel.notWritten(notWrittenText(listOf(overspentName(envelope) to text))) },
+        writeTyped = { envelope, month, input -> tableViewModel.write(envelope.categoryId, envelope.name, month, input) },
+        notWritten = { envelope, text -> tableViewModel.notWritten(notWrittenText(listOf(envelope.name to text))) },
         focusTable = { table.focus() },
         escaped = {
             escapeTaken = true
@@ -400,6 +405,9 @@ internal fun WideBudget(
             Column(Modifier.fillMaxSize()) {
                 BudgetHeader(
                     month = state.month,
+                    months = months,
+                    onPick = { leaveCell() },
+                    onShow = { if (pending == null) leaving { onShowMonth(it) } },
                     past = past.takeUnless { state.isBeforeStart },
                     onBack = onBack,
                     onPrevious = { if (pending == null) leaving(onPrevious) },
@@ -410,7 +418,7 @@ internal fun WideBudget(
                 )
                 if (state.warnings.isNotEmpty() || state.isBeforeStart) {
                     Column(Modifier.padding(start = 18.dp, end = 18.dp, bottom = 10.dp)) {
-                        if (state.isBeforeStart) InfoPlate(beforeStartText(state.startMonth), inset = 0.dp)
+                        if (state.isBeforeStart) InfoPlate(beforeStartText(state.startMonth))
                         if (state.warnings.isNotEmpty()) WarningsPlate(state.warnings)
                     }
                 }
@@ -426,6 +434,7 @@ internal fun WideBudget(
                     },
                     onCover = { changing(paused = false) { tableViewModel.coverAll(state.month) } },
                     onFill = { changing(paused = false) { tableViewModel.fillAsLastMonth(state.month) } },
+                    onReduce = { startEdit() },
                     onOpenUncategorized = { leaveCell(); onOpenUncategorized() },
                     onOpenExpected = { show(BudgetSheet.Expected) },
                 )
@@ -481,7 +490,7 @@ internal fun WideBudget(
         // Nothing chosen beside the table — the breakdown of «Свободно»; before the start there is none.
         empty = {
             if (state.free != null) {
-                Box(leaveOnPress) { FreeCard(state, onClose = null) }
+                Box(leaveOnPress) { FreeCard(state, onClose = null, actions.openOperation) }
             } else {
                 MtListDetailPlaceholder("Выберите конверт")
             }

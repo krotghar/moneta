@@ -37,12 +37,12 @@ internal object AllocateBulk {
     fun lastMonthState(shown: List<AllocateRow>, live: List<AllocateRow>, currency: CurrencyCode, monthPrepositional: String): BulkChip? {
         if (lastMonth(shown, currency).isEmpty) return null
         val plan = lastMonth(live, currency)
-        return lastMonthChip(plan, monthPrepositional)?.let { BulkChip(it, enabled = true) } ?: BulkChip("Как в $monthPrepositional", enabled = false)
+        return lastMonthChip(plan, monthPrepositional)?.let { BulkChip(it, enabled = true) } ?: BulkChip("Пустые как в $monthPrepositional", enabled = false)
     }
 
-    /** «Покрыть перерасходы» by the same rule as [lastMonthState]. */
+    /** «Покрыть перерасход» by the same rule as [lastMonthState]. */
     fun coverState(shown: List<AllocateRow>, live: List<AllocateRow>, currency: CurrencyCode): BulkChip? {
-        if (shown.none { it.heldOverspending != null }) return null
+        if (covered(shown).none { it.heldOverspending != null }) return null
         return coverChip(live, currency)?.let { BulkChip(it, enabled = true) } ?: BulkChip(COVER_NAME, enabled = false)
     }
 
@@ -70,7 +70,7 @@ internal object AllocateBulk {
      */
     fun coverAll(rows: List<AllocateRow>, free: Money): AllocatePlan {
         val currency = free.currency
-        val overspent = rows.mapNotNull { row -> row.heldOverspending?.let { row to it } }
+        val overspent = covered(rows).mapNotNull { row -> row.heldOverspending?.let { row to it } }
         val wanted = overspent.map { it.second }.sum(currency)
         var left = free.amountMinor.coerceAtLeast(0)
         val after = mutableMapOf<CategoryId, Money>()
@@ -96,15 +96,15 @@ internal object AllocateBulk {
         return plan.before.filterKeys { id -> id !in now || now[id] == plan.after[id] }
     }
 
-    /** «Как в ноябре · 273 000»; null when no empty envelope had money last month. */
+    /** «Пустые как в ноябре · 273 000»; null when no empty envelope had money last month. */
     fun lastMonthChip(plan: AllocatePlan, monthPrepositional: String): String? =
-        if (plan.isEmpty) null else "Как в $monthPrepositional · ${AllocateEditor.plain(plan.wanted)}"
+        if (plan.isEmpty) null else "Пустые как в $monthPrepositional · ${AllocateEditor.plain(plan.wanted)}"
 
-    /** «Покрыть перерасходы · 2 · 5 300»; null when nothing is in the red. */
+    /** «Покрыть перерасход · 5 300»; null when nothing is in the red. */
     fun coverChip(rows: List<AllocateRow>, currency: CurrencyCode): String? {
-        val overspent = rows.mapNotNull { it.heldOverspending }
+        val overspent = covered(rows).mapNotNull { it.heldOverspending }
         if (overspent.isEmpty()) return null
-        return "$COVER_NAME · ${overspent.size} · ${AllocateEditor.plain(overspent.sum(currency))}"
+        return "$COVER_NAME · ${AllocateEditor.plain(overspent.sum(currency))}"
     }
 
     /** What the snackbar says after the action. */
@@ -118,7 +118,13 @@ internal object AllocateBulk {
         else -> "Распределено в ${envelopes(plan.count)}"
     }
 
-    private const val COVER_NAME = "Покрыть перерасходы"
+    /**
+     * The rows covering is about, the same the overspending is counted over: what is spent without a category waits to be
+     * sorted out, not to be paid for.
+     */
+    private fun covered(rows: List<AllocateRow>): List<AllocateRow> = rows.filter { it.categoryId != CategoryId.UNCATEGORIZED }
+
+    private const val COVER_NAME = "Покрыть перерасход"
 
     private fun envelopes(count: Int): String = ruCount(count, "конверт", "конверта", "конвертов")
 }

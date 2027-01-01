@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import app.moneta.core.designsystem.component.WideSize
 import app.moneta.core.designsystem.format.RuDates
+import app.moneta.core.designsystem.icon.MtIcons
 import app.moneta.core.designsystem.table.MtCellEdit
 import app.moneta.core.designsystem.table.MtCellOutcome
 import app.moneta.core.designsystem.table.MtCellScope
@@ -108,7 +109,7 @@ internal fun budgetColumns(
             if (folded != null) icon(if (folded) "chevron_right" else "expand_more")
             if (row.child) part(20.dp)
             val visual = row.visual
-            if (visual != null && folded == null) avatar(visual.icon, extended.category(visual.color))
+            if (visual != null) avatar(visual.icon, extended.category(visual.color))
             if (row.archived) {
                 text(row.name, keep = tagWidth("архив"))
                 tag("архив")
@@ -138,7 +139,7 @@ internal fun budgetColumns(
                 if (row.refunds.isZero) {
                     inFull(row.spent)
                 } else {
-                    "Расход ${AllocateEditor.plain(row.expense)} \u00B7 возвраты ${AllocateEditor.plain(row.refunds)}"
+                    "Потрачено ${AllocateEditor.plain(row.expense)} \u00B7 возвраты ${AllocateEditor.plain(row.refunds)}"
                 }
             },
         ) { row -> amount(row.spent) }
@@ -162,9 +163,10 @@ internal fun budgetColumns(
                 text(AllocateEditor.plain(value), if (value.amountMinor < 0) error else content)
             }
             when (row.mark) {
-                RowMark.Covered -> icon("shield", size = 16.dp)
-                RowMark.Planned -> icon("event_upcoming", extended.planned, size = 16.dp)
-                RowMark.Short -> icon("warning", extended.budgetWarn, size = 16.dp)
+                RowMark.Covered -> icon(MtIcons.POSTED, extended.budgetOk, size = 16.dp)
+                RowMark.Planned -> icon(MtIcons.PLANNED, extended.planned, size = 16.dp)
+                RowMark.Short -> icon(MtIcons.WARNING, extended.budgetWarn, size = 16.dp)
+                RowMark.Over -> icon(MtIcons.ERROR, extended.budgetOver, size = 16.dp)
                 null -> Unit
             }
         }

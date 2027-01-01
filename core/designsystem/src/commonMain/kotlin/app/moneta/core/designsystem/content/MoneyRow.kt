@@ -77,7 +77,7 @@ fun MoneyRowContent(
 }
 
 @Composable
-private fun StackedTitle(title: String, style: TextStyle, color: Color) {
+internal fun StackedTitle(title: String, style: TextStyle, color: Color) {
     val fit = rowLook().stackedFit?.invoke(style.fontSize)
     val shown = if (fit == null) style else style.copy(lineHeight = (style.lineHeight.value / style.fontSize.value).em)
     BasicText(title, style = shown.copy(color = color), autoSize = fit)
@@ -85,7 +85,7 @@ private fun StackedTitle(title: String, style: TextStyle, color: Color) {
 
 /** An amount is never cut: it gets smaller. */
 @Composable
-private fun StackedAmount(text: String, style: TextStyle, color: Color) {
+internal fun StackedAmount(text: String, style: TextStyle, color: Color) {
     BasicText(
         withCurrencyGlyphs(text),
         style = style.copy(color = color),

@@ -299,6 +299,63 @@ class AssignViewModelTest {
         assertEquals(expected, actual)
     }
 
+    @Test
+    fun `WHEN a quick amount is taken EXPECT it typed and ready to be saved`() = runTest(dispatcher) {
+        // Prepare
+        val (food, _) = twoEnvelopes()
+        val viewModel = AssignViewModel(service, categories, november)
+        advanceUntilIdle()
+        val expected = mapOf(food to Money(900, AMD))
+
+        // Do
+        viewModel.focus(food)
+        viewModel.offer(Money(900, AMD))
+        advanceUntilIdle()
+        val actual = viewModel.typed()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a digit follows a quick amount EXPECT it replaces the amount`() = runTest(dispatcher) {
+        // Prepare
+        val (food, _) = twoEnvelopes()
+        val viewModel = AssignViewModel(service, categories, november)
+        advanceUntilIdle()
+        val expected = mapOf(food to Money(700, AMD))
+
+        // Do
+        viewModel.focus(food)
+        viewModel.offer(Money(900, AMD))
+        viewModel.press(KeypadKey.Digit(7))
+        advanceUntilIdle()
+        val actual = viewModel.typed()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN what is filled is written EXPECT the free money as it was counted`() = runTest(dispatcher) {
+        // Prepare
+        val (_, cafe) = twoEnvelopes()
+        categories.create(foodInput.copy(name = "Bread", parentId = cafe))
+        val viewModel = AssignViewModel(service, categories, november)
+        advanceUntilIdle()
+        viewModel.fillAsLastMonth()
+        advanceUntilIdle()
+        val expected = viewModel.state.value!!.budget.free
+
+        // Do
+        budget.setAllocations(viewModel.typed().map { (category, amount) -> AllocationChange(category, november, amount) })
+        advanceUntilIdle()
+        val actual = viewModel.state.value!!.budget.free
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
     /** «Food» with 500 in November, «Cafe» with 300 in October only. */
     private suspend fun twoEnvelopes(): Pair<CategoryId, CategoryId> {
         settings.setMainCurrency(AMD)

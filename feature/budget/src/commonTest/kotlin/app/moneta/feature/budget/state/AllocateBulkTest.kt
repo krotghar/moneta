@@ -105,9 +105,9 @@ class AllocateBulkTest {
     }
 
     @Test
-    fun `WHEN chips built EXPECT counts and sums without currency sign`() {
+    fun `WHEN chips built EXPECT sums without currency sign`() {
         // Prepare
-        val expected = listOf("Как в ноябре · 200${SEP}000", "Покрыть перерасходы · 2 · 8${SEP}000")
+        val expected = listOf("Пустые как в ноябре · 200${SEP}000", "Покрыть перерасход · 8${SEP}000")
 
         // Do
         val actual = listOf(
@@ -207,7 +207,7 @@ class AllocateBulkTest {
     fun `WHEN typed amount cleared the only minus EXPECT cover chip stays disabled without amount`() {
         // Prepare
         val typed = taxiOver.copy(allocated = Money(500_000, AMD), held = Money(0, AMD))
-        val expected = BulkChip("Покрыть перерасходы", enabled = false)
+        val expected = BulkChip("Покрыть перерасход", enabled = false)
 
         // Do
         val actual = AllocateBulk.coverState(listOf(taxiOver), listOf(typed), AMD)
@@ -220,7 +220,7 @@ class AllocateBulkTest {
     fun `WHEN typed into the only empty envelope with last month money EXPECT last month chip stays disabled`() {
         // Prepare
         val typed = rentLastMonth.copy(allocated = Money(500, AMD))
-        val expected = BulkChip("Как в ноябре", enabled = false)
+        val expected = BulkChip("Пустые как в ноябре", enabled = false)
 
         // Do
         val actual = AllocateBulk.lastMonthState(listOf(rentLastMonth), listOf(typed), AMD, "ноябре")
@@ -234,7 +234,7 @@ class AllocateBulkTest {
         // Prepare
         val typed = rentLastMonth.copy(allocated = Money(500, AMD))
         val cafeLastMonth = taxiNothingBefore.copy(lastMonthAllocated = Money(3_000_000, AMD))
-        val expected = BulkChip("Как в ноябре · 30${SEP}000", enabled = true)
+        val expected = BulkChip("Пустые как в ноябре · 30${SEP}000", enabled = true)
 
         // Do
         val actual = AllocateBulk.lastMonthState(listOf(rentLastMonth, cafeLastMonth), listOf(typed, cafeLastMonth), AMD, "ноябре")
@@ -328,12 +328,25 @@ class AllocateBulkTest {
     }
 
     @Test
-    fun `WHEN envelopes are in the red EXPECT active cover chip with count and sum`() {
+    fun `WHEN envelopes are in the red EXPECT active cover chip with the sum`() {
         // Prepare
-        val expected = BulkChip("Покрыть перерасходы · 2 · 8${SEP}000", enabled = true)
+        val expected = BulkChip("Покрыть перерасход · 8${SEP}000", enabled = true)
 
         // Do
         val actual = AllocateBulk.coverState(listOf(foodOver, taxiOver), listOf(foodOver, taxiOver), AMD)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN what is spent without a category is in the red EXPECT it not covered`() {
+        // Prepare
+        val loose = foodOver.copy(categoryId = CategoryId.UNCATEGORIZED)
+        val expected = setOf(taxi)
+
+        // Do
+        val actual = AllocateBulk.coverAll(listOf(loose, taxiOver), Money(10_000_000, AMD)).after.keys
 
         // Check
         assertEquals(expected, actual)

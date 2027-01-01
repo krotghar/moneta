@@ -1,7 +1,5 @@
 package app.moneta.feature.budget.ui
 
-import app.moneta.core.designsystem.format.AmountSign
-import app.moneta.core.designsystem.format.formatAmount
 import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.money.Money
 import app.moneta.core.model.operation.OperationId
@@ -24,7 +22,6 @@ private val cashbackRow = ExpectedRowUi(
 private val transferRow = ExpectedRowUi(
     OperationId(Uuid.parse("00000000-0000-0000-0000-000000000103")), "Перевод", "Карта", "currency_exchange", payday, Money(1_000, AMD),
 )
-private val overdueRow = salaryRow.copy(overdue = true, date = LocalDate(2026, 11, 28))
 private val plainUi = ExpectedIncomeUi(Money(3_200, AMD), listOf(cashbackRow))
 
 class ExpectedTextTest {
@@ -78,36 +75,12 @@ class ExpectedTextTest {
     }
 
     @Test
-    fun `WHEN the occurrence is overdue EXPECT its date in the subline because the badge says overdue`() {
+    fun `WHEN the date is due EXPECT the badge to say it waits`() {
         // Prepare
-        val expected = "28 ноя · Карта"
+        val expected = listOf("ждёт с 28 ноя", "30 ноя")
 
         // Do
-        val actual = expectedRowSubtitle(overdueRow)
-
-        // Check
-        assertEquals(expected, actual)
-    }
-
-    @Test
-    fun `WHEN the income is not overdue EXPECT the subline as it is`() {
-        // Prepare
-        val expected = "Карта"
-
-        // Do
-        val actual = expectedRowSubtitle(salaryRow)
-
-        // Check
-        assertEquals(expected, actual)
-    }
-
-    @Test
-    fun `WHEN expected block total has minor units EXPECT it is rounded to whole units like the rows`() {
-        // Prepare
-        val expected = "≈ " + formatAmount(Money(275_000, AMD), AmountSign.None, wholeUnits = true)
-
-        // Do
-        val actual = expectedBlockTotal(Money(275_049, AMD))
+        val actual = listOf(dueBadge(LocalDate(2026, 11, 28), late = true), dueBadge(payday, late = false))
 
         // Check
         assertEquals(expected, actual)

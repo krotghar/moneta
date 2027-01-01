@@ -112,7 +112,7 @@ class EnvelopeMoverTest {
         // Prepare
         val expected = listOf(
             MoveEndUi(MoveEnd.Free, "Свободные", null, amd(48_000), null),
-            MoveEndUi(MoveEnd.Envelope(home), "Дом · свои деньги", null, amd(3_000), homeOwn),
+            MoveEndUi(MoveEnd.Envelope(home), "Дом", "Группа", amd(3_000), homeOwn),
             MoveEndUi(MoveEnd.Envelope(bills), "Коммуналка", "Дом", amd(0), billsEnvelope),
             MoveEndUi(MoveEnd.Envelope(food), "Продукты", null, amd(12_000), foodEnvelope),
             MoveEndUi(MoveEnd.Envelope(cafe), "Кафе", null, amd(-5_000), cafeEnvelope),
@@ -192,24 +192,74 @@ class EnvelopeMoverTest {
     }
 
     @Test
-    fun `WHEN opened to cover overspending EXPECT envelope is receiver with the amount and source is chosen first`() {
+    fun `WHEN opened to cover and free money is enough EXPECT it the source of the overspending`() {
         // Prepare
-        val expected = EnvelopeMove(december, from = null, to = MoveEnd.Envelope(cafe), text = "5000", picking = MoveSide.From, seed = "5000")
+        val expected = EnvelopeMove(december, MoveEnd.Free, MoveEnd.Envelope(cafe), text = "5000", seed = "5000")
 
         // Do
-        val actual = EnvelopeMover.open(state, cafe, amd(5_000))
+        val actual = EnvelopeMover.open(state, cafe, MoveIntent.Cover)
 
         // Check
         assertEquals(expected, actual)
     }
 
     @Test
-    fun `WHEN opened to move out EXPECT envelope is source with no amount and receiver is chosen first`() {
+    fun `WHEN opened to cover and free money is not enough EXPECT the source to be chosen`() {
+        // Prepare
+        val poor = state.copy(free = figure(amd(4_999)))
+        val expected = EnvelopeMove(december, null, MoveEnd.Envelope(cafe), text = "5000", picking = MoveSide.From, seed = "5000")
+
+        // Do
+        val actual = EnvelopeMover.open(poor, cafe, MoveIntent.Cover)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN opened to cover from free money EXPECT it the source though not enough`() {
+        // Prepare
+        val poor = state.copy(free = figure(amd(4_999)))
+        val expected = EnvelopeMove(december, MoveEnd.Free, MoveEnd.Envelope(cafe), text = "5000", seed = "5000")
+
+        // Do
+        val actual = EnvelopeMover.open(poor, cafe, MoveIntent.Cover, fromFree = true)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN opened to take EXPECT the envelope the receiver and the source to be chosen with no amount`() {
+        // Prepare
+        val expected = EnvelopeMove(december, null, MoveEnd.Envelope(food), text = "", picking = MoveSide.From)
+
+        // Do
+        val actual = EnvelopeMover.open(state, food, MoveIntent.Take)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN opened to take into an overspent envelope EXPECT its overspending offered`() {
+        // Prepare
+        val expected = EnvelopeMove(december, null, MoveEnd.Envelope(cafe), text = "5000", picking = MoveSide.From, seed = "5000")
+
+        // Do
+        val actual = EnvelopeMover.open(state, cafe, MoveIntent.Take)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN opened to give EXPECT envelope is source with no amount and receiver is chosen first`() {
         // Prepare
         val expected = EnvelopeMove(december, from = MoveEnd.Envelope(food), to = null, text = "", picking = MoveSide.To)
 
         // Do
-        val actual = EnvelopeMover.open(state, food, null)
+        val actual = EnvelopeMover.open(state, food, MoveIntent.Give)
 
         // Check
         assertEquals(expected, actual)
@@ -333,6 +383,24 @@ class EnvelopeMoverTest {
 
         // Do
         val actual = listOf(EnvelopeMover.receiverAfter(to, amd(2_000)), EnvelopeMover.receiverAfter(to, amd(3_000)))
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN an archived group could not cover a subcategory EXPECT it an end that takes the money for it`() {
+        // Prepare
+        val own = envelope(home, "Дом", amd(0), archived = true, role = EnvelopeRole.Pool)
+        val archivedTree = treeState.copy(
+            groups = treeState.groups.map { it.copy(own = own) },
+            envelopes = listOf(own),
+        )
+        val expected = "2000"
+
+        // Do
+        val actual = EnvelopeMover.open(archivedTree, home, MoveIntent.Cover, fromFree = true)
+            .takeIf { EnvelopeMover.find(EnvelopeMover.ends(archivedTree), it.to) != null }?.text
 
         // Check
         assertEquals(expected, actual)

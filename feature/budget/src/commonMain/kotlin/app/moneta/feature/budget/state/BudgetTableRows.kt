@@ -1,5 +1,7 @@
 package app.moneta.feature.budget.state
 
+import app.moneta.core.designsystem.content.EnvelopeNote
+import app.moneta.core.designsystem.content.EnvelopeNoteKind
 import app.moneta.core.designsystem.mapping.CategoryVisual
 import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.money.CurrencyCode
@@ -19,7 +21,8 @@ internal sealed interface BudgetRowKey {
     data object Uncategorized : BudgetRowKey
 }
 
-internal enum class RowMark { Covered, Planned, Short }
+/** What stands before «Доступно»; [Over] is said for a group only, an envelope has its red capsule. */
+internal enum class RowMark { Covered, Planned, Short, Over }
 
 /** One row of the month table. [carryover] and [available] are null before the budget start. */
 internal data class BudgetRow(
@@ -147,7 +150,7 @@ internal fun budgetRows(
         rows += sumRow(
             members, BudgetRowKey.Group(id), group.name, group.visual,
             usual { it.groups[id]?.spent }, state.past.map { it.groups[id] },
-        ).copy(note = groupNote(group, folded)?.text, archived = group.own?.archived == true, collapsed = folded)
+        ).copy(archived = group.own?.archived == true, collapsed = folded).noted(groupNote(group, collapsed = true))
         if (folded) continue
         group.envelopes.filter { it.isOfMonth() || hadFigures(it) }.forEach {
             rows += envelopeRow(it, BudgetRowKey.Envelope(it.categoryId), it.name, it.visual, child = true, ofThisMonth = it.isOfMonth())
@@ -159,6 +162,18 @@ internal fun budgetRows(
     }
     return rows
 }
+
+/** The note of a group as its folded row on a phone tells it: the sign in the row and the words in its hint. */
+private fun BudgetRow.noted(note: EnvelopeNote?): BudgetRow = copy(
+    note = note?.text,
+    mark = when (note?.kind) {
+        EnvelopeNoteKind.Overspent -> RowMark.Over
+        EnvelopeNoteKind.Covered -> RowMark.Covered
+        EnvelopeNoteKind.Warning -> RowMark.Short
+        EnvelopeNoteKind.Planned -> RowMark.Planned
+        null -> null
+    },
+)
 
 private fun EnvelopeUi.isHiddenRow(): Boolean = archived && isZero()
 

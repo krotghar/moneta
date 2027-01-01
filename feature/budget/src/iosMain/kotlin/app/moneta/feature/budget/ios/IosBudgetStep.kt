@@ -1,11 +1,18 @@
 package app.moneta.feature.budget.ios
 
 import app.moneta.core.model.category.CategoryId
+import app.moneta.feature.budget.state.MoveIntent
 
 enum class IosBudgetPlace { Envelope, Details, Move, Free, Overspent, Assign, Expected, MoveFrom, MoveTo }
 
 /** A place of the section to open; equal steps are equal for the native navigation too. [id] — of an envelope or a group. */
-data class IosBudgetStep(val place: IosBudgetPlace, val id: String? = null) {
+data class IosBudgetStep(
+    val place: IosBudgetPlace,
+    val id: String? = null,
+    /** Of a move: what it was opened for, and whether «Свободные» are its source anyway. */
+    val intent: MoveIntent = MoveIntent.Cover,
+    val fromFree: Boolean = false,
+) {
     internal companion object {
         val Free = IosBudgetStep(IosBudgetPlace.Free)
         val Overspent = IosBudgetStep(IosBudgetPlace.Overspent)
@@ -16,7 +23,8 @@ data class IosBudgetStep(val place: IosBudgetPlace, val id: String? = null) {
 
         fun details(id: CategoryId) = IosBudgetStep(IosBudgetPlace.Details, id.value.toString())
 
-        fun move(id: CategoryId) = IosBudgetStep(IosBudgetPlace.Move, id.value.toString())
+        fun move(id: CategoryId, intent: MoveIntent, fromFree: Boolean = false) =
+            IosBudgetStep(IosBudgetPlace.Move, id.value.toString(), intent, fromFree)
     }
 }
 
@@ -43,12 +51,21 @@ interface IosBudgetNavigator {
     /** The form of a new category. */
     fun addCategory()
 
+    /** «Категории и метки» of «Ещё». */
+    fun openCategories()
+
+    /** «Ещё», where the main currency is chosen. */
+    fun openCurrency()
+
     fun showMessage(text: String)
 }
 
 /** The month over the list. */
 class IosMonthBar(
     val title: String,
+    /** The arrows stop at the edges of the months. */
+    val canGoBack: Boolean,
+    val canGoForward: Boolean,
     /** The other months to choose from, the latest first. */
     val months: List<IosMonthChoice>,
     /** There is no budget yet: no months to go through. */
@@ -70,4 +87,4 @@ class IosBudgetBar(
     val free: IosFreeBar? = null,
 )
 
-class IosFreeBar(val label: String, val amount: String, val lacking: Boolean, val spoken: String)
+class IosFreeBar(val label: String, val amount: String, val lacking: Boolean, val zero: Boolean, val spoken: String)

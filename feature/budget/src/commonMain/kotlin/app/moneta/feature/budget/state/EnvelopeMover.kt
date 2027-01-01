@@ -4,7 +4,14 @@ import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.money.CurrencyCode
 import app.moneta.core.model.money.CurrencyMinorUnits
 import app.moneta.core.model.money.Money
+import app.moneta.feature.budget.ui.GROUP_CAPTION
 import kotlinx.datetime.YearMonth
+
+/**
+ * What a move was opened for: [Cover] — what the envelope lacks comes to it, from «Свободные» if there is enough;
+ * [Take] — money comes to it from an end to be chosen; [Give] — it is the source.
+ */
+enum class MoveIntent { Cover, Take, Give }
 
 /** One end of a move between envelopes: «Свободные» or an envelope of the month. */
 internal sealed interface MoveEnd {
@@ -56,21 +63,21 @@ internal sealed interface MoveWarning {
 
 /** Rules of the move sheet (8.2): ends, default amount, chips, figures after the move. */
 internal object EnvelopeMover {
-    /**
-     * The sheet opened from an envelope's breakdown: with [cover] the envelope receives that amount and the source is
-     * chosen first, without it the envelope is the source and the receiver is chosen first.
-     */
-    fun open(state: BudgetUiState.Ready, categoryId: CategoryId, cover: Money?): EnvelopeMove {
+    /** The move as it opens from a card or a plate of [categoryId]; [fromFree] — «Свободные» are the source anyway. */
+    fun open(state: BudgetUiState.Ready, categoryId: CategoryId, intent: MoveIntent, fromFree: Boolean = false): EnvelopeMove {
         val envelope = MoveEnd.Envelope(categoryId)
-        return if (cover != null) {
-            val text = if (cover.amountMinor > 0) AllocateEditor.seed(cover, CurrencyMinorUnits.of(cover.currency)) else ""
-            EnvelopeMove(state.month, from = null, to = envelope, text = text, picking = MoveSide.From, seed = text)
-        } else {
-            EnvelopeMove(state.month, from = envelope, to = null, text = "", picking = MoveSide.To)
-        }
+        if (intent == MoveIntent.Give) return EnvelopeMove(state.month, from = envelope, to = null, text = "", picking = MoveSide.To)
+        val need = find(ends(state), envelope)?.let(::overspending)?.takeIf { it.amountMinor > 0 }
+        val text = need?.let { AllocateEditor.seed(it, CurrencyMinorUnits.of(it.currency)) }.orEmpty()
+        val free = state.free?.total?.amountMinor ?: 0
+        val from = MoveEnd.Free.takeIf { fromFree || intent == MoveIntent.Cover && need != null && free >= need.amountMinor }
+        return EnvelopeMove(state.month, from, envelope, text, picking = MoveSide.From.takeIf { from == null }, seed = text)
     }
 
-    /** Every end of the month in the order of the list: «Свободные», then envelopes by group; archived ones only with money. */
+    /**
+     * Every end of the month in the order of the list: «Свободные», then envelopes by group; archived ones only with money
+     * or with a minus of a subcategory to take for.
+     */
     fun ends(state: BudgetUiState.Ready): List<MoveEndUi> {
         val currency = state.mainCurrency
         val free = state.free?.total ?: Money.zero(currency)
@@ -78,17 +85,19 @@ internal object EnvelopeMover {
         val rest = state.envelopes.filter { envelope -> ordered.none { it.categoryId == envelope.categoryId } }
         val envelopes = (ordered + rest)
             .distinctBy { it.categoryId }
-            .filter { !it.archived || availableOf(it).amountMinor != 0L }
+            .filter { !it.archived || availableOf(it).amountMinor != 0L || !uncoveredOf(state, it).isZero }
             .filter { it.isListed }
             .map { envelope ->
-                val name = if (envelope.role == EnvelopeRole.Pool) "${envelope.name} · свои деньги" else envelope.name
-                val caption = envelope.groupName.takeIf { envelope.role == EnvelopeRole.Child }
-                val uncovered = state.groups.firstOrNull { it.categoryId == envelope.categoryId }?.uncoveredTotal
-                    ?.takeIf { envelope.role == EnvelopeRole.Pool } ?: Money.zero(currency)
-                MoveEndUi(MoveEnd.Envelope(envelope.categoryId), name, caption, availableOf(envelope), envelope, uncovered)
+                val caption = if (envelope.role == EnvelopeRole.Pool) GROUP_CAPTION else envelope.groupName.takeIf { envelope.role == EnvelopeRole.Child }
+                val uncovered = uncoveredOf(state, envelope)
+                MoveEndUi(MoveEnd.Envelope(envelope.categoryId), envelope.name, caption, availableOf(envelope), envelope, uncovered)
             }
         return listOf(MoveEndUi(MoveEnd.Free, "Свободные", null, free, null)) + envelopes
     }
+
+    private fun uncoveredOf(state: BudgetUiState.Ready, envelope: EnvelopeUi): Money =
+        state.groups.firstOrNull { it.categoryId == envelope.categoryId }?.uncoveredTotal?.takeIf { envelope.role == EnvelopeRole.Pool }
+            ?: Money.zero(state.mainCurrency)
 
     fun find(ends: List<MoveEndUi>, end: MoveEnd?): MoveEndUi? = end?.let { e -> ends.firstOrNull { it.end == e } }
 

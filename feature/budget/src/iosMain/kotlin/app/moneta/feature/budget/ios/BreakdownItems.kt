@@ -1,293 +1,208 @@
 package app.moneta.feature.budget.ios
 
-import app.moneta.core.budget.BreakdownLine
+import app.moneta.core.designsystem.component.AmountKind
+import app.moneta.core.designsystem.component.OperationAvatar
+import app.moneta.core.designsystem.content.OperationMark
+import app.moneta.core.designsystem.content.OperationRowUi
+import app.moneta.core.designsystem.content.PlannedRowUiContent
+import app.moneta.core.designsystem.content.SumLine
 import app.moneta.core.designsystem.format.AmountSign
-import app.moneta.core.designsystem.format.RuDates
 import app.moneta.core.designsystem.format.formatAmount
-import app.moneta.core.designsystem.text.Words
-import app.moneta.core.designsystem.theme.CategoryColor
+import app.moneta.core.designsystem.ios.RowPlace
 import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.money.Money
 import app.moneta.core.model.money.sum
-import app.moneta.core.model.operation.OperationKind
 import app.moneta.feature.budget.state.BudgetUiState
-import app.moneta.feature.budget.state.EnvelopeGroupUi
-import app.moneta.feature.budget.state.EnvelopeRole
-import app.moneta.feature.budget.state.EnvelopeUi
-import app.moneta.feature.budget.state.FreeKind
-import app.moneta.feature.budget.state.FreePart
-import app.moneta.feature.budget.state.freeSummary
-import app.moneta.feature.budget.state.isHiddenArchived
-import app.moneta.feature.budget.ui.FROM_SAVINGS_TITLE
-import app.moneta.feature.budget.ui.OVERDUE_BADGE
-import app.moneta.feature.budget.ui.operationCaption
-import app.moneta.feature.budget.ui.operationTitle
-import app.moneta.feature.budget.ui.overspendingOf
+import app.moneta.feature.budget.state.DetailAction
+import app.moneta.feature.budget.state.DetailActionKind
+import app.moneta.feature.budget.state.DetailsOperation
+import app.moneta.feature.budget.state.DetailsSum
+import app.moneta.feature.budget.state.MoveIntent
+import app.moneta.feature.budget.state.detailsOf
+import app.moneta.feature.budget.state.freeDetails
+import app.moneta.feature.budget.ui.SUBCATEGORIES
+import app.moneta.feature.budget.ui.actionText
+import app.moneta.feature.budget.ui.coverAllText
+import app.moneta.feature.budget.ui.expectedRow
+import app.moneta.feature.budget.ui.expectedSheetTitle
+import app.moneta.feature.budget.ui.minusOf
+import app.moneta.feature.budget.ui.operationsTitle
+import app.moneta.feature.budget.ui.overspentData
+import app.moneta.feature.budget.ui.overspentHint
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.YearMonth
-import kotlinx.datetime.minusMonth
 
-private val transferSign = RowSign("currency_exchange", CategoryColor.Graphite)
-private val debtSign = RowSign("handshake", CategoryColor.Graphite)
+/** What a card opens and does. [overAmount] — it lies over the amount of its envelope, so it does not offer to change it. */
+internal class DetailsActions(
+    val overAmount: Boolean,
+    val open: (IosBudgetStep) -> Unit,
+    val operation: (String) -> Unit,
+    val payment: (String, LocalDate) -> Unit,
+    val release: (CategoryId, String) -> Unit,
+)
 
-private fun figure(title: String, amount: Money, sign: AmountSign = AmountSign.Auto, tone: Tone = Tone.Quiet, subtitle: String = ""): LineUi {
-    val value = amount.shown(sign)
-    return LineUi(title, value, phrase(title, value, subtitle), subtitle, valueTone = tone)
-}
-
-private fun keyed(prefix: String, rows: List<LineUi>): List<BudgetItem> = card(rows.mapIndexed { index, row -> "$prefix-$index" to row })
-
-/** «Из чего „Свободно“»: the parts that add up to it, then every income. */
-internal fun freeItems(state: BudgetUiState.Ready): List<BudgetItem> {
-    val total = state.free ?: return emptyList()
-    val free = FreeUi(total.total)
-    val parts = freeSummary(total).associateBy { it.kind }
-    val previous = state.month.minusMonth()
-    val main = state.mainCurrency
-    // «Доходы» is there without incomes too: nothing came in, and that explains the sum.
-    val income = parts[FreeKind.Income] ?: FreePart(FreeKind.Income, Money.zero(main), emptyList())
-    val rows = listOfNotNull(
-        parts[FreeKind.Previous]?.let {
-            if (it.amount.amountMinor < 0) figure("Не хватало в ${RuDates.prepositional(previous)}", it.amount, tone = Tone.Over)
-            else figure("Осталось с ${RuDates.genitive(previous)}", it.amount, AmountSign.Explicit)
-        },
-        parts[FreeKind.Opening]?.let { figure("Начальные остатки", it.amount, AmountSign.Explicit) },
-        parts[FreeKind.Overspending]?.let { figure("Перерасход ${RuDates.genitive(previous)}", it.amount, tone = Tone.Over) },
-        figure("Доходы", income.amount, AmountSign.Explicit),
-        parts[FreeKind.FromSavings]?.let { figure(FROM_SAVINGS_TITLE, it.amount, AmountSign.Explicit) },
-        parts[FreeKind.Allocated]?.let { figure("Распределено", it.amount) },
-        parts[FreeKind.TransfersOut]?.let { figure("Переводы вне бюджета", it.amount) },
-        parts[FreeKind.Other]?.let { figure("Другое", it.amount, AmountSign.Explicit) },
-    ) + parts[FreeKind.SetAside]?.lines.orEmpty().filterIsInstance<BreakdownLine.FutureAllocationsLine>().map {
-        figure("Отложено на ${monthName(it.month, state.month)}", it.amount)
-    }
+/** One envelope or a whole group: what is left, of what, what can be done, what is awaited and what was spent. */
+internal fun detailsItems(state: BudgetUiState.Ready, id: CategoryId, current: YearMonth, actions: DetailsActions): List<BudgetItem> {
+    val details = detailsOf(state, id, current, overAmount = actions.overAmount) ?: return emptyList()
     return buildList {
-        add(BudgetItem.Hero("hero", null, free.amount, free.short, null))
-        addAll(keyed("part", rows))
-        listOf("Доходы" to income, FROM_SAVINGS_TITLE to parts[FreeKind.FromSavings]).forEach { (title, part) ->
-            val lines = part?.lines.orEmpty().filterIsInstance<BreakdownLine.OperationLine>()
-            if (lines.isEmpty()) return@forEach
-            add(BudgetItem.Header("header-$title", title, part!!.amount.shown(AmountSign.Plus)))
-            addAll(
-                card(
-                    lines.sortedByDescending { it.date }.map { line ->
-                        "in-${line.operationId.value}" to operationRow(line, state, operationTitle(line, state.names, incoming = true), incomeSign(line), onClick = null)
-                    },
+        val tone = when {
+            details.amount.amountMinor > 0 -> Tone.Good
+            details.amount.amountMinor < 0 -> Tone.Over
+            else -> Tone.Quiet
+        }
+        add(BudgetItem.Hero("hero", details.subtitle, details.amount.shown(), tone))
+        add(sumsItem("sums", details.sum))
+        details.warning?.let {
+            add(BudgetItem.Gap("gap-warning", CARD_GAP))
+            add(BudgetItem.Alert("warning", it, null, over = true, icon = "error", spoken = phrase(it)))
+        }
+        details.note?.let { add(BudgetItem.Noted("note", it)) }
+        val main = details.actions.firstOrNull { it.kind == DetailActionKind.CoverFromFree }
+        main?.let {
+            add(BudgetItem.Gap("gap-main", CARD_GAP))
+            add(BudgetItem.Buttons("main", listOf(ButtonUi(actionText(it), prominent = true, run = runner(it, id, details.title, actions)))))
+        }
+        val rest = details.actions - listOfNotNull(main).toSet()
+        if (rest.isNotEmpty()) {
+            if (main == null) add(BudgetItem.Gap("gap-actions", CARD_GAP))
+            rest.forEachIndexed { index, action ->
+                add(
+                    BudgetItem.Link(
+                        "action-${action.kind}", null, actionText(action), RowPlace.of(index, rest.size),
+                        runner(action, id, details.title, actions),
+                    ),
+                )
+            }
+        }
+        if (details.planned.isNotEmpty()) {
+            add(
+                BudgetItem.Header(
+                    "planned-header", expectedSheetTitle(state.month), formatAmount(-details.plannedTotal, AmountSign.Auto), planned = true,
                 ),
             )
+            details.planned.forEachIndexed { index, planned ->
+                // A payment is posted from the month it is awaited in.
+                val post = { actions.payment(planned.recurringId.value.toString(), planned.date) }
+                add(
+                    BudgetItem.Planned(
+                        "planned-${planned.recurringId.value}-${planned.date}", planned.row, RowPlace.of(index, details.planned.size),
+                        post.takeIf { state.month == current },
+                    ),
+                )
+            }
+        }
+        details.shortage?.let { add(BudgetItem.Noted("shortage", it)) }
+        if (details.children.isNotEmpty()) {
+            add(BudgetItem.Header("children", SUBCATEGORIES, null))
+            details.children.forEachIndexed { index, (child, row) ->
+                val open = { actions.open(IosBudgetStep.details(child)) }
+                add(
+                    BudgetItem.Envelope(
+                        "member-${child.value}", row, EnvelopeKind.Plain, RowPlace.of(index, details.children.size), chevron = true,
+                        expanded = null, spoken = phrase(row.title, row.amount.shown(), row.caption, row.note?.text), actions = emptyList(),
+                        onToggle = {}, onClick = open,
+                    ),
+                )
+            }
+        }
+        if (details.operations.isNotEmpty()) {
+            add(BudgetItem.Header("operations", operationsTitle(details.operations.size, state.month), null))
+            addAll(operationItems("op", details.operations, actions.operation))
         }
         add(BudgetItem.Gap("end", 24f))
     }
 }
 
-private fun incomeSign(line: BreakdownLine.OperationLine): RowSign = when (line.kind) {
-    OperationKind.TRANSFER -> transferSign
-    OperationKind.DEBT -> debtSign
-    else -> RowSign("payments", CategoryColor.entries.first())
+private fun runner(action: DetailAction, id: CategoryId, name: String, actions: DetailsActions): () -> Unit = {
+    when (action.kind) {
+        DetailActionKind.CoverFromFree -> actions.open(IosBudgetStep.move(id, MoveIntent.Cover, fromFree = true))
+        DetailActionKind.Take -> actions.open(IosBudgetStep.move(id, MoveIntent.Take))
+        DetailActionKind.Give -> actions.open(IosBudgetStep.move(id, MoveIntent.Give))
+        DetailActionKind.Edit -> actions.open(IosBudgetStep.envelope(id))
+        DetailActionKind.ReturnRest -> actions.release(id, name)
+    }
 }
 
-private fun operationRow(line: BreakdownLine.OperationLine, state: BudgetUiState.Ready, title: String, sign: RowSign, onClick: (() -> Unit)?): LineUi {
-    val value = line.amount.shown(AmountSign.Explicit)
-    val caption = operationCaption(line, state.names)
-    return LineUi(
-        title = title,
-        value = value,
-        spoken = phrase(title, value, caption),
-        subtitle = caption,
-        sign = sign,
-        valueTone = if (line.amount.amountMinor > 0) Tone.Income else Tone.Plain,
-        onClick = onClick,
-    )
+/** «Из чего „Свободно“»: what it is made of, then the rows behind the lines. */
+internal fun freeItems(state: BudgetUiState.Ready, operation: (String) -> Unit): List<BudgetItem> {
+    val details = freeDetails(state) ?: return emptyList()
+    val total = details.sum.total.amount
+    return buildList {
+        add(BudgetItem.Hero("hero", null, total.shown(), if (total.amountMinor < 0) Tone.Over else Tone.Plain))
+        add(sumsItem("sums", details.sum))
+        details.sections.forEach { section ->
+            add(BudgetItem.Header("header-${section.title}", section.title, section.total.shown(AmountSign.Explicit)))
+            addAll(operationItems(section.title, section.rows, operation))
+        }
+        add(BudgetItem.Gap("end", 24f))
+    }
 }
 
-/** The name of [month]; with the year when it is not the year of [shown]. */
-internal fun monthName(month: YearMonth, shown: YearMonth): String = RuDates.nominative(month) + if (month.year == shown.year) "" else " ${month.year}"
-
-/** The envelopes below zero: a touch covers one. */
-internal fun overspentItems(state: BudgetUiState.Ready, open: (IosBudgetStep) -> Unit): List<BudgetItem> = card(
-    state.overspent.map { envelope ->
-        val name = envelope.name
-        val left = leftOf(envelope)
-        "over-${envelope.categoryId.value}" to LineUi(
-            title = name,
-            value = left.shown(),
-            spoken = phrase(name, "${overspending(envelope)} ${(-left).shown()}"),
-            subtitle = if (envelope.role == EnvelopeRole.Pool) overspending(envelope) else envelope.groupName.orEmpty(),
-            sign = envelope.visual.sign(),
-            valueTone = Tone.Over,
-            alarm = true,
-            chevron = true,
-            onClick = { open(IosBudgetStep.move(envelope.categoryId)) },
+/** The envelopes below zero: a touch covers one, the button all of them. */
+internal fun overspentItems(state: BudgetUiState.Ready, open: (IosBudgetStep) -> Unit, coverAll: () -> Unit): List<BudgetItem> = buildList {
+    add(BudgetItem.Note("hint", overspentHint(state.month)))
+    state.overspent.forEachIndexed { index, envelope ->
+        val row = overspentData(envelope, state.month)
+        add(
+            BudgetItem.Envelope(
+                "over-${envelope.categoryId.value}", row, EnvelopeKind.Plain, RowPlace.of(index, state.overspent.size), chevron = true,
+                expanded = null, spoken = phrase(row.title, "перерасход ${(-row.amount).shown()}", row.caption), actions = emptyList(),
+                onToggle = {}, onClick = { open(IosBudgetStep.move(envelope.categoryId, MoveIntent.Cover)) },
+            ),
         )
-    },
-)
+    }
+    val total = state.overspent.map { minusOf(it, state.mainCurrency) }.sum(state.mainCurrency)
+    add(BudgetItem.Gap("gap-all", 16f))
+    add(BudgetItem.Buttons("all", listOf(ButtonUi(coverAllText(total), prominent = true, run = coverAll))))
+}
 
 /** The incomes expected up to the end of the month. */
 internal fun expectedItems(state: BudgetUiState.Ready, actions: DetailsActions): List<BudgetItem> {
     val expected = state.expected ?: return emptyList()
     val rows = expected.rows.mapIndexed { index, row ->
-        val value = formatAmount(row.amount, AmountSign.Plus)
-        val badge = if (row.overdue) "$OVERDUE_BADGE, ${RuDates.dayMonthShort(row.date)}" else RuDates.dayMonthShort(row.date)
-        val subtitle = listOf(badge, row.subtitle).filter { it.isNotEmpty() }.joinToString(" · ")
         val rule = row.recurringId
         val operation = row.operationId
-        "expected-$index" to LineUi(
-            title = row.title,
-            value = value,
-            spoken = phrase(row.title, value, subtitle),
-            subtitle = subtitle,
-            sign = RowSign(row.icon, CategoryColor.entries.first()),
-            subtitleTone = if (row.overdue) Tone.Todo else Tone.Quiet,
-            valueTone = Tone.Income,
-            onClick = when {
+        BudgetItem.Planned(
+            "expected-$index", expectedRow(row), RowPlace.of(index, expected.rows.size),
+            when {
                 rule != null -> ({ actions.payment(rule.value.toString(), row.date) })
                 operation != null -> ({ actions.operation(operation.value.toString()) })
                 else -> null
             },
         )
     }
-    return listOf(BudgetItem.Hero("hero", null, expected.total.shown(AmountSign.Plus), over = false, level = null)) + card(rows) + BudgetItem.Gap("end", 24f)
+    val total = SumLine("Ожидается", expected.total.shown(AmountSign.Plus))
+    return rows + BudgetItem.Gap("gap-total", CARD_GAP) + BudgetItem.Sums("total", emptyList(), total, planned = true) +
+        BudgetItem.Gap("end", 24f)
 }
 
-/** What a breakdown opens. [inSheet] — it lies over a form: there it only shows. */
-internal class DetailsActions(
-    val inSheet: Boolean,
-    val open: (IosBudgetStep) -> Unit,
-    val operation: (String) -> Unit,
-    val payment: (String, LocalDate) -> Unit,
-    val release: (EnvelopeUi) -> Unit,
+private const val CARD_GAP = 12f
+
+private fun sumsItem(key: String, sum: DetailsSum): BudgetItem = BudgetItem.Sums(
+    key,
+    sum.lines.map { SumLine(it.title, it.amount.shown(it.sign), it.caption) },
+    SumLine(sum.total.title, sum.total.amount.shown(sum.total.sign)),
+    over = sum.total.amount.amountMinor < 0,
 )
 
-/** One envelope or a whole group: what is left, of what, what is awaited and what was spent; empty when it is gone. */
-internal fun detailsItems(state: BudgetUiState.Ready, id: CategoryId, current: YearMonth, actions: DetailsActions): List<BudgetItem> {
-    val group = state.groups.firstOrNull { it.categoryId == id && it.hasSubcategories }
-    val own = state.envelopes.firstOrNull { it.categoryId == id }
-    if (group == null && own == null) return emptyList()
-    val children = if (group == null) emptyList() else state.envelopes.filter { it.parentId == id && !it.isHiddenArchived() }.sortedBy { it.name.lowercase() }
-    val members = listOfNotNull(own) + children
-    val main = state.mainCurrency
-    val left = if (group != null) group.available ?: (group.allocated - group.spent) else leftOf(own!!)
-    // Before the start there is a plan, and no money to overspend.
-    val over = left.amountMinor < 0 && !state.isBeforeStart
-    return buildList {
-        val label = when {
-            state.isBeforeStart -> "Осталось по плану"
-            over -> "Перерасход"
-            else -> "Осталось на ${RuDates.nominative(state.month)}"
-        }
-        add(BudgetItem.Hero("hero", label, (if (over) -left else left).shown(), over, levelOf(left, members.map { it.activity.total }.sum(main))))
-        if (!actions.inSheet && state.canEdit && own != null) {
-            // The return works on the current month, whatever month is shown.
-            val buttons = buttons(own, group, canRelease = state.month >= maxOf(current, state.startMonth), actions)
-            if (buttons.isNotEmpty()) add(BudgetItem.Buttons("buttons", buttons))
-        }
-        if (group != null) {
-            addAll(card(groupRows(children, state.isBeforeStart, actions)))
-            if (own != null && own.hasOwnMoney()) add(BudgetItem.Header("own", "Свои деньги группы", leftOf(own).shown()))
-        }
-        if (own != null && (group == null || own.hasOwnMoney())) addAll(keyed("figure", figures(own, state)))
-        addAll(awaited(members, state, current, actions))
-        addAll(operations(members, state, grouped = group != null, actions))
-        add(BudgetItem.Gap("end", 24f))
-    }
-}
-
-/** The parent itself has money, spending of the month or a rest of the last one; else its card says nothing of it. */
-private fun EnvelopeUi.hasOwnMoney(): Boolean =
-    activity.lines.isNotEmpty() || listOf(carryover, allocated, available).any { it != null && !it.total.isZero }
-
-private fun buttons(own: EnvelopeUi, group: EnvelopeGroupUi?, canRelease: Boolean, actions: DetailsActions): List<ButtonUi> {
-    val id = own.categoryId
-    val short = leftOf(own).amountMinor < 0 || (group != null && !group.uncoveredTotal.isZero)
-    val move = ButtonUi(if (short) "Покрыть" else "Перевести", prominent = short) { actions.open(IosBudgetStep.move(id)) }
-    if (own.archived) {
-        // Nothing new is put into an archived envelope: what is left goes back.
-        return when {
-            short -> listOf(move)
-            canRelease && leftOf(own).amountMinor > 0 -> listOf(ButtonUi("Вернуть в «Свободно»") { actions.release(own) })
-            else -> emptyList()
-        }
-    }
-    return listOf(move, ButtonUi("Изменить сумму") { actions.open(IosBudgetStep.envelope(id)) })
-}
-
-private fun groupRows(children: List<EnvelopeUi>, planOnly: Boolean, actions: DetailsActions): List<Pair<String, LineUi>> {
-    return children.map { envelope ->
-        val left = leftOf(envelope)
-        val over = left.amountMinor < 0 && !planOnly
-        val note = envelopeNote(envelope)
-        "member-${envelope.categoryId.value}" to LineUi(
-            title = envelope.name,
-            value = left.shown(),
-            spoken = phrase(envelope.name, if (over) "перерасход ${(-left).shown()}" else "осталось ${left.shown()}", note),
-            subtitle = note,
-            sign = envelope.visual.sign(),
-            valueTone = if (over) Tone.Over else Tone.Quiet,
-            alarm = over,
-            chevron = true,
-            onClick = { actions.open(IosBudgetStep.details(envelope.categoryId)) },
+private fun operationItems(prefix: String, rows: List<DetailsOperation>, open: ((String) -> Unit)?): List<BudgetItem> =
+    rows.mapIndexed { index, operation ->
+        val id = operation.operationId?.value?.toString()
+        BudgetItem.Operation(
+            "$prefix-${id ?: index}", operation.row, RowPlace.of(index, rows.size),
+            if (id == null || open == null) null else ({ open(id) }),
         )
     }
-}
 
-private fun figures(envelope: EnvelopeUi, state: BudgetUiState.Ready): List<LineUi> {
-    val main = state.mainCurrency
-    val previous = RuDates.genitive(state.month.minusMonth())
-    val amounts = envelope.activity.lines.map { it.amount }
-    val refunds = amounts.filter { it.amountMinor > 0 }.sum(main)
-    val covered = envelope.covered?.lines.orEmpty()
-    return listOfNotNull(
-        envelope.carryover?.let { figure("Осталось с $previous", it.total) },
-        overspendingOf(state, envelope.categoryId)?.let { figure("Перерасход $previous", it.amount, subtitle = "списан из «Свободно»") },
-        figure("Распределено", envelope.allocated.total, AmountSign.Explicit),
-        figure(Words.SPENT, amounts.filter { it.amountMinor < 0 }.sum(main)),
-        refunds.takeIf { !it.isZero }?.let { figure("Возвраты", it, AmountSign.Plus, Tone.Income) },
-        covered.filterIsInstance<BreakdownLine.CoveredFromGroupLine>().map { it.amount }.sum(main).takeIf { !it.isZero }
-            ?.let { figure("Покрыто родителем", it, AmountSign.Plus, subtitle = envelope.groupName.orEmpty()) },
-    ) + covered.filterIsInstance<BreakdownLine.CoveredChildLine>().map {
-        figure("Покрыли перерасход", it.amount, subtitle = state.names.categories[it.childId].orEmpty())
-    }
-}
+/** A row of money in one phrase. */
+internal fun OperationRowUi.spoken(): String = phrase(
+    title,
+    amount.shown(if (amountKind == AmountKind.Expense) AmountSign.Minus else if (amountKind == AmountKind.Income) AmountSign.Plus else AmountSign.None),
+    "возврат".takeIf { mark == OperationMark.Refund },
+    "регулярная".takeIf { mark == OperationMark.Recurring },
+    subtitle,
+    tags.joinToString(", ") { it.name },
+    "сверено с выпиской".takeIf { reconciled },
+)
 
-private fun awaited(members: List<EnvelopeUi>, state: BudgetUiState.Ready, current: YearMonth, actions: DetailsActions): List<BudgetItem> {
-    val lines = members.flatMap { envelope -> envelope.expected?.lines.orEmpty().filterIsInstance<BreakdownLine.ExpectedRecurringLine>().map { envelope to it } }
-        .sortedBy { (_, line) -> line.date }
-    if (lines.isEmpty()) return emptyList()
-    val rows = lines.map { (envelope, line) ->
-        val rule = state.names.recurring[line.recurringOperationId]
-        val title = rule?.payee ?: rule?.comment ?: envelope.name
-        val value = (-line.original).shown()
-        val date = RuDates.dayMonthShort(line.date)
-        val caption = listOfNotNull(date, rule?.accountId?.let(state.names.accounts::get)).joinToString(" · ")
-        "wait-${line.recurringOperationId.value}-${line.date}" to LineUi(
-            title = title,
-            value = value,
-            spoken = phrase(title, value, caption),
-            subtitle = caption,
-            sign = envelope.visual.sign(),
-            onClick = if (actions.inSheet || state.month != current) null else ({ actions.payment(line.recurringOperationId.value.toString(), line.date) }),
-        )
-    }
-    val total = lines.map { (_, line) -> line.amount }.sum(state.mainCurrency)
-    return listOf<BudgetItem>(BudgetItem.Header("wait", "Ожидается", (-total).shown())) + card(rows)
-}
-
-private fun operations(members: List<EnvelopeUi>, state: BudgetUiState.Ready, grouped: Boolean, actions: DetailsActions): List<BudgetItem> {
-    val lines = members.flatMap { envelope -> envelope.activity.lines.filterIsInstance<BreakdownLine.OperationLine>().map { envelope to it } }
-        .sortedByDescending { (_, line) -> line.date }
-    if (lines.isEmpty()) return emptyList()
-    val rows = lines.map { (envelope, line) ->
-        val refund = line.amount.amountMinor > 0
-        val title = operationTitle(line, state.names, incoming = refund, refund = refund)
-        val sign = when (line.kind) {
-            OperationKind.TRANSFER -> transferSign
-            OperationKind.DEBT -> debtSign
-            else -> envelope.visual.sign()
-        }
-        val id = line.operationId.value.toString()
-        val row = operationRow(line, state, title, sign, if (actions.inSheet) null else ({ actions.operation(id) }))
-        // In a group the sign tells the envelope; VoiceOver has to be told.
-        "op-$id" to if (grouped && title != envelope.name) row.copy(spoken = phrase(title, row.value, envelope.name, row.subtitle)) else row
-    }
-    return listOf<BudgetItem>(BudgetItem.Header("operations", "Операции", null)) + card(rows)
-}
+internal fun PlannedRowUiContent.spoken(): String = phrase(title, Money(amount.amountMinor, amount.currency).shown(), badge, subtitle)

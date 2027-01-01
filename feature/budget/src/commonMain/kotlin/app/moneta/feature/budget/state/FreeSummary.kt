@@ -4,7 +4,22 @@ import app.moneta.core.budget.BreakdownLine
 import app.moneta.core.budget.Figure
 import app.moneta.core.model.money.Money
 import app.moneta.core.model.money.sum
-import app.moneta.feature.budget.ui.splitFreeOperations
+
+/**
+ * Operation lines of «Свободно»: the incomes as the report «Доходы и расходы» counts them, what came back from savings
+ * and what transfers without an envelope took away.
+ */
+internal data class FreeOperations(
+    val incomes: List<BreakdownLine.OperationLine>,
+    val fromSavings: List<BreakdownLine.OperationLine>,
+    val transfersOut: List<BreakdownLine.OperationLine>,
+)
+
+internal fun splitFreeOperations(lines: List<BreakdownLine>): FreeOperations {
+    val (received, transfersOut) = lines.filterIsInstance<BreakdownLine.OperationLine>().partition { it.amount.amountMinor >= 0 }
+    val (fromSavings, incomes) = received.partition { it.fromSavings }
+    return FreeOperations(incomes, fromSavings, transfersOut)
+}
 
 internal enum class FreeKind { Previous, Opening, Income, FromSavings, TransfersOut, Overspending, Allocated, SetAside, Other }
 

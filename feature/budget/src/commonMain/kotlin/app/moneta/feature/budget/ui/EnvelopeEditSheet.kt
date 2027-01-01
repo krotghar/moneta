@@ -1,5 +1,7 @@
 package app.moneta.feature.budget.ui
 
+import app.moneta.core.designsystem.component.LocalAmountFieldColor
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -22,30 +24,19 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import app.moneta.core.designsystem.component.AmountField
 import app.moneta.core.designsystem.component.BreakdownSheet
-import app.moneta.core.designsystem.component.CategoryAvatar
 import app.moneta.core.designsystem.component.Keypad
 import app.moneta.core.designsystem.component.KeypadKey
 import app.moneta.core.designsystem.component.keypadHardwareKeys
 import app.moneta.core.designsystem.component.rememberKeypadFocus
 import app.moneta.core.designsystem.component.MtFilterChip
-import app.moneta.core.designsystem.format.AmountSign
-import app.moneta.core.designsystem.format.RuDates
 import app.moneta.core.designsystem.format.currencySymbol
-import app.moneta.core.designsystem.format.formatAmount
 import app.moneta.core.designsystem.icon.MtIcon
-import app.moneta.core.designsystem.icon.MtIcons
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.theme.MtShapes
 import app.moneta.core.designsystem.theme.Spacing
-import app.moneta.core.designsystem.theme.withCurrencyGlyphs
 import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.money.CurrencyMinorUnits
 import app.moneta.core.model.money.Money
@@ -53,9 +44,7 @@ import app.moneta.feature.budget.state.AllocateEditor
 import app.moneta.feature.budget.state.EditChipKind
 import app.moneta.feature.budget.state.EnvelopeEditFigures
 import app.moneta.feature.budget.state.EnvelopeEditor
-import app.moneta.feature.budget.state.EnvelopeRole
 import app.moneta.feature.budget.state.EnvelopeUi
-import app.moneta.feature.budget.state.FreeEffect
 import app.moneta.feature.budget.state.LastMonth
 import kotlinx.datetime.YearMonth
 import kotlinx.datetime.minusMonth
@@ -80,7 +69,8 @@ internal fun EnvelopeEditSheet(
     edit: EnvelopeEdit,
     /** Changes the edit from its latest value: keys typed faster than a frame each see the previous one. */
     onEdit: ((EnvelopeEdit) -> EnvelopeEdit) -> Unit,
-    onOpenBreakdown: () -> Unit,
+    /** Opens the card of the envelope; `null` — the card is already under this sheet. */
+    onOpenBreakdown: (() -> Unit)?,
     /** Saves the amount typed so far: worked out by the caller from the latest edit, not this composition's. */
     onSave: () -> Unit,
     childrenUncovered: Money = Money.zero(free.currency),
@@ -91,51 +81,76 @@ internal fun EnvelopeEditSheet(
     val valueMinor = AllocateEditor.valueToSave(edit.text, digits)
     val newMinor = valueMinor ?: figures.was.amountMinor
     val colors = MonetaTheme.colors
+    val previousMonth = month.minusMonth()
 
     val details = @Composable {
-        Row(
-            Modifier.fillMaxWidth().padding(start = Spacing.space4, end = Spacing.space4, bottom = Spacing.space3),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            CategoryAvatar(envelope.visual.icon, envelope.visual.color, size = 32.dp, iconSize = 18.dp)
-            Text(
-                (if (envelope.role == EnvelopeRole.Pool) "${envelope.name} · свои деньги" else "${envelope.name} · ${RuDates.nominative(month)}"),
-                style = MonetaTheme.typography.titleMedium,
-                color = colors.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
+        Text(
+            amountTitle(envelope.name, month),
+            style = MonetaTheme.roles.nav,
+            color = colors.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(start = Spacing.space4, end = Spacing.space4, bottom = Spacing.space3),
+        )
         Column(Modifier.padding(horizontal = Spacing.space4), verticalArrangement = Arrangement.spacedBy(Spacing.space3)) {
-            AmountField(
-                value = AmountExpression(edit.text, digits).display(),
-                currency = "${currencySymbol(currency)} ${currency.value}",
-                label = "Распределено в ${RuDates.nominative(month)}",
-                labelEnd = "было ${formatAmount(figures.was, AmountSign.Auto)}",
-                compact = true,
-            )
-            val chips = EnvelopeEditor.chips(figures, month.minusMonth(), valueMinor)
+            CompositionLocalProvider(LocalAmountFieldColor provides colors.surfaceContainerHigh) {
+                AmountField(
+                    value = AmountExpression(edit.text, digits).display(),
+                    currency = "${currencySymbol(currency)} ${currency.value}",
+                    label = allocatedLabel(month),
+                    labelEnd = wasText(figures.was),
+                    compact = true,
+                )
+            }
+            val chips = EnvelopeEditor.chips(figures, previousMonth, valueMinor)
             if (chips.isNotEmpty()) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.space2), verticalArrangement = Arrangement.spacedBy(Spacing.space1)) {
                     chips.forEach { chip ->
                         MtFilterChip(
                             chip.label,
                             selected = false,
                             onClick = { onEdit { it.copy(text = AllocateEditor.seed(chip.value, digits), fresh = true) } },
-                            compact = true,
-                            leadingIcon = chipIcon(chip.kind),
+                            leadingIcon = "undo".takeIf { chip.kind == EditChipKind.AsWas },
                         )
                     }
                 }
             }
-            FreePlate(EnvelopeEditor.freeEffect(figures, newMinor))
+            val plate = freePlate(EnvelopeEditor.freeEffect(figures, newMinor))
+            FreePlateContent(
+                plate,
+                Modifier
+                    .fillMaxWidth()
+                    .clip(MtShapes.md)
+                    .background(if (plate.short) colors.errorContainer else colors.surfaceContainerHigh)
+                    .padding(horizontal = Spacing.space3, vertical = 10.dp),
+            )
         }
-        AvailableAfterLine(
-            formula = EnvelopeEditor.formula(figures, newMinor),
-            amount = EnvelopeEditor.availableAfter(figures, newMinor),
-            onClick = onOpenBreakdown,
-        )
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(top = Spacing.space2)
+                .then(
+                    if (onOpenBreakdown == null) {
+                        Modifier
+                    } else {
+                        Modifier.clickable(onClickLabel = "Открыть расшифровку конверта", onClick = onOpenBreakdown)
+                    },
+                )
+                .padding(horizontal = Spacing.space4, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+                MtIcon("account_balance_wallet", size = 20.dp, tint = colors.onSurfaceVariant)
+            }
+            AvailableAfterContent(
+                formula = EnvelopeEditor.formula(figures, newMinor, previousMonth),
+                amount = EnvelopeEditor.availableAfter(figures, newMinor),
+                chevron = colors.onSurfaceVariant.takeIf { onOpenBreakdown != null },
+                modifier = Modifier.weight(1f),
+                stacked = LocalDensity.current.fontScale >= 1.5f,
+            )
+        }
     }
     val onKey = { key: KeypadKey -> onEdit { it.copy(text = AllocateEditor.press(it.text, key, it.fresh, digits), fresh = false) } }
     val onDone = onSave
@@ -165,93 +180,5 @@ internal fun EnvelopeEditSheet(
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) { details() }
             keypad(Modifier.padding(start = Spacing.space4, end = Spacing.space4, top = Spacing.space4))
         }
-    }
-}
-
-private fun chipIcon(kind: EditChipKind): String? = when (kind) {
-    EditChipKind.CoverOverspending, EditChipKind.CoverChildren -> "add"
-    EditChipKind.LastMonth -> "history"
-    EditChipKind.LastSpent -> "receipt_long"
-    EditChipKind.ReturnRest, EditChipKind.CloseFreeMinus -> "output"
-    EditChipKind.AsWas -> "undo"
-}
-
-@Composable
-private fun FreePlate(effect: FreeEffect) {
-    val colors = MonetaTheme.colors
-    val short = effect is FreeEffect.Short
-    val content = if (short) colors.onErrorContainer else colors.onSurface
-    val (icon, title, caption) = when (effect) {
-        is FreeEffect.Unchanged -> Triple("account_balance_wallet", "Сумма не менялась", "Свободно ${formatAmount(effect.before, AmountSign.Auto)}")
-        is FreeEffect.Take -> Triple("input", "Из Свободных уйдёт ${formatAmount(effect.amount, AmountSign.None)}", freeChange(effect))
-        is FreeEffect.Return -> Triple("output", "В Свободные вернётся ${formatAmount(effect.amount, AmountSign.None)}", freeChange(effect))
-        is FreeEffect.Short -> Triple(
-            MtIcons.ERROR,
-            "Свободных не хватает ${formatAmount(effect.missing, AmountSign.None)}",
-            "Сохранить можно — Свободно станет ${formatAmount(effect.after, AmountSign.Auto)}",
-        )
-    }
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clip(MtShapes.md)
-            .background(if (short) colors.errorContainer else colors.surfaceContainerHigh)
-            .padding(horizontal = Spacing.space3, vertical = 10.dp)
-            .semantics { liveRegion = LiveRegionMode.Polite },
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
-            MtIcon(icon, size = 20.dp, tint = if (short) content else colors.onSurfaceVariant)
-        }
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-                withCurrencyGlyphs(title),
-                style = MonetaTheme.typography.bodyMedium.copy(fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium),
-                color = content,
-            )
-            Text(
-                withCurrencyGlyphs(caption),
-                style = MonetaTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 16.sp),
-                color = content.copy(alpha = 0.85f),
-            )
-        }
-    }
-}
-
-private fun freeChange(effect: FreeEffect): String =
-    "Свободно: ${formatAmount(effect.before, AmountSign.Auto)} → ${formatAmount(effect.after, AmountSign.Auto)}"
-
-@Composable
-private fun AvailableAfterLine(formula: String, amount: Money, onClick: () -> Unit) {
-    val colors = MonetaTheme.colors
-    val extended = MonetaTheme.extendedColors
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(top = Spacing.space2)
-            .clickable(onClickLabel = "Открыть расшифровку конверта", onClick = onClick)
-            .padding(horizontal = Spacing.space4, vertical = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
-            MtIcon("account_balance_wallet", size = 20.dp, tint = colors.onSurfaceVariant)
-        }
-        Column(Modifier.weight(1f)) {
-            Text("Доступно после правки", style = MonetaTheme.typography.bodyMedium, color = colors.onSurface)
-            Text(formula, style = MonetaTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"), color = colors.onSurfaceVariant)
-        }
-        Text(
-            withCurrencyGlyphs(formatAmount(amount, AmountSign.Auto)),
-            style = MonetaTheme.amountTypography.small.copy(fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium),
-            color = when {
-                amount.amountMinor > 0 -> extended.budgetOk
-                amount.amountMinor < 0 -> extended.budgetOver
-                else -> colors.onSurfaceVariant
-            },
-            softWrap = false,
-            maxLines = 1,
-        )
-        MtIcon("chevron_right", size = 20.dp, tint = colors.onSurfaceVariant)
     }
 }

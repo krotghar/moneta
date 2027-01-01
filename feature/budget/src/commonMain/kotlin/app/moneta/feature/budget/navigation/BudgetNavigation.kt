@@ -12,6 +12,7 @@ import app.moneta.core.navigation.CategoryEditorRoute
 import app.moneta.core.navigation.EnvelopeDetailsRoute
 import app.moneta.core.navigation.Navigator
 import app.moneta.core.navigation.OperationEditorRoute
+import app.moneta.core.navigation.SettingsRoute
 import app.moneta.core.navigation.UncategorizedRoute
 import app.moneta.feature.budget.state.AllocateViewModel
 import app.moneta.feature.budget.state.BudgetTableViewModel
@@ -75,6 +76,7 @@ private fun BudgetDestination(
         onNewCategory = { navigator.navigateTo(CategoryEditorRoute()) },
         onEditCategories = { navigator.navigateTo(CategoriesRoute) },
         onOpenUncategorized = { navigator.navigateTo(UncategorizedRoute) },
+        onOpenCurrency = { navigator.navigateTo(SettingsRoute) },
         onOpenOperations = onOpenOperations,
     )
 }

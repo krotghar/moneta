@@ -3,6 +3,13 @@ package app.moneta.core.designsystem.ios
 import kotlin.math.abs
 import kotlin.reflect.KClass
 
+/** How much higher the rows and the spaces of a list have to be, in points. */
+data class EdgeFit(val grow: Float, val spread: Float) {
+    internal companion object {
+        val None = EdgeFit(0f, 0f)
+    }
+}
+
 /**
  * The heights of the items of a list, in points: the measured ones, and for the rest the last height seen for an item of
  * the same class, or its own estimate. Sums are kept, so a frame of scrolling costs as much at the end as at the start.
@@ -70,29 +77,78 @@ internal class HeightIndex {
     }
 
     /**
-     * Where a list that has [room] over the keypad stands so that the item at [index] is seen whole and the keypad begins
-     * between two items: the nearest such place to [wanted], or [wanted] itself when there is none.
+     * How a list at its top has to be stretched for the keypad under [room] to cut no item: every item that [grows]
+     * higher by [EdgeFit.grow], and when that is not enough every one that [spreads] by [EdgeFit.spread]; nothing gets
+     * smaller. The edge stands between two items or anywhere in one that is [free], past the item at [last], which stays
+     * over it. [grown] and [spread] — what the heights have of both already. `null` — not within [maxGrow] and
+     * [maxSpread]: the list has to scroll.
      */
-    fun placeOnEdge(index: Int, room: Float, wanted: Float): Float {
-        val end = (total - room).coerceAtLeast(0.0).toFloat()
-        if (wanted >= end) return end
-        return (index until size).map { minOf(top(it + 1).toFloat() - room, end) }
-            .filter { it > -EDGE && it <= top(index) }
-            .minByOrNull { abs(it - wanted) }
-            ?.let { if (abs(it - wanted) <= EDGE) wanted else it }
-            ?: wanted
+    fun fit(
+        room: Float,
+        last: Int,
+        grown: Float,
+        spread: Float,
+        maxGrow: Float,
+        maxSpread: Float,
+        grows: (Int) -> Boolean,
+        spreads: (Int) -> Boolean,
+        free: (Int) -> Boolean,
+    ): EdgeFit? {
+        var bottom = 0f
+        var rows = 0
+        var spaces = 0
+        var best: EdgeFit? = null
+        for (index in items.indices) {
+            val top = bottom
+            var height = height(index)
+            if (grows(index)) {
+                height -= grown
+                rows++
+            }
+            if (spreads(index)) {
+                height -= spread
+                spaces++
+            }
+            bottom += height
+            if (index < last) continue
+            if (index > last && free(index) && room >= top - EDGE && room <= bottom + EDGE) return EdgeFit.None
+            val short = room - bottom
+            if (short < -EDGE) return best
+            val need = short.coerceAtLeast(0f)
+            val grow = if (rows == 0) 0f else minOf(maxGrow, need / rows)
+            val left = need - grow * rows
+            val extra = when {
+                left <= EDGE -> 0f
+                spaces == 0 -> continue
+                else -> left / spaces
+            }
+            val known = best
+            if (extra <= maxSpread && (known == null || extra < known.spread || extra == known.spread && grow < known.grow)) {
+                best = EdgeFit(grow, extra)
+            }
+        }
+        // The list ends over the keypad: there is nothing to cut.
+        return if (bottom <= room + EDGE) EdgeFit.None else best
     }
 
     /**
-     * How much higher than by itself every item that [grows] has to be for a list at its top to end between two items at
-     * [room]; [now] — how much higher they are already. `null` — no change within [limits] does it.
+     * Where a list with [room] over the keypad stands, the nearest to [wanted], so that the keypad cuts no item (the edge
+     * is between two of them or in a [free] one) and the item at [focused] is seen from its start; the item at [last] is
+     * seen too when there is such a place. `null` — there is none at all.
      */
-    fun growth(room: Float, now: Float, limits: ClosedFloatingPointRange<Float>, grows: (Int) -> Boolean): Float? {
-        var grown = 0
-        return items.indices.mapNotNull { index ->
-            if (grows(index)) grown++
-            if (grown == 0) null else ((room - top(index + 1).toFloat()) / grown + now).takeIf { it in limits }
-        }.minByOrNull(::abs)
+    fun rest(room: Float, focused: Int, last: Int, wanted: Float, free: (Int) -> Boolean): Float? {
+        val end = (total - room).coerceAtLeast(0.0).toFloat()
+        val edges = items.indices.map { top(it + 1).toFloat() - room }.filter { it > -EDGE && it < end + EDGE } + end
+        val under = wanted + room
+        val inside = wanted in 0f..end && items.indices.any { free(it) && under >= top(it) && under <= top(it + 1) }
+        val places = if (inside) edges + wanted else edges
+        val start = top(focused).toFloat()
+        fun place(shown: Int): Float? {
+            val least = (top(shown + 1).toFloat() - room).coerceAtLeast(0f)
+            return places.filter { it >= least - EDGE && it <= start + EDGE }.minByOrNull { abs(it - wanted) }
+        }
+        val found = place(last) ?: place(focused) ?: return null
+        return if (abs(found - wanted) <= EDGE) wanted else found.coerceIn(0f, end)
     }
 
     private fun recount() {

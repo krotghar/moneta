@@ -33,7 +33,7 @@ val budgetModule: Module = module {
             computeDispatcher = Dispatchers.Default,
         )
     } bind EnvelopeRelease::class
-    viewModel { (month: YearMonth) -> BudgetViewModel(get(), get(), get(), get(), get(), get(), get(), month) }
+    viewModel { (month: YearMonth) -> BudgetViewModel(get(), get(), get(), get(), get(), get(), get(), get(), get(), month) }
     viewModel { (month: YearMonth) -> AllocateViewModel(get(), get(), month) }
     viewModel { BudgetTableViewModel(get(), get(), getOrNull() ?: UndoHistory()) }
     viewModel { (categoryId: CategoryId, month: YearMonth) -> EnvelopeViewModel(get(), get(), get(), get(), get(), get(), categoryId, month) }

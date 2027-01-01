@@ -227,6 +227,8 @@ fun ListHeader(
     planned: Boolean = false,
     /** With a large text: the title is whole and [trailing] stands under it. */
     stacked: Boolean = false,
+    /** The title takes the lines it needs, [trailing] keeps its place: for a narrow column. */
+    wraps: Boolean = false,
 ) {
     val colors = MonetaTheme.colors
     val accent = if (planned) MonetaTheme.extendedColors.planned else colors.onSurface
@@ -236,7 +238,7 @@ fun ListHeader(
             if (leadingIcon != null) {
                 MtIcon(leadingIcon, size = 18.dp, tint = if (iconTint != Color.Unspecified) iconTint else accent)
             }
-            Text(title, style = MonetaTheme.typography.titleSmall, color = accent, maxLines = if (stacked) Int.MAX_VALUE else 1, overflow = TextOverflow.Ellipsis)
+            Text(title, style = MonetaTheme.typography.titleSmall, color = accent, maxLines = if (stacked || wraps) Int.MAX_VALUE else 1, overflow = TextOverflow.Ellipsis)
         }
     }
     val total = @Composable {
@@ -257,7 +259,7 @@ fun ListHeader(
             total()
         }
     } else {
-        Row(place, verticalAlignment = Alignment.CenterVertically) {
+        Row(place, horizontalArrangement = Arrangement.spacedBy(Spacing.space2), verticalAlignment = Alignment.CenterVertically) {
             titleRow(Modifier.weight(1f))
             total()
         }

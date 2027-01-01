@@ -94,6 +94,8 @@ private final class SheetNavigator: BudgetIosBudgetNavigator {
     func openPayment(ruleId: String, date: String) { sheet?.openPayment(ruleId, date) }
     func doNewExpense(categoryId: String) { sheet?.newExpense(categoryId) }
     func addCategory() { sheet?.addsCategory = true }
+    func openCategories() {}
+    func openCurrency() {}
     func showMessage(text: String) { sheet?.message = text }
 }
 
@@ -116,6 +118,7 @@ struct BudgetSheetView: View {
         }
         .presentationDetents(short ? [.medium, .large] : [.large])
         .presentationDragIndicator(short ? .visible : .hidden)
+        .modifier(GroupedSheet(on: short))
         .interactiveDismissDisabled(!model.edited.isEmpty || model.saving)
         .sheet(item: $model.entry, onDismiss: model.entryClosed) { EntryView(model: $0.model) }
         .sheet(isPresented: $model.addsCategory) { NewCategorySheet(shell: model.shell, screen: model.screen) { model.message = $0 } }
@@ -124,6 +127,16 @@ struct BudgetSheetView: View {
     }
 
     private var short: Bool { [.free, .overspent, .expected].contains(model.root.place) && model.path.isEmpty }
+}
+
+/// The lists of cards stand on the grouped background.
+private struct GroupedSheet: ViewModifier {
+    let on: Bool
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if on { content.presentationBackground(Color(.systemGroupedBackground)) } else { content }
+    }
 }
 
 /// A page of the sheet, with its keypad.
@@ -196,43 +209,35 @@ private struct PageView: View {
     private var keypadShown: Bool { host.bar?.keypadVisible ?? false }
 }
 
-/// What is free to assign, always over the list of «Распределить», with the names of its columns.
+/// What is free to assign, always over the list of «Распределить».
 private struct FreeBar: View {
     /// The bar is there before the sum is counted: the list starts under it.
     let free: BudgetIosFreeBar?
-    @Environment(\.dynamicTypeSize) private var textSize
+
+    private var colors: (container: Color, content: Color) {
+        guard let free else { return (Color(.secondarySystemGroupedBackground), .primary) }
+        if free.lacking { return (.overContainer, .onOverContainer) }
+        return free.zero ? (Color(.secondarySystemGroupedBackground), .primary) : (.freeContainer, .onFreeContainer)
+    }
 
     var body: some View {
-        let lacking = free?.lacking ?? false
-        VStack(spacing: 4) {
-            let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout())
-            layout {
-                Text(free?.label ?? " ")
-                if !textSize.isAccessibilitySize { Spacer(minLength: 8) }
-                HStack(spacing: 4) {
-                    if lacking { Image(mt: "error", size: 18) }
-                    Text(free?.amount ?? " ").monospacedDigit().contentTransition(.numericText())
-                }
-                .foregroundStyle(lacking ? Color.overspent : Color.accentColor)
-            }
-            .font(.headline)
-            .lineLimit(1)
-            .minimumScaleFactor(0.5)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(free?.spoken ?? "")
-            if textSize < .xxLarge {
-                HStack(spacing: 10) {
-                    Spacer()
-                    Text("распределено").frame(width: 104, alignment: .trailing)
-                    Text("осталось").frame(width: 92, alignment: .trailing)
-                }
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .accessibilityHidden(true)
-            }
+        VStack(alignment: .leading, spacing: 4) {
+            Text(free?.label ?? " ").font(.footnote.weight(.medium))
+            Text(free?.amount ?? " ")
+                .font(.title.weight(.bold))
+                .monospacedDigit()
+                .contentTransition(.numericText())
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
         }
-        .padding(.horizontal, 32)
+        .foregroundStyle(colors.content)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .background(colors.container, in: .rect(cornerRadius: 26, style: .continuous))
+        .padding(.horizontal, 16)
         .padding(.vertical, 6)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(free?.spoken ?? "")
     }
 }

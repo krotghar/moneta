@@ -64,6 +64,7 @@ object IosMetrics {
 }
 
 private val hairline = 0.5.dp
+private const val TONE_WASH = 0.12f
 
 @Composable
 fun IosText(
@@ -82,7 +83,14 @@ fun IosText(
 
 /** The cell of a grouped list without its content: the margins, the corners and the line to the next row. */
 @Composable
-fun GroupCell(place: RowPlace, modifier: Modifier = Modifier, separatorInset: Dp = IosMetrics.Margin, content: @Composable () -> Unit) {
+fun GroupCell(
+    place: RowPlace,
+    modifier: Modifier = Modifier,
+    separatorInset: Dp = IosMetrics.Margin,
+    /** `false` — no line under this cell though the card goes on. */
+    separated: Boolean = true,
+    content: @Composable () -> Unit,
+) {
     val top = if (place.first) IosMetrics.Corner else 0.dp
     val bottom = if (place.last) IosMetrics.Corner else 0.dp
     val separator = IosTheme.colors.separator
@@ -94,7 +102,7 @@ fun GroupCell(place: RowPlace, modifier: Modifier = Modifier, separatorInset: Dp
             .background(IosTheme.colors.cell)
             .drawWithContent {
                 drawContent()
-                if (!place.last) {
+                if (!place.last && separated) {
                     val y = size.height - hairline.toPx() / 2
                     drawLine(separator, Offset(separatorInset.toPx(), y), Offset(size.width - IosMetrics.Margin.toPx(), y), hairline.toPx())
                 }
@@ -180,9 +188,17 @@ fun GroupHeader(
     }
 }
 
-/** A capsule button inside a row or a sheet. */
+/** A capsule button inside a row or a sheet; [tone] — on a coloured card: its text and a wash of it behind. */
 @Composable
-fun CapsuleButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, prominent: Boolean = false, small: Boolean = false, wide: Boolean = false) {
+fun CapsuleButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    prominent: Boolean = false,
+    small: Boolean = false,
+    wide: Boolean = false,
+    tone: Color = Color.Unspecified,
+) {
     val colors = IosTheme.colors
     val touches = remember { MutableInteractionSource() }
     val pressed by touches.collectIsPressedAsState()
@@ -193,14 +209,24 @@ fun CapsuleButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifi
         Box(
             (if (wide) Modifier.fillMaxWidth() else Modifier)
                 .clip(RoundedCornerShape(percent = 50))
-                .background((if (prominent) colors.tint else colors.fill).let { it.copy(alpha = it.alpha * alpha) })
+                .background(
+                    when {
+                        tone != Color.Unspecified -> tone.copy(alpha = TONE_WASH * alpha)
+                        else -> (if (prominent) colors.tint else colors.fill).let { it.copy(alpha = it.alpha * alpha) }
+                    },
+                )
                 .heightIn(min = height)
                 .widthIn(min = 44.dp)
                 .padding(horizontal = if (small) 14.dp else 20.dp),
             contentAlignment = Alignment.Center,
         ) {
             val style = (if (small) IosTheme.type.subheadline else IosTheme.type.body).copy(fontWeight = IosTheme.type.headline.fontWeight)
-            FittedText(text, style, (if (prominent) colors.onTint else colors.tint).copy(alpha = alpha))
+            val content = when {
+                tone != Color.Unspecified -> tone
+                prominent -> colors.onTint
+                else -> colors.tint
+            }
+            FittedText(text, style, content.copy(alpha = alpha))
         }
     }
 }

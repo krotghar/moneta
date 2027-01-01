@@ -2,6 +2,7 @@ package app.moneta.feature.budget.state
 
 import app.moneta.core.budget.BudgetWarning
 import app.moneta.core.budget.Figure
+import app.moneta.core.designsystem.component.TagLabel
 import app.moneta.core.designsystem.mapping.CategoryVisual
 import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.category.CategoryId
@@ -19,6 +20,8 @@ data class BudgetNames(
     val operations: Map<OperationId, OperationNote> = emptyMap(),
     /** Recurring rules by id: the names of their expected lines. */
     val recurring: Map<RecurringOperationId, OperationNote> = emptyMap(),
+    /** The signs of the categories, for the rows of operations. */
+    val visuals: Map<CategoryId, CategoryVisual> = emptyMap(),
 )
 
 /** What a breakdown line of an operation is titled with: payee, comment, both accounts of a transfer; and its original amount. */
@@ -31,6 +34,10 @@ data class OperationNote(
     val purchase: Money? = null,
     /** The budget account of a recurring rule (an operation's account is known from its line). */
     val accountId: AccountId? = null,
+    /** Posted from a repeating rule. */
+    val recurring: Boolean = false,
+    val reconciled: Boolean = false,
+    val tags: List<TagLabel> = emptyList(),
 )
 
 /** Place of an envelope in the tree of 6.9: a category without subcategories, the group's own envelope or a subcategory. */
@@ -160,6 +167,7 @@ sealed interface BudgetUiState {
         val pastGroups: List<EnvelopeGroupUi> = emptyList(),
         /** The three months before [month], the oldest first. */
         val past: List<PastMonth> = emptyList(),
+        val today: LocalDate? = null,
     ) : BudgetUiState {
         val canEdit: Boolean get() = !isBeforeStart
     }
