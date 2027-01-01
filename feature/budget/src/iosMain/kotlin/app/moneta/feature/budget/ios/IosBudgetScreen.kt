@@ -25,6 +25,7 @@ import app.moneta.core.model.common.TodaySource
 import app.moneta.feature.budget.state.BudgetTableViewModel
 import app.moneta.feature.budget.state.BudgetUiState
 import app.moneta.feature.budget.state.BudgetViewModel
+import app.moneta.feature.budget.ui.monthChoices
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -34,8 +35,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.YearMonth
-import kotlinx.datetime.minusMonth
-import kotlinx.datetime.plusMonth
 import kotlinx.datetime.yearMonth
 import org.koin.core.Koin
 import org.koin.core.parameter.parametersOf
@@ -61,6 +60,9 @@ class IosBudgetScreen(private val koin: Koin, private val navigator: IosBudgetNa
     )
     private var quietOpen by mutableStateOf(false)
 
+    /** The folded groups, for all the months. */
+    private var collapsed by mutableStateOf(emptySet<CategoryId>())
+
     /** Until its row has come and is seen. */
     private var added by mutableStateOf<CategoryId?>(null)
 
@@ -71,18 +73,16 @@ class IosBudgetScreen(private val koin: Koin, private val navigator: IosBudgetNa
         scope.launch { today.collect { current.value = it } }
         scope.launch { models.writes.messages.collect(navigator::showMessage) }
         scope.launch { models.month.errors.collect { navigator.showMessage("Не получилось: ${it.message.orEmpty()}") } }
-        scope.launch { combine(models.month.selectedMonth, models.month.state, current, ::bar).collect { onBar(it) } }
+        scope.launch { combine(models.month.selectedMonth, models.month.state, models.month.months, current, ::bar).collect { onBar(it) } }
     }
 
-    private fun bar(selected: YearMonth, state: BudgetUiState, current: YearMonth): IosMonthBar {
-        val first = minOf((state as? BudgetUiState.Ready)?.startMonth ?: selected, selected)
-        val months = generateSequence(maxOf(current.plusMonth(), selected)) { it.minusMonth() }.takeWhile { it >= first }
-        return IosMonthBar(
-            title = shortTitle(selected, current),
-            months = months.map { IosMonthChoice(RuDates.title(it), it == selected, it) }.toList(),
-            started = state !is BudgetUiState.NotConfigured,
-        )
-    }
+    private fun bar(selected: YearMonth, state: BudgetUiState, range: ClosedRange<YearMonth>?, current: YearMonth) = IosMonthBar(
+        title = shortTitle(selected, current),
+        canGoBack = range == null || selected > range.start,
+        canGoForward = range == null || selected < range.endInclusive,
+        months = monthChoices(range, selected).map { IosMonthChoice(RuDates.title(it), it == selected, it) },
+        started = state !is BudgetUiState.NotConfigured,
+    )
 
     fun previousMonth() = change { it.showPreviousMonth() }
 
@@ -112,7 +112,7 @@ class IosBudgetScreen(private val koin: Koin, private val navigator: IosBudgetNa
         return when (step.place) {
             IosBudgetPlace.Envelope -> IosEnvelopePage(models, requireNotNull(id), host)
             IosBudgetPlace.Details -> IosDetailsPage(models, requireNotNull(id), host, inSheet)
-            IosBudgetPlace.Move -> IosMovePage(models, requireNotNull(id), host)
+            IosBudgetPlace.Move -> IosMovePage(models, requireNotNull(id), step.intent, step.fromFree, host)
             IosBudgetPlace.Assign -> IosAssignPage(models, host)
             IosBudgetPlace.Free, IosBudgetPlace.Overspent, IosBudgetPlace.Expected -> IosListPage(models, step.place, host)
             IosBudgetPlace.MoveFrom, IosBudgetPlace.MoveTo -> error("Opened by the move: IosBudgetPage.pick")
@@ -126,16 +126,19 @@ class IosBudgetScreen(private val koin: Koin, private val navigator: IosBudgetNa
         toggleQuiet = { quietOpen = !quietOpen },
         start = { month -> models.month.startBudget(month) },
         addCategory = navigator::addCategory,
+        toggleGroup = { collapsed = if (it in collapsed) collapsed - it else collapsed + it },
+        editCategories = navigator::openCategories,
+        chooseCurrency = navigator::openCurrency,
     )
 
     override val controller: UIViewController = content {
         val state by models.month.state.collectAsState()
         val current by this@IosBudgetScreen.current.collectAsState()
-        val items = remember(state, current, quietOpen) {
+        val items = remember(state, current, quietOpen, collapsed) {
             when (val shown = state) {
                 BudgetUiState.Loading -> emptyList()
                 is BudgetUiState.NotConfigured -> notStartedItems(shown, current, actions)
-                is BudgetUiState.Ready -> monthItems(shown, current, quietOpen, actions)
+                is BudgetUiState.Ready -> monthItems(shown, current, quietOpen, collapsed, actions)
             }
         }
         val list = rememberLazyListState()

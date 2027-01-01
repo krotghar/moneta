@@ -191,7 +191,7 @@ internal fun SkeletonRow(avatar: Dp, title: Int, sub: Int, end: Int, height: Dp,
     }
 }
 
-/** A row of the budget: the second line goes under the amount too. */
+/** A row of the budget. */
 @Composable
 internal fun SkeletonEnvelopeRow(title: Int, sub: Int, height: Dp, start: Dp, modifier: Modifier = Modifier) {
     Row(
@@ -201,13 +201,10 @@ internal fun SkeletonEnvelopeRow(title: Int, sub: Int, height: Dp, start: Dp, mo
     ) {
         SkeletonCircle(32.dp)
         Column(Modifier.weight(1f)) {
-            Row {
-                SkeletonBar(title, 14)
-                Spacer(Modifier.weight(1f))
-                SkeletonBar(76, 16)
-            }
+            SkeletonBar(title, 14)
             SkeletonBar(sub, 10, top = 6)
         }
+        SkeletonBar(76, 16)
     }
 }
 

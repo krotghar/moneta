@@ -139,7 +139,7 @@ private fun snapshot(dir: File) {
         PreviewScenario.entries.forEach { scenario ->
             val koin = previewKoin()
             val categories = runBlocking { seedPreviewData(koin, scenario) }
-            screensOf(scenario, categories, previewAllocateViewModel(koin), previewTableViewModel(koin)).forEach { (name, month, content, window) ->
+            screensOf(scenario, categories, previewAllocateViewModel(koin), previewTableViewModel(koin)).forEach { (name, month, content, window, fontScale) ->
                 val viewModel = koin.get<BudgetViewModel> { parametersOf(month) }
                 val keepAlive = kotlinx.coroutines.MainScope()
                 keepAlive.launch { viewModel.state.collect {} }
@@ -148,7 +148,7 @@ private fun snapshot(dir: File) {
                 // A wide screen is drawn in the area beside the side panel of its window.
                 val sidebar = WindowLayout(size.width, size.height).size?.sidebarWidth ?: 0.dp
                 val area = size.width - sidebar
-                ImageComposeScene(width = (area.value * scale).toInt(), height = (size.height.value * scale).toInt(), density = Density(scale)) {
+                ImageComposeScene(width = (area.value * scale).toInt(), height = (size.height.value * scale).toInt(), density = Density(scale, fontScale)) {
                     CompositionLocalProvider(LocalWindowLayout provides WindowLayout(size.width, size.height)) {
                         MonetaTheme(darkTheme = dark) { content(viewModel) }
                     }
@@ -175,6 +175,7 @@ private data class PreviewScreen(
     val month: YearMonth,
     val content: @Composable (BudgetViewModel) -> Unit,
     val window: DpSize? = null,
+    val fontScale: Float = 1f,
 )
 
 private fun screen(name: String, month: YearMonth = PREVIEW_MONTH, content: @Composable (BudgetViewModel) -> Unit) =
@@ -189,6 +190,7 @@ private fun shellScreens(name: String, month: YearMonth = PREVIEW_MONTH, content
     SHELL_SIZES.map { PreviewScreen("shell-${it.width.value.toInt()}-$name", month, content, it) }
 
 private val NARROW_SIZE = DpSize(390.dp, 844.dp)
+private val TALL_SIZE = DpSize(390.dp, 1900.dp)
 private val WIDE_SIZE = DpSize(1200.dp, 800.dp)
 private val SHELL_SIZES =
     listOf(DpSize(1024.dp, 800.dp), DpSize(1280.dp, 800.dp), DpSize(1440.dp, 800.dp), DpSize(1920.dp, 1080.dp))
@@ -204,7 +206,10 @@ private fun screensOf(
     return when (scenario) {
         PreviewScenario.Plain -> listOf(
             screen("budget") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, tables) },
-            screen("budget-quiet-open") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, tables, initialQuietOpen = true) },
+            screen("budget-big") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, tables) }.copy(fontScale = 2f),
+            screen("month") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, tables, initialMonthPicker = true) },
+            screen("before-start", PREVIEW_START.minusMonth()) { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, tables) },
+            screen("budget-quiet-open") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, tables, initialQuietOpen = true) }.copy(window = TALL_SIZE),
             screen("envelope") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, tables, initialSheet = BudgetSheet.Envelope(cafe)) },
             screen("envelope-archived") { vm ->
                 BudgetScreen(vm, PREVIEW_MONTH, allocate, tables, initialSheet = BudgetSheet.Envelope(checkNotNull(categories.archivedWithRemainder)))

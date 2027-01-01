@@ -113,15 +113,15 @@ internal object EnvelopeEditor {
     }
 
     /**
-     * «перенос 180 000 + распределено 20 000 − расход 37 500 + возвраты 1 200»; zero terms are left out, except the
-     * allocation, a negative allocation is «распределено −5 000».
+     * «осталось с ноября 180 000 + распределено 20 000 − потрачено 37 500 + возвраты 1 200»; zero terms are left out,
+     * except the allocation, a negative allocation is «распределено −5 000».
      */
-    fun formula(figures: EnvelopeEditFigures, newMinor: Long): String {
+    fun formula(figures: EnvelopeEditFigures, newMinor: Long, previousMonth: YearMonth): String {
         val allocated = Money(newMinor, figures.was.currency)
         val terms = buildList {
-            if (!figures.carryover.isZero) add(signed("перенос", figures.carryover))
+            if (!figures.carryover.isZero) add(signed("осталось с ${RuDates.genitive(previousMonth)}", figures.carryover))
             add("+ распределено ${AllocateEditor.plain(allocated)}")
-            if (!figures.spent.isZero) add("− расход ${AllocateEditor.plain(figures.spent)}")
+            if (!figures.spent.isZero) add("− потрачено ${AllocateEditor.plain(figures.spent)}")
             if (!figures.refunds.isZero) add("+ возвраты ${AllocateEditor.plain(figures.refunds)}")
             if (figures.role == EnvelopeRole.Child && figures.covered.amountMinor > 0) {
                 add("+ покрыто родителем ${AllocateEditor.plain(figures.covered)}")

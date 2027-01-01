@@ -16,6 +16,8 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.SnackbarDuration
@@ -37,20 +39,11 @@ import androidx.compose.foundation.clickable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.withStyle
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.moneta.core.budget.BreakdownLine
 import app.moneta.core.budget.BudgetWarning
@@ -61,9 +54,6 @@ import app.moneta.core.designsystem.component.SkeletonKind
 import app.moneta.core.designsystem.component.rememberMtCardState
 import app.moneta.core.designsystem.component.SheetWideStyle
 import app.moneta.core.designsystem.component.isWideLayout
-import app.moneta.core.designsystem.component.EnvelopeGroupHeader
-import app.moneta.core.designsystem.component.EnvelopeNote
-import app.moneta.core.designsystem.component.EnvelopeNoteKind
 import app.moneta.core.designsystem.component.EnvelopeRow
 import app.moneta.core.designsystem.component.BudgetAlertRow
 import app.moneta.core.designsystem.component.BudgetAlertTone
@@ -71,17 +61,18 @@ import app.moneta.core.designsystem.component.TreeLine
 import app.moneta.core.designsystem.component.MtButton
 import app.moneta.core.designsystem.component.MtFullScreenDialog
 import app.moneta.core.designsystem.component.ToAssign
+import app.moneta.core.designsystem.component.ListHeader
+import app.moneta.core.designsystem.content.MtEmpty
+import app.moneta.core.designsystem.text.countLabel
 import app.moneta.core.designsystem.format.AmountSign
 import app.moneta.core.designsystem.format.RuDates
 import app.moneta.core.designsystem.format.formatAmount
-import app.moneta.core.designsystem.format.ruCount
 import app.moneta.core.designsystem.icon.MtIcon
 import app.moneta.core.designsystem.icon.MtIcons
 import app.moneta.core.designsystem.text.Words
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.theme.MtShapes
 import app.moneta.core.designsystem.theme.Spacing
-import app.moneta.core.designsystem.theme.withCurrencyGlyphs
 import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.money.CurrencyMinorUnits
 import app.moneta.core.model.money.Money
@@ -100,11 +91,13 @@ import app.moneta.feature.budget.state.EnvelopeGroupUi
 import app.moneta.feature.budget.state.EnvelopeMove
 import app.moneta.feature.budget.state.EnvelopeEditor
 import app.moneta.feature.budget.state.EnvelopeMover
+import app.moneta.feature.budget.state.MoveIntent
+import app.moneta.feature.budget.state.DetailAction
+import app.moneta.feature.budget.state.DetailActionKind
 import app.moneta.feature.budget.state.EnvelopeRole
 import app.moneta.feature.budget.state.EnvelopeSection
 import app.moneta.feature.budget.state.EnvelopeUi
 import app.moneta.feature.budget.state.envelopeSections
-import app.moneta.feature.budget.state.ExpectedIncomeUi
 import app.moneta.feature.budget.state.LastMonth
 import app.moneta.feature.budget.state.MoveEnd
 import app.moneta.feature.budget.state.lastMonth
@@ -159,6 +152,7 @@ internal fun BudgetScreen(
     initialMove: EnvelopeMove? = null,
     initialAllocate: YearMonth? = null,
     initialAllocateFocus: CategoryId? = null,
+    initialMonthPicker: Boolean = false,
     initialQuietOpen: Boolean = false,
     initialCollapsed: Set<CategoryId> = emptySet(),
     /** Wide window only: the past months shown, a cell opened with the text typed. */
@@ -174,6 +168,7 @@ internal fun BudgetScreen(
     onPostRecurring: (RecurringOperationId, LocalDate) -> Unit = { _, _ -> },
     onNewCategory: () -> Unit = {},
     onOpenUncategorized: () -> Unit = {},
+    onOpenCurrency: () -> Unit = {},
     onEditCategories: () -> Unit = {},
     /** Wide window only. */
     onOpenOperations: (CategoryId, YearMonth) -> Unit = { _, _ -> },
@@ -203,6 +198,7 @@ internal fun BudgetScreen(
     var quietOpen by rememberSaveable { mutableStateOf(initialQuietOpen) }
     // Collapsed groups (ids, comma-separated): one set for all months, everything is expanded by default.
     var collapsedGroups by rememberSaveable { mutableStateOf(initialCollapsed.joinToString(",") { it.value.toString() }) }
+    var monthPicker by rememberSaveable { mutableStateOf(initialMonthPicker) }
     // Set while the amount is being saved, so a second ✓ cannot write it twice.
     var saving by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
@@ -221,29 +217,42 @@ internal fun BudgetScreen(
         saving = false
     }
     fun saveMove(from: MoveEnd, to: MoveEnd, amount: Money) {
+        val month = move?.month ?: return
         if (saving) return
         saving = true
-        viewModel.move((from as? MoveEnd.Envelope)?.categoryId, (to as? MoveEnd.Envelope)?.categoryId, amount) { closeMove(); closeEdit() }
+        viewModel.move((from as? MoveEnd.Envelope)?.categoryId, (to as? MoveEnd.Envelope)?.categoryId, month, amount) {
+            // A move from the card over the amount is done with both of them, what was typed there is not written.
+            if (edit != null) sheet = null
+            closeMove()
+            closeEdit()
+        }
     }
     fun save(categoryId: CategoryId, amount: Money) {
+        val month = edit?.month ?: return
         if (saving) return
         saving = true
-        viewModel.setAllocated(categoryId, amount, ::closeEdit)
+        viewModel.setAllocated(categoryId, month, amount, ::closeEdit)
     }
 
     val listState = rememberLazyListState()
     val ready = state as? BudgetUiState.Ready
-    // The month table writes through its own model, with «Вернуть»; the phone does not have one.
-    val tables = if (wide) tableViewModel() else null
-    // Opens the amount edit of the envelope; [amount] — what the field starts from, the allocated amount by default.
-    fun openEdit(categoryId: CategoryId, amount: Money? = null) {
+    // The edges of the switch of a narrow window; the wide header takes no edges yet.
+    val months = viewModel.months.collectAsStateWithLifecycle().value
+    // The writes with «Вернуть»: all of the month table, and «Покрыть все» of a phone.
+    val writes = tableViewModel()
+    val tables = writes.takeIf { wide }
+    LaunchedEffect(writes) { writes.phoneMessages.collect { snackbar.showSnackbar(it) } }
+    // Kept above the sheet: an operation opened from a card comes back to its place in it.
+    val cardList = rememberSaveable(sheet?.toString(), saver = LazyListState.Saver) { LazyListState() }
+    // Opens the amount edit of the envelope.
+    fun openEdit(categoryId: CategoryId) {
         val month = ready?.month ?: return
         // No envelope (an archived parent of a group): its breakdown says so.
         val envelope = ready.envelopes.firstOrNull { it.categoryId == categoryId } ?: run {
             show(BudgetSheet.Envelope(categoryId))
             return
         }
-        val start = amount ?: envelope.allocated.total
+        val start = envelope.allocated.total
         edit = EnvelopeEdit(categoryId, month, AllocateEditor.seed(start, CurrencyMinorUnits.of(start.currency)))
     }
     // A breakdown in a sheet or in the detail column: [open] shows another one in the same place, [close] removes it after
@@ -256,52 +265,91 @@ internal fun BudgetScreen(
         leave: () -> Unit,
     ) -> Unit = { budget, openSheet, open, close, leave ->
         when (openSheet) {
-            BudgetSheet.Free -> FreeSheet(budget)
-            BudgetSheet.Expected -> ExpectedSheet(budget, onOpenOperation, onPostRecurring)
+            BudgetSheet.Free -> FreeSheet(budget, cardList, onOpenOperation)
+            BudgetSheet.Expected -> ExpectedSheet(budget, onOpenOperation, onPostRecurring, list = cardList)
             BudgetSheet.Overspent -> OverspentSheet(
                 budget,
-                onOpen = { open(BudgetSheet.Envelope(it)) },
+                onOpen = {
+                    leave()
+                    move = EnvelopeMover.open(budget, it, MoveIntent.Cover)
+                },
                 onCoverAll = {
                     close()
-                    allocate = budget.month
+                    writes.coverAll(budget.month, onPhone = true)
                 },
             )
-            is BudgetSheet.Envelope -> EnvelopeSheet(
-                state = budget,
-                categoryId = openSheet.categoryId,
-                onPostRecurring = onPostRecurring,
-                onOpen = { open(BudgetSheet.Envelope(it)) },
-                // The release works on the current month, so past months do not offer it.
-                onRelease = if (budget.month >= maxOf(currentMonth, budget.startMonth)) {
-                    { viewModel.releaseToFree(openSheet.categoryId) { close(); closeEdit() } }
-                } else {
-                    null
-                },
-                onEdit = { amount ->
-                    leave()
-                    // Back to an edit already open for this envelope keeps what was typed there.
-                    if (amount != null || edit?.categoryId != openSheet.categoryId) openEdit(openSheet.categoryId, amount)
-                },
-                onMove = { cover ->
-                    leave()
-                    move = EnvelopeMover.open(budget, openSheet.categoryId, cover)
-                },
-            )
+            is BudgetSheet.Envelope -> {
+                val id = openSheet.categoryId
+                fun moveFor(intent: MoveIntent, fromFree: Boolean = false) {
+                    // Over the amount the card stays under the move: closed unsaved, it comes back.
+                    if (edit == null) leave()
+                    move = EnvelopeMover.open(budget, id, intent, fromFree)
+                }
+                val act: (DetailAction) -> Unit = { action ->
+                    when (action.kind) {
+                        DetailActionKind.CoverFromFree -> moveFor(MoveIntent.Cover, fromFree = true)
+                        DetailActionKind.Take -> moveFor(MoveIntent.Take)
+                        DetailActionKind.Give -> moveFor(MoveIntent.Give)
+                        DetailActionKind.Edit -> {
+                            leave()
+                            openEdit(id)
+                        }
+                        DetailActionKind.ReturnRest -> viewModel.releaseToFree(id) {
+                            close()
+                            closeEdit()
+                        }
+                    }
+                }
+                DetailsSheet(
+                    state = budget,
+                    categoryId = id,
+                    current = currentMonth,
+                    list = cardList,
+                    onAction = act.takeIf { move == null },
+                    overAmount = edit != null,
+                    onOpen = { open(BudgetSheet.Envelope(it)) },
+                    onOpenOperation = onOpenOperation,
+                    onPostRecurring = onPostRecurring,
+                )
+            }
         }
     }
+    // Before the sheets of the screen: the amount of a group edited from «Распределить» lies over its dialog.
+    // The wide table does all of «Распределить»; the screen writes at once, so nothing is lost by closing it.
+    if (ready != null && allocate == ready.month && wide) {
+        val opened = allocateViewModel(ready.month)
+        LaunchedEffect(opened) {
+            opened.pin(null)
+            allocate = null
+        }
+    } else if (ready != null && allocate == ready.month) {
+        AllocateDialog(
+            budget = ready,
+            allocateViewModel = allocateViewModel,
+            initialFocus = initialAllocateFocus,
+            snackbar = snackbar,
+            onClose = { allocate = null },
+            onNewCategory = onNewCategory,
+            onEditGroup = ::openEdit,
+        )
+    }
+
     Box(Modifier.fillMaxSize().background(MonetaTheme.colors.surface)) {
         when (val current = state) {
             BudgetUiState.Loading -> Column(Modifier.fillMaxSize()) {
                 // The header stands where it will stand over the month: nothing jumps when the month comes.
                 val month by viewModel.selectedMonth.collectAsStateWithLifecycle()
                 if (tables != null) {
-                    BudgetHeader(month, null, onBack, viewModel::showPreviousMonth, viewModel::showNextMonth, {}, onNewCategory, onEditCategories)
+                    BudgetHeader(
+                        month, months, null, onBack, viewModel::showPreviousMonth, viewModel::showNextMonth,
+                        onPick = {}, viewModel::showMonth, {}, onNewCategory, onEditCategories,
+                    )
                 } else {
-                    MonthHeader(month, onBack, viewModel::showPreviousMonth, viewModel::showNextMonth)
+                    MonthHeader(month, months, onBack, viewModel::showPreviousMonth, viewModel::showNextMonth) { monthPicker = true }
                 }
                 MtSkeleton(SkeletonKind.Envelopes)
             }
-            is BudgetUiState.NotConfigured -> NotConfiguredContent(current, currentMonth, viewModel::startBudget)
+            is BudgetUiState.NotConfigured -> NotConfiguredContent(current, currentMonth, viewModel::startBudget, onOpenCurrency)
             is BudgetUiState.Ready -> if (tables != null) {
                 val toggle = { id: CategoryId ->
                     val key = id.value.toString()
@@ -315,6 +363,8 @@ internal fun BudgetScreen(
                     tableViewModel = tables,
                     card = card,
                     selectedMonth = viewModel.selectedMonth,
+                    months = months,
+                    onShowMonth = viewModel::showMonth,
                     onOpenOperation = onOpenOperation,
                     onPostRecurring = onPostRecurring,
                     snackbar = snackbar,
@@ -350,6 +400,16 @@ internal fun BudgetScreen(
                     onBack = onBack,
                     onPrevious = viewModel::showPreviousMonth,
                     onNext = viewModel::showNextMonth,
+                    months = months,
+                    onPickMonth = { monthPicker = true },
+                    onCoverOverspent = {
+                        val single = current.overspent.singleOrNull()
+                        if (single != null) {
+                            move = EnvelopeMover.open(current, single.categoryId, MoveIntent.Cover)
+                        } else {
+                            show(BudgetSheet.Overspent)
+                        }
+                    },
                     onOpenFree = { show(BudgetSheet.Free) },
                     onOpenExpected = { show(BudgetSheet.Expected) },
                     onOpenOverspent = {
@@ -386,7 +446,8 @@ internal fun BudgetScreen(
                     lastMonth = lastMonth,
                     edit = opened,
                     onEdit = { change -> edit = edit?.let(change) },
-                    onOpenBreakdown = { sheet = BudgetSheet.Envelope(opened.categoryId) },
+                    // Over «Распределить» the card is already under this sheet.
+                    onOpenBreakdown = { sheet = BudgetSheet.Envelope(opened.categoryId) }.takeIf { allocate == null },
                     // From the latest edit: keys typed in the frame of ✓ are not in this composition yet.
                     onSave = {
                         edit?.let { e -> AllocateEditor.valueToSave(e.text, CurrencyMinorUnits.of(free.currency))?.let { save(e.categoryId, Money(it, free.currency)) } }
@@ -412,13 +473,27 @@ internal fun BudgetScreen(
         // Declared after the edit sheet: a breakdown opened from it lies on top, and closing it returns to the typed amount.
         val openSheet = sheet
         // Wide, a breakdown is a sheet only over the edit or the move; else it moves to the column (no frame of a dialog).
-        if (ready != null && openSheet != null && (!wide || edit != null || move != null)) {
+        // Over the amount a move takes the place of the card it was opened from.
+        if (ready != null && openSheet != null && (edit == null || move == null) && (!wide || edit != null || move != null)) {
             MtAdaptiveSheet(onDismissRequest = { sheet = null }, showDragHandle = false) {
                 sheetContent(ready, openSheet, { sheet = it }, { sheet = null }, { sheet = null })
             }
         }
 
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(Spacing.space4))
+    }
+
+    if (monthPicker && !wide) {
+        val selected by viewModel.selectedMonth.collectAsStateWithLifecycle()
+        MonthSheet(
+            months = monthChoices(months, selected),
+            selected = selected,
+            onSelect = {
+                viewModel.showMonth(it)
+                monthPicker = false
+            },
+            onDismiss = { monthPicker = false },
+        )
     }
 
     // The expected incomes may be gone while their sheet is open: they arrived or were deleted.
@@ -437,23 +512,6 @@ internal fun BudgetScreen(
         if (ready != null && edit != null && edit?.month != ready.month) closeEdit()
         if (ready != null && move != null && move?.month != ready.month) closeMove()
     }
-    // The wide table does all of «Распределить»; the screen writes at once, so nothing is lost by closing it.
-    if (ready != null && allocate == ready.month && wide) {
-        val opened = allocateViewModel(ready.month)
-        LaunchedEffect(opened) {
-            opened.pin(null)
-            allocate = null
-        }
-    } else if (ready != null && allocate == ready.month) {
-        AllocateDialog(
-            budget = ready,
-            allocateViewModel = allocateViewModel,
-            initialFocus = initialAllocateFocus,
-            snackbar = snackbar,
-            onClose = { allocate = null },
-            onNewCategory = onNewCategory,
-        )
-    }
 }
 
 /** «Распределить» in a full-screen dialog: it takes system back (Esc on desktop) and keeps taps from the month. */
@@ -465,6 +523,7 @@ private fun AllocateDialog(
     snackbar: SnackbarHostState,
     onClose: () -> Unit,
     onNewCategory: () -> Unit,
+    onEditGroup: (CategoryId) -> Unit,
 ) {
     val viewModel = allocateViewModel(budget.month)
     // The pin is released here, not when the screen leaves the composition: a rotation recreates it with the focus.
@@ -490,6 +549,7 @@ private fun AllocateDialog(
                 onPin = viewModel::pin,
                 onClose = close,
                 onNewCategory = onNewCategory,
+                onEditGroup = onEditGroup,
                 onSetAll = viewModel::setAll,
                 onBulkDone = { plan ->
                     snackbar.currentSnackbarData?.dismiss()
@@ -512,6 +572,7 @@ private fun AllocateDialog(
 private fun MonthContent(
     state: BudgetUiState.Ready,
     listState: LazyListState,
+    months: ClosedRange<YearMonth>?,
     quietOpen: Boolean,
     onToggleQuiet: () -> Unit,
     collapsed: Set<String>,
@@ -520,9 +581,11 @@ private fun MonthContent(
     onBack: (() -> Unit)?,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
+    onPickMonth: () -> Unit,
     onOpenFree: () -> Unit,
     onOpenExpected: () -> Unit,
     onOpenOverspent: () -> Unit,
+    onCoverOverspent: () -> Unit,
     onOpenUncategorized: () -> Unit,
     onOpenEnvelope: (CategoryId) -> Unit,
     onAllocate: () -> Unit,
@@ -530,412 +593,296 @@ private fun MonthContent(
     onEditCategories: () -> Unit,
 ) {
     val main = state.mainCurrency
-    val envelopes = state.envelopes
     val sections = remember(state.groups) { envelopeSections(state.groups) }
+    val stacked = LocalDensity.current.fontScale >= 1.5f
     LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = Spacing.space6)) {
-        item { MonthHeader(state.month, onBack, onPrevious, onNext) }
+        item { MonthHeader(state.month, months, onBack, onPrevious, onNext, onPickMonth) }
         item {
-            Column(Modifier.padding(horizontal = Spacing.space4), verticalArrangement = Arrangement.spacedBy(Spacing.space3)) {
+            Column(Modifier.padding(horizontal = Spacing.space4), verticalArrangement = Arrangement.spacedBy(Spacing.space2)) {
                 val free = state.free
                 if (free != null) {
-                    Column(verticalArrangement = Arrangement.spacedBy(Spacing.space1)) {
-                        ToAssign(
-                            amount = free.total,
-                            caption = "на бюджетных счетах",
-                            onAmountClick = onOpenFree,
-                            onAssign = onAllocate,
-                            negativeHint = "Не хватает ${formatAmount(-free.total, AmountSign.None)}. " +
-                                "Уменьшите суммы в конвертах — разница вернётся в Свободные.",
+                    ToAssign(amount = free.total, onAmountClick = onOpenFree, onAssign = onAllocate)
+                    if (state.overspent.isNotEmpty()) {
+                        BudgetAlertRow(
+                            title = overspentTitle(state.overspent.map { minusOf(it, main) }.sum(main)),
+                            subtitle = overspentSubtitle(state.overspent.size),
+                            tone = BudgetAlertTone.Over,
+                            onClick = onOpenOverspent,
+                            action = "Покрыть",
+                            onAction = onCoverOverspent,
                         )
-                        if (state.overspent.isNotEmpty()) {
-                            BudgetAlertRow(
-                                title = overspentTitle(state.overspent, main),
-                                subtitle = overspentSubtitle(state.overspent),
-                                tone = BudgetAlertTone.Over,
-                                onClick = onOpenOverspent,
-                                modifier = Modifier.padding(top = Spacing.space1),
-                            )
-                        }
-                        state.uncategorized?.let {
-                            BudgetAlertRow(
-                                title = uncategorizedTitle(it),
-                                subtitle = UNCATEGORIZED_HINT,
-                                tone = BudgetAlertTone.Todo,
-                                onClick = onOpenUncategorized,
-                                modifier = Modifier.padding(top = Spacing.space1),
-                            )
-                        }
-                        state.expected?.let { ExpectedRow(it, onOpenExpected) }
+                    }
+                    state.uncategorized?.let {
+                        BudgetAlertRow(title = uncategorizedTitle(it), tone = BudgetAlertTone.Todo, onClick = onOpenUncategorized)
                     }
                 } else {
-                    InfoPlate(beforeStartText(state.startMonth), inset = 0.dp)
+                    InfoPlate(beforeStartText(state.startMonth))
                 }
                 if (state.warnings.isNotEmpty()) WarningsPlate(state.warnings)
             }
         }
-        item { Totals(envelopes, main, state.isBeforeStart) }
-        envelopeSection(sections.main, "main", state, onOpenEnvelope, onOpenGroup, onToggleGroup, collapsed, tree = true)
+        val expected = state.expected
+        if (state.free != null && expected != null) {
+            item {
+                ExpectedRowContent(
+                    expected,
+                    stacked,
+                    Modifier
+                        .clickable(role = Role.Button, onClick = onOpenExpected)
+                        .heightIn(min = 56.dp)
+                        .padding(horizontal = Spacing.space4, vertical = Spacing.space2),
+                )
+            }
+        }
+        item {
+            val envelopes = state.envelopes
+            MonthTotals(
+                listOfNotNull(
+                    "Распределено" to formatAmount(envelopes.map { it.allocated.total }.sum(main), AmountSign.Auto),
+                    Words.SPENT to formatAmount(monthSpent(envelopes, main), AmountSign.Auto),
+                    ("Доступно" to formatAmount(envelopes.mapNotNull { it.available?.total }.sum(main), AmountSign.Auto))
+                        .takeIf { !state.isBeforeStart },
+                ),
+                stacked,
+                Modifier.padding(start = Spacing.space4, end = Spacing.space4, top = Spacing.space4, bottom = Spacing.space2),
+            )
+        }
+        mainSection(sections.main, state, collapsed, onOpenEnvelope, onOpenGroup, onToggleGroup)
         if (sections.quietCount > 0) {
-            item(key = "section-quiet") { SectionToggle("$QUIET_SECTION_TITLE · ${sections.quietCount}", quietOpen, onToggleQuiet) }
-            if (quietOpen) envelopeSection(sections.quiet, "quiet", state, onOpenEnvelope, onOpenGroup, onToggleGroup, collapsed, tree = false)
+            item(key = "section-quiet") {
+                ListHeader(
+                    title = countLabel(Words.QUIET, sections.quietCount),
+                    modifier = Modifier.clickable(onClickLabel = if (quietOpen) "Свернуть" else "Развернуть", onClick = onToggleQuiet),
+                    icon = if (quietOpen) "expand_less" else "expand_more",
+                    stacked = stacked,
+                )
+            }
+            if (quietOpen) quietSection(sections.quiet, state, onOpenEnvelope, onOpenGroup)
         }
         item(key = "new-category") { NewCategoryRow(onNewCategory) }
         item(key = "edit-categories") { EditCategoriesRow(onEditCategories) }
     }
 }
 
-private const val QUIET_SECTION_TITLE = "Без движения"
-
-internal fun beforeStartText(start: YearMonth): String =
-    "Бюджет ведётся с ${RuDates.genitive(start)} ${start.year}. Здесь — справочно, что было запланировано и потрачено до старта."
-
-/**
- * Groups of one list section. In the main list a group with subcategories is the parent row (the sum of its own money and
- * the subcategories, with the expand button unless no subcategory is listed) and, expanded, its rows as a tree; in «Без движения» ([tree] is off) it is a
- * plain title. [keyPrefix] keeps keys unique across sections.
- */
-private fun LazyListScope.envelopeSection(
+/** A group with subcategories is the parent row and, expanded, its rows as a tree. */
+private fun LazyListScope.mainSection(
     sections: List<EnvelopeSection>,
-    keyPrefix: String,
     state: BudgetUiState.Ready,
+    collapsed: Set<String>,
     onOpenEnvelope: (CategoryId) -> Unit,
     onOpenGroup: (CategoryId) -> Unit,
     onToggleGroup: (CategoryId) -> Unit,
-    collapsed: Set<String>,
-    tree: Boolean,
 ) {
     sections.forEach { section ->
         val group = section.group
         val isCollapsed = group.categoryId.value.toString() in collapsed
-        if (group.hasSubcategories && !tree) item(key = "group-$keyPrefix-${group.categoryId.value}") {
-            EnvelopeGroupHeader(
-                modifier = Modifier.clickable { onOpenGroup(group.categoryId) },
-                name = group.name,
-                trailing = "",
-                icon = "chevron_right",
-            )
-        }
-        if (group.hasSubcategories && tree) item(key = "group-$keyPrefix-${group.categoryId.value}") {
-            val available = group.available ?: (group.allocated - group.spent)
-            BoxWithConstraints {
-                val caption = fittingCaption(groupCaptionVariants(group), available, maxWidth, chevron = true)
+        if (group.hasSubcategories) {
+            item(key = "group-${group.categoryId.value}") {
                 EnvelopeRow(
-                    name = group.name,
-                    icon = group.visual.icon,
-                    color = group.visual.color,
-                    caption = caption,
-                    available = available,
+                    row = groupData(group, groupCaption(group, state.month), isCollapsed),
                     onClick = { onOpenGroup(group.categoryId) },
-                    note = groupNote(group, collapsed = isCollapsed),
-                    nameTrailing = if (section.envelopes.isEmpty()) null else {
-                        {
-                            Box(
-                                Modifier.size(40.dp).clip(MtShapes.full).clickable(role = Role.Button) { onToggleGroup(group.categoryId) },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                MtIcon(
-                                    if (isCollapsed) "expand_more" else "expand_less",
-                                    size = 20.dp,
-                                    contentDescription = if (isCollapsed) "Показать подкатегории" else "Свернуть подкатегории",
-                                    tint = MonetaTheme.colors.onSurfaceVariant,
-                                )
-                            }
-                        }
-                    },
+                    expanded = (!isCollapsed).takeIf { section.envelopes.isNotEmpty() },
+                    onToggle = { onToggleGroup(group.categoryId) },
                 )
             }
+            if (isCollapsed) return@forEach
         }
-        if (group.hasSubcategories && tree && isCollapsed) return@forEach
         itemsIndexed(section.envelopes, key = { _, it -> "env-${it.categoryId.value}" }) { index, envelope ->
-            val available = envelope.available?.total ?: (envelope.allocated.total + envelope.activity.total)
-            val treeLine = if (group.hasSubcategories && tree) {
-                if (index == section.envelopes.lastIndex) TreeLine.Last else TreeLine.Middle
-            } else {
-                null
-            }
-            BoxWithConstraints {
-                val caption = fittingCaption(
-                    envelopeCaptionVariants(envelope), available, maxWidth, chevron = !state.canEdit,
-                    indent = if (treeLine != null) 42.dp else 0.dp,
-                )
-                EnvelopeRow(
-                    name = envelope.name,
-                    icon = envelope.visual.icon,
-                    color = envelope.visual.color,
-                    caption = caption,
-                    available = available,
-                    onClick = { onOpenEnvelope(envelope.categoryId) },
-                    note = envelopeNote(envelope),
-                    chevron = !state.canEdit,
-                    treeChild = treeLine,
-                )
-            }
+            EnvelopeRow(
+                row = envelopeData(envelope, envelopeCaption(envelope, state.month)),
+                onClick = { onOpenEnvelope(envelope.categoryId) },
+                chevron = !state.canEdit,
+                tree = when {
+                    !group.hasSubcategories -> null
+                    index == section.envelopes.lastIndex -> TreeLine.Last
+                    else -> TreeLine.Middle
+                },
+            )
         }
     }
 }
 
-/** Header of a collapsed list section, as the archive line of the categories screen. */
-@Composable
-private fun SectionToggle(title: String, open: Boolean, onClick: () -> Unit) {
-    val colors = MonetaTheme.colors
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onClick).padding(horizontal = Spacing.space4),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(title, style = MonetaTheme.typography.titleSmall, color = colors.onSurfaceVariant, modifier = Modifier.weight(1f))
-        MtIcon(if (open) "expand_less" else "expand_more", tint = colors.onSurfaceVariant)
+/** «Без движения»: flat rows, a subcategory says its group; a group without subcategories to show is a row itself. */
+private fun LazyListScope.quietSection(
+    sections: List<EnvelopeSection>,
+    state: BudgetUiState.Ready,
+    onOpenEnvelope: (CategoryId) -> Unit,
+    onOpenGroup: (CategoryId) -> Unit,
+) {
+    sections.forEach { section ->
+        val group = section.group
+        if (section.envelopes.isEmpty()) {
+            item(key = "group-quiet-${group.categoryId.value}") {
+                EnvelopeRow(
+                    row = groupData(group, groupCaption(group, state.month), collapsed = true),
+                    onClick = { onOpenGroup(group.categoryId) },
+                )
+            }
+        }
+        items(section.envelopes, key = { "env-${it.categoryId.value}" }) { envelope ->
+            EnvelopeRow(
+                row = envelopeData(envelope, if (group.hasSubcategories) group.name else envelopeCaption(envelope, state.month)),
+                onClick = { onOpenEnvelope(envelope.categoryId) },
+                chevron = !state.canEdit,
+            )
+        }
     }
 }
 
 /** Last line of the envelope lists: opens the new category form. */
 @Composable
-internal fun NewCategoryRow(onClick: () -> Unit) {
-    val primary = MonetaTheme.colors.primary
-    Row(
-        Modifier.fillMaxWidth().height(56.dp).clickable(role = Role.Button, onClick = onClick).padding(horizontal = Spacing.space4),
-        horizontalArrangement = Arrangement.spacedBy(Spacing.space3),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        MtIcon("add", tint = primary)
-        Text("Новая категория", style = MonetaTheme.typography.labelLarge, color = primary)
-    }
-}
+internal fun NewCategoryRow(onClick: () -> Unit) = LinkRow("add", "Новая категория", onClick)
 
 /** Under «Новая категория» on the month: the categories screen, to rename, regroup or archive envelopes. */
 @Composable
-private fun EditCategoriesRow(onClick: () -> Unit) {
+private fun EditCategoriesRow(onClick: () -> Unit) = LinkRow("edit", "Изменить категории", onClick)
+
+/** A link among the rows: the sign in the place of an avatar. */
+@Composable
+private fun LinkRow(icon: String, text: String, onClick: () -> Unit) {
     val primary = MonetaTheme.colors.primary
     Row(
-        Modifier.fillMaxWidth().height(48.dp).clickable(role = Role.Button, onClick = onClick).padding(horizontal = Spacing.space4),
+        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).heightIn(min = 48.dp).padding(horizontal = Spacing.space4),
         horizontalArrangement = Arrangement.spacedBy(Spacing.space3),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        MtIcon("edit", tint = primary)
-        Text("Изменить категории", style = MonetaTheme.typography.labelLarge, color = primary, modifier = Modifier.weight(1f))
-        MtIcon("chevron_right", tint = primary)
+        Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) { MtIcon(icon, size = 20.dp, tint = primary) }
+        Text(text, style = MonetaTheme.roles.row, color = primary)
     }
 }
 
-/** Reference line under «Свободные»: what is expected up to the end of the month; opens the list of incomes. */
+/** «Бюджет» and the months; with a large text the months stand under the title across the whole width. */
 @Composable
-private fun ExpectedRow(expected: ExpectedIncomeUi, onClick: () -> Unit) {
-    val colors = MonetaTheme.colors
-    val planned = MonetaTheme.extendedColors.planned
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .heightIn(min = 48.dp)
-            .clip(MtShapes.xs)
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = Spacing.space1, vertical = Spacing.space2),
-        horizontalArrangement = Arrangement.spacedBy(Spacing.space2),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) {
-            MtIcon(MtIcons.PLANNED, size = 18.dp, tint = planned)
-        }
-        Column(Modifier.weight(1f)) {
-            Text(
-                buildAnnotatedString {
-                    append("Ожидается до конца месяца: ")
-                    withStyle(SpanStyle(color = planned, fontWeight = FontWeight.Medium)) {
-                        append(withCurrencyGlyphs(formatAmount(expected.total, AmountSign.Plus)))
-                    }
-                },
-                style = MonetaTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
-                color = colors.onSurface,
-            )
-            Text(
-                withCurrencyGlyphs(expectedSubline(expected)),
-                style = MonetaTheme.typography.bodySmall,
-                color = colors.onSurfaceVariant,
-            )
-        }
-        MtIcon("chevron_right", size = 20.dp, tint = colors.onSurfaceVariant)
-    }
-}
-
-/** First caption variant that fits the row's one line next to «Доступно»; the shortest one otherwise. Measured, never cut. */
-@Composable
-private fun fittingCaption(variants: List<String>, available: Money, rowWidth: Dp, chevron: Boolean, indent: Dp = 0.dp): String {
-    val measurer = rememberTextMeasurer()
-    val captionStyle = MonetaTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum")
-    val availableStyle = MonetaTheme.amountTypography.medium.copy(fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-    val density = LocalDensity.current
-    val availableWidth = measurer.measure(withCurrencyGlyphs(formatAmount(available, AmountSign.Auto)), availableStyle, softWrap = false, maxLines = 1).size.width
-    // row paddings 16 + 16, avatar 32 and gap 10, gap 10 before «Доступно» and, with the arrow, 20 and gap 2.
-    val arrow = if (chevron) 22.dp else 0.dp
-    val reserved = with(density) { (Spacing.space4 * 2 + 32.dp + 10.dp + 10.dp + arrow + indent).toPx() } + availableWidth
-    val limit = with(density) { rowWidth.toPx() } - reserved
-    return variants.firstOrNull { variant ->
-        measurer.measure(withCurrencyGlyphs(variant), captionStyle, softWrap = false, maxLines = 1).size.width <= limit
-    } ?: variants.last()
-}
-
-@Composable
-private fun MonthHeader(month: YearMonth, onBack: (() -> Unit)?, onPrevious: () -> Unit, onNext: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().height(64.dp).padding(start = if (onBack != null) Spacing.space1 else Spacing.space4, end = Spacing.space2),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Spacing.space1),
-    ) {
-        if (onBack != null) {
-            IconButton(onClick = onBack) {
-                MtIcon("arrow_back", tint = MonetaTheme.colors.onSurface, contentDescription = "Назад")
-            }
-        }
-        Text("Бюджет", style = MonetaTheme.typography.headlineSmall, color = MonetaTheme.colors.onSurface, softWrap = false, maxLines = 1)
-        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.space1)) {
-                IconButton(onClick = onPrevious) {
-                    MtIcon("chevron_left", tint = MonetaTheme.colors.onSurfaceVariant, contentDescription = "Предыдущий месяц")
-                }
-                MonthChip(RuDates.title(month))
-                IconButton(onClick = onNext) {
-                    MtIcon("chevron_right", tint = MonetaTheme.colors.onSurfaceVariant, contentDescription = "Следующий месяц")
+private fun MonthHeader(
+    month: YearMonth,
+    months: ClosedRange<YearMonth>?,
+    onBack: (() -> Unit)?,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
+    onPick: () -> Unit,
+) {
+    val large = LocalDensity.current.fontScale >= 1.5f
+    val switch = @Composable { modifier: Modifier -> MonthSwitch(month, months, large, onPrevious, onNext, onPick, modifier) }
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(start = if (onBack != null) Spacing.space1 else Spacing.space4, end = Spacing.space2),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Spacing.space1),
+        ) {
+            if (onBack != null) {
+                IconButton(onClick = onBack) {
+                    MtIcon("arrow_back", tint = MonetaTheme.colors.onSurface, contentDescription = "Назад")
                 }
             }
+            Text("Бюджет", style = MonetaTheme.typography.headlineSmall, color = MonetaTheme.colors.onSurface, softWrap = false, maxLines = 1)
+            if (!large) Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) { switch(Modifier) }
         }
+        if (large) switch(Modifier.fillMaxWidth().padding(start = Spacing.space2, end = Spacing.space2, bottom = Spacing.space2))
     }
 }
 
 @Composable
-internal fun MonthChip(label: String) {
+private fun MonthSwitch(
+    month: YearMonth,
+    months: ClosedRange<YearMonth>?,
+    large: Boolean,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
+    onPick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val colors = MonetaTheme.colors
-    Box(
-        Modifier.height(32.dp).clip(MtShapes.sm).background(colors.secondaryContainer).padding(horizontal = Spacing.space3),
-        contentAlignment = Alignment.Center,
+    Row(
+        modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = if (large) Arrangement.SpaceBetween else Arrangement.spacedBy(Spacing.space1),
     ) {
-        Text(label, style = MonetaTheme.typography.labelLarge, color = colors.onSecondaryContainer, softWrap = false, maxLines = 1)
+        MonthArrow("chevron_left", "Предыдущий месяц", large, months == null || month > months.start, onPrevious)
+        Box(
+            Modifier
+                .heightIn(min = if (large) 48.dp else 32.dp)
+                .clip(MtShapes.sm)
+                .background(colors.secondaryContainer)
+                .clickable(role = Role.Button, onClickLabel = "Выбрать месяц", onClick = onPick)
+                .padding(horizontal = Spacing.space3),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(RuDates.title(month), style = MonetaTheme.roles.label, color = colors.onSecondaryContainer, softWrap = false, maxLines = 1)
+        }
+        MonthArrow("chevron_right", "Следующий месяц", large, months == null || month < months.endInclusive, onNext)
     }
 }
 
 @Composable
-private fun Totals(envelopes: List<EnvelopeUi>, main: app.moneta.core.model.money.CurrencyCode, beforeStart: Boolean) {
-    val allocated = envelopes.map { it.allocated.total }.sum(main)
-    val spent = monthSpent(envelopes, main)
-    val available = envelopes.mapNotNull { it.available?.total }.sum(main)
-    Column(Modifier.fillMaxWidth().padding(start = Spacing.space4, end = Spacing.space4, top = Spacing.space3, bottom = Spacing.space1)) {
-        TotalRow("Распределено", allocated)
-        TotalRow(Words.SPENT, spent)
-        if (!beforeStart) TotalRow("Доступно", available)
+private fun MonthArrow(icon: String, description: String, large: Boolean, enabled: Boolean, onClick: () -> Unit) {
+    val tint = MonetaTheme.colors.onSurfaceVariant
+    IconButton(onClick = onClick, modifier = if (large) Modifier.size(48.dp) else Modifier, enabled = enabled) {
+        MtIcon(icon, size = if (large) 36.dp else 24.dp, tint = if (enabled) tint else tint.copy(alpha = DISABLED_ARROW), contentDescription = description)
     }
 }
 
+private const val DISABLED_ARROW = 0.38f
+
+/** The months to choose from, opened on the [selected] one. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun TotalRow(label: String, amount: Money) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 24.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, style = MonetaTheme.typography.bodyMedium, color = MonetaTheme.colors.onSurfaceVariant, modifier = Modifier.weight(1f))
+private fun MonthSheet(months: List<YearMonth>, selected: YearMonth, onSelect: (YearMonth) -> Unit, onDismiss: () -> Unit) {
+    val colors = MonetaTheme.colors
+    val list = rememberLazyListState(maxOf(0, months.indexOf(selected)))
+    MtAdaptiveSheet(onDismissRequest = onDismiss) {
         Text(
-            withCurrencyGlyphs(formatAmount(amount, AmountSign.Auto)),
-            style = MonetaTheme.amountTypography.small.copy(fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium),
-            color = MonetaTheme.colors.onSurface,
-            softWrap = false,
-            maxLines = 1,
+            "Месяц",
+            style = MonetaTheme.roles.nav,
+            color = colors.onSurface,
+            modifier = Modifier.padding(horizontal = Spacing.space6, vertical = Spacing.space2),
         )
+        LazyColumn(state = list) {
+            items(months, key = { it.toString() }) { month ->
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .selectable(selected = month == selected, role = Role.RadioButton) { onSelect(month) }
+                        .heightIn(min = 56.dp)
+                        .padding(start = Spacing.space4, end = Spacing.space6),
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.space3),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(RuDates.title(month), style = MonetaTheme.roles.row, color = colors.onSurface, modifier = Modifier.weight(1f))
+                    if (month == selected) MtIcon("check", tint = colors.primary)
+                }
+            }
+        }
     }
 }
 
+/** A currency the budget cannot count: its amounts are left out. */
 @Composable
 internal fun WarningsPlate(warnings: List<BudgetWarning>) {
-    val currencies = warnings.map { it.currency.value }.distinct().joinToString(", ")
-    InfoPlate(
-        "Нет курса $currencies к основной валюте — ${ruCount(warnings.size, "сумма не учтена", "суммы не учтены", "сумм не учтено")} в бюджете. " +
-            "Добавьте курс в разделе валют.",
+    BudgetAlertRow(
+        title = noRateTitle(warnings),
+        tone = BudgetAlertTone.Todo,
+        onClick = null,
+        subtitle = noRateNote(warnings),
         icon = MtIcons.WARNING,
-        inset = 0.dp,
     )
 }
 
-internal fun envelopeNote(envelope: EnvelopeUi): EnvelopeNote? {
-    val available = envelope.available?.total ?: return null
-    val expected = envelope.expected?.total
-    val covered = envelope.covered?.total?.takeIf { envelope.role == EnvelopeRole.Child && it.amountMinor > 0 }
-    return when {
-        available.amountMinor < 0 && covered != null -> EnvelopeNote(
-            EnvelopeNoteKind.Overspent,
-            "перерасход · покрыто родителем ${formatAmount(covered, AmountSign.None)} из ${formatAmount(covered - available, AmountSign.None)}",
-        )
-        available.amountMinor < 0 -> EnvelopeNote(EnvelopeNoteKind.Overspent, "перерасход")
-        expected != null && envelope.expectedExceedsAvailable -> EnvelopeNote(
-            EnvelopeNoteKind.Warning,
-            "не хватит ${formatAmount(expected - available - (envelope.groupReserve ?: Money.zero(available.currency)), AmountSign.None)} на регулярные",
-        )
-        expected != null && envelope.expectedNeedsGroup -> EnvelopeNote(
-            EnvelopeNoteKind.Planned,
-            "ожидается ${formatAmount(expected, AmountSign.None)} — докроет родитель",
-        )
-        covered != null -> EnvelopeNote(
-            EnvelopeNoteKind.Covered,
-            "перерасход ${formatAmount(covered, AmountSign.None)} покрыт родителем",
-        )
-        expected != null && expected.amountMinor > 0 -> EnvelopeNote(
-            EnvelopeNoteKind.Planned,
-            "ожидается ${formatAmount(expected, AmountSign.None)}",
-        )
-        else -> null
-    }
-}
-
-/**
- * Note under the parent's row. Expanded: only the parent's own minus («перерасход напрямую»), the subcategories' minuses
- * show under their own rows. Collapsed: also the uncovered overspending of subcategories, or what the parent covered.
- */
-internal fun groupNote(group: EnvelopeGroupUi, collapsed: Boolean): EnvelopeNote? {
-    val ownMinus = Money(maxOf(0L, -(group.own?.available?.total?.amountMinor ?: 0L)), group.allocated.currency)
-    val missing = group.uncoveredTotal + ownMinus
-    val direct = EnvelopeNote(EnvelopeNoteKind.Overspent, "перерасход напрямую · ${formatAmount(ownMinus, AmountSign.None)}")
-    if (!collapsed) return direct.takeIf { ownMinus.amountMinor > 0 }
-    return when {
-        ownMinus.amountMinor > 0 && group.uncovered.isEmpty() -> direct
-        ownMinus.amountMinor == 0L && group.uncovered.size == 1 -> EnvelopeNote(
-            EnvelopeNoteKind.Overspent,
-            "${group.uncovered.single().name} в минусе на ${formatAmount(missing, AmountSign.None)}, родителю нечем покрыть",
-        )
-        ownMinus.amountMinor == 0L && missing.amountMinor > 0 -> EnvelopeNote(
-            EnvelopeNoteKind.Overspent,
-            "перерасход подкатегорий · ${formatAmount(missing, AmountSign.None)}",
-        )
-        missing.amountMinor > 0 -> EnvelopeNote(
-            EnvelopeNoteKind.Overspent,
-            "перерасход группы · ${formatAmount(missing, AmountSign.None)}",
-        )
-        group.coveredTotal.amountMinor > 0 -> EnvelopeNote(
-            EnvelopeNoteKind.Covered,
-            "покрыл перерасход · ${formatAmount(group.coveredTotal, AmountSign.None)}",
-        )
-        else -> null
-    }
-}
-
 @Composable
-private fun NotConfiguredContent(state: BudgetUiState.NotConfigured, currentMonth: YearMonth, onStart: (YearMonth) -> Unit) {
-    Column(
-        Modifier.fillMaxSize().padding(Spacing.space6),
-        verticalArrangement = Arrangement.spacedBy(Spacing.space3, Alignment.CenterVertically),
-        horizontalAlignment = Alignment.CenterHorizontally,
+private fun NotConfiguredContent(
+    state: BudgetUiState.NotConfigured,
+    currentMonth: YearMonth,
+    onStart: (YearMonth) -> Unit,
+    onOpenCurrency: () -> Unit,
+) {
+    MtEmpty(
+        "donut_large",
+        if (state.missingMainCurrency) NO_MAIN_CURRENCY_TITLE else NOT_STARTED_TITLE,
+        Modifier.fillMaxSize(),
     ) {
-        MtIcon("donut_large", size = 40.dp, tint = MonetaTheme.colors.onSurfaceVariant)
-        Text("Бюджет ещё не начат", style = MonetaTheme.typography.titleLarge, color = MonetaTheme.colors.onSurface)
         if (state.missingMainCurrency) {
-            Text(
-                "Сначала выберите основную валюту в разделе валют: в ней считаются конверты.",
-                style = MonetaTheme.typography.bodyMedium,
-                color = MonetaTheme.colors.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-            )
+            MtButton(CHOOSE_CURRENCY, onClick = onOpenCurrency)
         } else {
-            Text(
-                "«Свободные» на старте — остатки бюджетных счетов. Прошлые месяцы останутся справочно.",
-                style = MonetaTheme.typography.bodyMedium,
-                color = MonetaTheme.colors.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-            )
-            MtButton(
-                "Начать с ${RuDates.genitive(currentMonth)} ${currentMonth.year}",
-                onClick = { onStart(currentMonth) },
-                icon = "play_arrow",
-            )
+            MtButton(startText(currentMonth), onClick = { onStart(currentMonth) })
         }
     }
 }

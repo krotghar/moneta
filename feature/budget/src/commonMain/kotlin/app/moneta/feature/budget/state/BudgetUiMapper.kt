@@ -9,7 +9,11 @@ import app.moneta.core.budget.Figure
 import app.moneta.core.budget.InflowSource
 import app.moneta.core.budget.ReferenceEnvelope
 import app.moneta.core.budget.overspent
+import app.moneta.core.designsystem.component.TagLabel
+import app.moneta.core.designsystem.mapping.tagColorOf
 import app.moneta.core.designsystem.text.Words
+import app.moneta.core.model.tag.Tag
+import app.moneta.core.model.recurring.isOneTime
 import app.moneta.core.model.account.Account
 import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.money.CurrencyCode
@@ -45,6 +49,8 @@ internal object BudgetUiMapper {
         operations: List<Operation> = emptyList(),
         payees: List<Payee> = emptyList(),
         rules: List<RecurringOperation> = emptyList(),
+        tags: List<Tag> = emptyList(),
+        today: LocalDate? = null,
     ): BudgetUiState =
         when (snapshot) {
             is BudgetSnapshot.NotConfigured ->
@@ -54,7 +60,7 @@ internal object BudgetUiMapper {
                 val byId = categories.associateBy { it.id }
                 val envelopes = envelopesOf(month, byId)
                 val expectedOperations = snapshot.expectedIncome.items.mapNotNull { it.operation }
-                val builtNames = names(categories, accounts, (operations + expectedOperations).distinctBy { it.id }, payees, rules)
+                val builtNames = names(categories, accounts, (operations + expectedOperations).distinctBy { it.id }, payees, rules, tags)
                 val free = (month as? BudgetMonth.Active)?.free
                 val past = snapshot.previous.map { pastMonth(it, byId) }
                 // A category archived since, or «Без категории», may have no envelope this month and figures before.
@@ -76,6 +82,7 @@ internal object BudgetUiMapper {
                         .let { ids -> envelopes.filter { it.categoryId in ids } },
                     uncategorized = uncategorized(snapshot.uncategorized, month.mainCurrency),
                     past = past,
+                    today = today,
                     pastGroups = if (gone.isEmpty()) emptyList() else group(envelopes + gone, byId),
                 )
             }
@@ -328,12 +335,23 @@ internal object BudgetUiMapper {
         operations: List<Operation>,
         payees: List<Payee>,
         rules: List<RecurringOperation> = emptyList(),
+        tags: List<Tag> = emptyList(),
     ): BudgetNames {
         val payeeNames = payees.associate { it.id to it.name }
+        val byId = categories.associateBy { it.id }
+        val tagsById = tags.associateBy { it.id }
+        val oneTime = rules.filter { it.isOneTime }.mapTo(mutableSetOf()) { it.id }
         return BudgetNames(
             categories = categories.associate { it.id to it.displayName() },
             accounts = accounts.associate { it.id to it.name },
-            operations = operations.associate { operation -> operation.id to note(operation.details, operation.comment, payeeNames) },
+            visuals = categories.associate { it.id to categoryVisualOf(it, byId) },
+            operations = operations.associate { operation ->
+                operation.id to note(operation.details, operation.comment, payeeNames).copy(
+                    recurring = operation.recurringOperationId.let { it != null && it !in oneTime },
+                    reconciled = operation.reconciled,
+                    tags = operation.tagIds.mapNotNull(tagsById::get).sortedBy { it.name }.map { TagLabel(it.name, tagColorOf(it.id)) },
+                )
+            },
             recurring = rules.associate { rule ->
                 rule.id to note(rule.details, rule.comment, payeeNames).copy(accountId = rule.details.primaryAccountId())
             },

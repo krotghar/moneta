@@ -77,7 +77,6 @@ import app.moneta.feature.operations.entry.AmountFieldUi
 import app.moneta.feature.operations.entry.BalanceUi
 import app.moneta.feature.operations.entry.EntryUiMapper
 import kotlin.uuid.Uuid
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 
 /** The steps of the sheet that open natively on top of the form. */
@@ -109,20 +108,6 @@ internal fun Caption(text: String, balance: BalanceUi? = null, bottom: Dp = 0.dp
             FittedText(balance.text, type.tabular(), if (balance.negative) colors.red else colors.secondary, Modifier.clearAndSetSemantics { contentDescription = spokenAmount(balance.text) })
         }
     }
-}
-
-@Composable
-internal fun blinking(on: Boolean, value: String): Boolean {
-    var shown by remember { mutableStateOf(true) }
-    // The caret is solid while something is typed.
-    LaunchedEffect(on, value) {
-        shown = true
-        while (on) {
-            delay(500)
-            shown = !shown
-        }
-    }
-    return on && shown
 }
 
 @Composable

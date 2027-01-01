@@ -1,5 +1,7 @@
 package app.moneta.feature.budget.ui
 
+import app.moneta.core.designsystem.component.LocalAmountFieldColor
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -39,17 +41,16 @@ import androidx.navigationevent.compose.rememberNavigationEventState
 import app.moneta.core.designsystem.component.AmountField
 import app.moneta.core.designsystem.component.BreakdownAlert
 import app.moneta.core.designsystem.component.BreakdownSheet
-import app.moneta.core.designsystem.component.CategoryAvatar
 import app.moneta.core.designsystem.component.Keypad
 import app.moneta.core.designsystem.component.KeypadKey
 import app.moneta.core.designsystem.component.keypadHardwareKeys
 import app.moneta.core.designsystem.component.rememberKeypadFocus
 import app.moneta.core.designsystem.component.MtFilterChip
 import app.moneta.core.designsystem.format.AmountSign
-import app.moneta.core.designsystem.format.RuDates
 import app.moneta.core.designsystem.format.currencySymbol
 import app.moneta.core.designsystem.format.formatAmount
 import app.moneta.core.designsystem.icon.MtIcon
+import app.moneta.core.designsystem.icon.MtIcons
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.theme.MtShapes
 import app.moneta.core.designsystem.theme.Spacing
@@ -60,12 +61,9 @@ import app.moneta.feature.budget.state.AllocateEditor
 import app.moneta.feature.budget.state.BudgetUiState
 import app.moneta.feature.budget.state.EnvelopeMove
 import app.moneta.feature.budget.state.EnvelopeMover
-import app.moneta.feature.budget.state.MoveChipKind
 import app.moneta.feature.budget.state.MoveEnd
 import app.moneta.feature.budget.state.MoveEndUi
 import app.moneta.feature.budget.state.MoveSide
-import app.moneta.feature.budget.state.MoveWarning
-import kotlinx.datetime.plusMonth
 
 private val LANDSCAPE_MAX_HEIGHT = 480.dp
 private val LANDSCAPE_KEYPAD_WIDTH = 320.dp
@@ -121,8 +119,8 @@ private fun MoveForm(
 
     val details = @Composable {
         Text(
-            "Перевод · ${RuDates.nominative(state.month)}",
-            style = MonetaTheme.typography.titleMedium,
+            moveTitle(state.month),
+            style = MonetaTheme.roles.nav,
             color = colors.onSurface,
             modifier = Modifier.padding(start = Spacing.space4, end = Spacing.space4, bottom = Spacing.space3),
         )
@@ -138,39 +136,33 @@ private fun MoveForm(
                     modifier = Modifier.align(Alignment.Center),
                 )
             }
-            AmountField(
-                value = AmountExpression(move.text, digits).display(),
-                currency = "${currencySymbol(currency)} ${currency.value}",
-                label = "Сумма перевода",
-                compact = true,
-                error = move.attempted && amount == null,
-                hint = "Введите сумму больше нуля".takeIf { move.attempted && amount == null },
-            )
+            CompositionLocalProvider(LocalAmountFieldColor provides colors.surfaceContainerHigh) {
+                AmountField(
+                    value = AmountExpression(move.text, digits).display(),
+                    currency = "${currencySymbol(currency)} ${currency.value}",
+                    label = MOVE_AMOUNT_LABEL,
+                    compact = true,
+                    error = move.attempted && amount == null,
+                    hint = "Введите сумму больше нуля".takeIf { move.attempted && amount == null },
+                )
+            }
             val chips = EnvelopeMover.chips(from, to)
             if (chips.isNotEmpty()) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.space2), verticalArrangement = Arrangement.spacedBy(Spacing.space1)) {
                     chips.forEach { chip ->
                         MtFilterChip(
                             chip.label,
                             selected = false,
                             onClick = { onMove { it.copy(text = AllocateEditor.seed(chip.value, digits), fresh = true) } },
-                            compact = true,
-                            leadingIcon = if (chip.kind == MoveChipKind.CoverOverspending) "add" else "output",
                         )
                     }
                 }
             }
         }
-        when (val warning = EnvelopeMover.warning(from, amount)) {
-            null -> Unit
-            is MoveWarning.EnvelopeMinus -> BreakdownAlert(
-                "В «${warning.name}» станет ${formatAmount(warning.after, AmountSign.Auto)}. Если не покрыть до конца " +
-                    "${RuDates.genitive(state.month)}, минус спишется из Свободных ${RuDates.genitive(state.month.plusMonth())}. " +
-                    "Перевести можно.",
-                modifier = Modifier.padding(top = Spacing.space3).semantics { liveRegion = LiveRegionMode.Polite },
-            )
-            is MoveWarning.FreeMinus -> BreakdownAlert(
-                "Свободных не хватает: Свободно станет ${formatAmount(warning.after, AmountSign.Auto)}. Перевести можно.",
+        EnvelopeMover.warning(from, amount)?.let { warning ->
+            BreakdownAlert(
+                moveWarningText(warning, state.month),
+                icon = MtIcons.WARNING,
                 modifier = Modifier.padding(top = Spacing.space3).semantics { liveRegion = LiveRegionMode.Polite },
             )
         }
@@ -216,48 +208,23 @@ private fun MoveForm(
     }
 }
 
-/** «Откуда» / «Куда»: the chosen end with its available amount and what it becomes, or a call to choose one. */
 @Composable
 private fun EndRow(label: String, end: MoveEndUi?, after: Money?, onClick: () -> Unit) {
     val colors = MonetaTheme.colors
-    Row(
-        Modifier
+    MoveEndContent(
+        label,
+        end,
+        after,
+        chevron = colors.onSurfaceVariant,
+        modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 56.dp)
-            .clip(MtShapes.md)
+            .heightIn(min = 64.dp)
+            .clip(MtShapes.lg)
             .background(colors.surfaceContainerHigh)
             .clickable(onClickLabel = "Выбрать: $label", onClick = onClick)
             .padding(horizontal = Spacing.space3, vertical = Spacing.space2),
-        horizontalArrangement = Arrangement.spacedBy(Spacing.space3),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        EndAvatar(end)
-        Column(Modifier.weight(1f)) {
-            Text(label, style = MonetaTheme.typography.labelMedium, color = colors.onSurfaceVariant)
-            Text(
-                end?.name ?: "Выберите",
-                style = MonetaTheme.typography.bodyLarge,
-                color = if (end == null) colors.primary else colors.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        if (end != null) {
-            Column(horizontalAlignment = Alignment.End) {
-                AmountText(end.available)
-                if (after != null && after != end.available) {
-                    Text(
-                        withCurrencyGlyphs("→ " + formatAmount(after, AmountSign.Auto)),
-                        style = MonetaTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                        color = if (after.amountMinor < 0) MonetaTheme.extendedColors.budgetOver else colors.onSurfaceVariant,
-                        softWrap = false,
-                        maxLines = 1,
-                    )
-                }
-            }
-        }
-        MtIcon("chevron_right", size = 20.dp, tint = colors.onSurfaceVariant)
-    }
+        stacked = LocalDensity.current.fontScale >= 1.5f,
+    )
 }
 
 @Composable
@@ -265,28 +232,11 @@ private fun SwapButton(enabled: Boolean, onClick: () -> Unit, modifier: Modifier
     val colors = MonetaTheme.colors
     IconButton(onClick = onClick, enabled = enabled, modifier = modifier.size(40.dp)) {
         Box(
-            Modifier.size(32.dp).clip(MtShapes.full).background(colors.surfaceContainerLow)
+            Modifier.size(36.dp).clip(MtShapes.full).background(colors.surfaceContainerLow)
                 .border(1.dp, colors.outlineVariant, MtShapes.full),
             contentAlignment = Alignment.Center,
         ) {
             MtIcon("swap_vert", size = 18.dp, tint = colors.onSurface, contentDescription = "Поменять местами")
-        }
-    }
-}
-
-@Composable
-private fun EndAvatar(end: MoveEndUi?) {
-    val envelope = end?.envelope
-    if (envelope != null) {
-        CategoryAvatar(envelope.visual.icon, envelope.visual.color, size = 36.dp, iconSize = 20.dp)
-    } else {
-        val colors = MonetaTheme.colors
-        Box(
-            Modifier.size(36.dp).clip(MtShapes.full)
-                .background(if (end == null) colors.surfaceContainerHighest else MonetaTheme.extendedColors.budgetOkContainer),
-            contentAlignment = Alignment.Center,
-        ) {
-            MtIcon(if (end == null) "add" else "account_balance_wallet", size = 20.dp, tint = colors.onSurface)
         }
     }
 }

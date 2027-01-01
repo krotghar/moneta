@@ -84,6 +84,13 @@ final class Shell {
         }
     }
 
+    /// The root of «Ещё».
+    func showMore() {
+        moneta.dropUndo()
+        section = .more
+        paths[.more] = NavigationPath()
+    }
+
     /// A step deeper in the tab on the screen.
     func push(_ step: some Hashable) {
         moneta.dropUndo()

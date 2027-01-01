@@ -40,17 +40,16 @@ import app.moneta.core.designsystem.component.AmountField
 import app.moneta.core.designsystem.component.AmountFieldKind
 import app.moneta.core.designsystem.component.AmountKind
 import app.moneta.core.designsystem.component.BreakdownAlert
-import app.moneta.core.designsystem.component.BreakdownHeader
-import app.moneta.core.designsystem.component.BreakdownLine
 import app.moneta.core.designsystem.component.BreakdownSheet
-import app.moneta.core.designsystem.component.BreakdownSum
 import app.moneta.core.designsystem.component.ButtonVariant
 import app.moneta.core.designsystem.component.CategoryPicker
 import app.moneta.core.designsystem.component.CategoryPickerItem
 import app.moneta.core.designsystem.component.ChipRow
-import app.moneta.core.designsystem.component.EnvelopeGroupHeader
-import app.moneta.core.designsystem.component.EnvelopeNote
-import app.moneta.core.designsystem.component.EnvelopeNoteKind
+import app.moneta.core.designsystem.content.EnvelopeNote
+import app.moneta.core.designsystem.content.EnvelopeRowUi
+import app.moneta.core.designsystem.content.SumLine
+import app.moneta.core.designsystem.content.SumLinesContent
+import app.moneta.core.designsystem.content.EnvelopeNoteKind
 import app.moneta.core.designsystem.component.EnvelopeRow
 import app.moneta.core.designsystem.component.TreeLine
 import app.moneta.core.designsystem.component.FieldGroup
@@ -432,43 +431,56 @@ private fun InlineFieldSection() {
 
 @Composable
 private fun ToAssignSection() {
-    ToAssign(amd(38_810), caption = "ноябрь", onAmountClick = {}, onAssign = {})
-    ToAssign(amd(0), caption = "октябрь", onAmountClick = {}, onAssign = {})
-    ToAssign(
-        amd(-12_000), caption = "декабрь", onAmountClick = {}, onAssign = {},
-        negativeHint = "Заберите 12 000 ֏ из конвертов, чтобы бюджет сошёлся.",
-    )
-    BudgetAlertRow("Перерасход · 2 конверта · 3 120 ֏", BudgetAlertTone.Over, onClick = {}, subtitle = "Кафе, Подписки")
-    BudgetAlertRow("1 операция без категории · 2 000 ֏", BudgetAlertTone.Todo, onClick = {}, subtitle = "разберите, чтобы трата ушла в свой конверт")
+    ToAssign(amd(38_810), onAmountClick = {}, onAssign = {})
+    ToAssign(amd(0), onAmountClick = {}, onAssign = {})
+    ToAssign(amd(-12_000), onAmountClick = {}, onAssign = {})
+    BudgetAlertRow("Перерасход · 3 120 ֏", BudgetAlertTone.Over, onClick = {}, subtitle = "2 конверта", action = "Покрыть")
+    BudgetAlertRow("1 операция без категории · 2 000 ֏", BudgetAlertTone.Todo, onClick = {})
 }
 
 @Composable
 private fun EnvelopeSection() {
-    EnvelopeGroupHeader("Повседневное", "доступно 17 500 ֏")
-    EnvelopeGroupHeader("Повседневное", "доступно 17 500 ֏", icon = "chevron_right")
-    EnvelopeRow("Продукты", "shopping_cart", CategoryColor.Green, "расход 98 600 из 110 000", amd(23_800), onClick = {})
+    fun row(
+        title: String,
+        icon: String,
+        color: CategoryColor,
+        caption: String,
+        drams: Long,
+        note: EnvelopeNote? = null,
+    ) = EnvelopeRowUi(title, caption, note, amd(drams), icon, color)
+    EnvelopeRow(row("Продукты", "shopping_cart", CategoryColor.Green, "потрачено 98 600 из 122 400", 23_800), onClick = {})
     EnvelopeRow(
-        "Подписки", "subscriptions", CategoryColor.Lilac, "расход 3 100 из 4 000", amd(900), onClick = {},
-        note = EnvelopeNote(EnvelopeNoteKind.Warning, "не хватит 650 ֏ на регулярные"),
+        row(
+            "Подписки", "subscriptions", CategoryColor.Lilac, "потрачено 3 100 из 4 000", 900,
+            EnvelopeNote(EnvelopeNoteKind.Warning, "не хватит 650 ֏ на регулярные"),
+        ),
+        onClick = {},
     )
     EnvelopeRow(
-        "Интернет", "wifi", CategoryColor.Terracotta, "расход 0 из 8 000", amd(8_000), onClick = {},
-        note = EnvelopeNote(EnvelopeNoteKind.Planned, "ожидается 8 000 ֏ сегодня"),
+        row(
+            "Интернет", "wifi", CategoryColor.Terracotta, "распределено 8 000", 8_000,
+            EnvelopeNote(EnvelopeNoteKind.Planned, "ожидается 8 000 ֏"),
+        ),
+        onClick = {},
     )
     EnvelopeRow(
-        "Кафе", "restaurant", CategoryColor.Ochre, "расход 36 300 из 30 000", amd(-6_300), onClick = {},
-        note = EnvelopeNote(EnvelopeNoteKind.Overspent, "перерасход"),
+        row(
+            "Кафе", "restaurant", CategoryColor.Ochre, "потрачено 36 300 из 30 000", -6_300,
+            EnvelopeNote(EnvelopeNoteKind.Overspent, "перерасход"),
+        ),
+        onClick = {},
     )
-    EnvelopeRow("Аренда", "key", CategoryColor.Terracotta, "расход 200 000 из 200 000", amd(0), onClick = {})
-    EnvelopeRow("Отпуск", "beach_access", CategoryColor.Teal, "перенос 180 000 + 50 000", amd(230_000), onClick = {}, chevron = false)
+    EnvelopeRow(row("Аренда", "key", CategoryColor.Terracotta, "потрачено 200 000 из 200 000", 0), onClick = {})
+    EnvelopeRow(row("Отпуск", "beach_access", CategoryColor.Teal, "", 230_000), onClick = {}, chevron = false)
+    EnvelopeRow(row("Коммуналка", "home", CategoryColor.Terracotta, "потрачено 10 500 из 14 500", 4_000), onClick = {}, expanded = true)
     EnvelopeRow(
-        "Коммуналка", "home", CategoryColor.Terracotta, "расход 10 500 из 14 000", amd(4_000), onClick = {},
-        nameTrailing = { MtIcon("expand_less", size = 20.dp, tint = MonetaTheme.colors.onSurfaceVariant) },
-    )
-    EnvelopeRow(
-        "Интернет", "wifi", CategoryColor.Terracotta, "расход 9 500 из 8 000", amd(0), onClick = {},
-        note = EnvelopeNote(EnvelopeNoteKind.Covered, "перерасход 1 500 ֏ покрыт родителем"),
-        treeChild = TreeLine.Last,
+        row(
+            "Интернет", "wifi", CategoryColor.Terracotta, "потрачено 9 500 из 9 500", 0,
+            EnvelopeNote(EnvelopeNoteKind.Covered, "перерасход 1 500 ֏ покрыт родителем"),
+        ),
+        onClick = {},
+        chevron = false,
+        tree = TreeLine.Last,
     )
 }
 
@@ -476,15 +488,18 @@ private fun EnvelopeSection() {
 private fun BreakdownSection() {
     val over = MonetaTheme.extendedColors.budgetOver
     BreakdownSheet {
-        BreakdownHeader("Доступно в «Кафе» · ноябрь", amd(-6_300), color = over)
-        BreakdownLine("history", "Перенос с октября", amd(0), caption = "перерасход октября списан из Свободных ноября")
-        BreakdownLine("input", "Распределено в ноябрь", amd(30_000), caption = "2 раза, последний — 25 ноя", onClick = {})
-        BreakdownLine("receipt_long", "Расход", amd(-37_500), caption = "10 операций", onClick = {})
-        BreakdownLine("undo", "Возвраты", amd(1_200), caption = "Пиццерия, 29 ноя", amountColor = MonetaTheme.extendedColors.amountIncome)
-        BreakdownLine("event_repeat", "Ожидается: Интернет", amd(-8_000), caption = "5 дек, в итог не входит", planned = true)
-        BreakdownSum("Доступно", amd(-6_300), color = over)
+        SumLinesContent(
+            listOf(
+                SumLine("Осталось с октября", "0 ֏", caption = "перерасход октября (500 ֏) списан из Свободных ноября"),
+                SumLine("Распределено", "+30 000 ֏"),
+                SumLine("Потрачено", "−37 500 ֏"),
+                SumLine("Возвраты", "+1 200 ֏"),
+            ),
+            SumLine("Доступно", "−6 300 ֏", color = over),
+            Modifier.padding(horizontal = Spacing.space4),
+        )
         BreakdownAlert(
-            "Если не покрыть до конца месяца, 6 300 ֏ спишутся из Свободных декабря отдельной строкой, а конверт начнёт декабрь с нуля.",
+            "Если не покрыть до конца ноября, 6 300 ֏ спишутся из Свободных декабря.",
             Modifier.padding(top = Spacing.space3),
         )
         ChipRow(Modifier.padding(start = Spacing.space4, end = Spacing.space4, top = Spacing.space3)) {

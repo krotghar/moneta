@@ -134,6 +134,14 @@ internal class AssignViewModel(
 
     fun clear() = type { _, _, _ -> "" }
 
+    /** A quick amount takes the place of the focused one; the next digit replaces it. */
+    fun offer(amount: Money) {
+        val row = counted.value?.budget?.typedRows()?.firstOrNull { it.categoryId == input.value.focus } ?: return
+        if (typingBase.value == null) typingBase.value = row
+        amounts.update { it + (row.categoryId to amount) }
+        input.update { it.copy(text = null) }
+    }
+
     /** The arrow of the keypad: the next row, or no keypad after the last one. */
     fun next() {
         val rows = counted.value?.budget?.typedRows() ?: return

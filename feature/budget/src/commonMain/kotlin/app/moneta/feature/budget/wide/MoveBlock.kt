@@ -1,5 +1,14 @@
 package app.moneta.feature.budget.wide
 
+import androidx.navigationevent.compose.rememberNavigationEventState
+import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.navigationevent.NavigationEventInfo
+import app.moneta.feature.budget.ui.moveWarningText
+import app.moneta.core.designsystem.icon.MtIcons
+import app.moneta.core.designsystem.component.BreakdownAlert
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.semantics.semantics
@@ -32,8 +41,6 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.withFrameNanos
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -64,6 +71,8 @@ import app.moneta.feature.budget.state.MoveEndUi
 import kotlinx.coroutines.launch
 
 private val MENU_WIDTH = 296.dp
+private val AMOUNT_LABEL_WIDTH = 96.dp
+private val AMOUNT_WIDTH = 112.dp
 
 /**
  * «Взять из другого конверта» ([take]) or «Перевести в другой конверт»: an amount and the other end; choosing it moves
@@ -79,6 +88,8 @@ internal fun MoveBlock(
     /** Expands the block once: asked for from the menu of a row. */
     asked: Boolean = false,
     onAsked: () -> Unit = {},
+    /** The block was closed by «back»: the keys go to the table again. */
+    onClosed: () -> Unit = {},
 ) {
     val digits = CurrencyMinorUnits.of(state.mainCurrency)
     var expanded by remember { mutableStateOf(false) }
@@ -111,6 +122,11 @@ internal fun MoveBlock(
         if (take) "Взять из другого конверта" else "Перевести в другой конверт",
     ) { if (expanded) expanded = false else expand() }
     if (!expanded) return
+    // Newer than the handler of the card: the first «back», Esc too, closes the block, the next one the card.
+    NavigationBackHandler(state = rememberNavigationEventState(NavigationEventInfo.None)) {
+        expanded = false
+        onClosed()
+    }
     Column(
         Modifier.fillMaxWidth().padding(start = CardSide, end = CardSide, bottom = 8.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -138,6 +154,13 @@ internal fun MoveBlock(
             Text("Введите сумму больше нуля", style = MonetaTheme.typography.bodySmall, color = MonetaTheme.colors.error)
         }
     }
+    // What is given leaves this envelope, so its minus is known before the other end is; a take warns in the menu.
+    if (!take) {
+        val typed = (AllocationInput.parse(text, digits) as? AllocationInput.Set)?.minor?.let { Money(it, state.mainCurrency) }
+        EnvelopeMover.warning(self, typed)?.let {
+            BreakdownAlert(moveWarningText(it, state.month), Modifier.padding(bottom = 8.dp), icon = MtIcons.WARNING)
+        }
+    }
     val amount = choosing ?: return
     val entries = EnvelopeMover.choices(ends, self.end).map { other ->
         val after = if (take) other.available - amount else EnvelopeMover.receiverAfter(other, amount)
@@ -156,20 +179,23 @@ internal fun MoveBlock(
 }
 
 /**
- * «Изменить сумму» of an envelope the table has no row for: the group's own one. As a cell of the table: the text is read
- * the same way and is written on leaving too, Esc drops it.
+ * The money of a group, which has no row in the table. As a cell of the table: the text is read the same way and is
+ * written on leaving too, Esc drops it.
  */
 @Composable
-internal fun AmountBlock(state: BudgetUiState.Ready, envelope: EnvelopeUi, actions: CardActions) {
-    key(state.month) { MonthAmount(state, envelope, actions) }
+internal fun GroupAmount(state: BudgetUiState.Ready, envelope: EnvelopeUi, actions: CardActions) {
+    key(state.month, envelope.categoryId) { MonthAmount(state, envelope, actions) }
 }
 
 @Composable
 private fun MonthAmount(state: BudgetUiState.Ready, envelope: EnvelopeUi, actions: CardActions) {
     val digits = CurrencyMinorUnits.of(state.mainCurrency)
     val month = state.month
+    val seed = AllocateEditor.seed(envelope.allocated.total, digits)
     var typing by remember { mutableStateOf<AmountTyping?>(null) }
-    val focus = remember { FocusRequester() }
+    // A browser hands a character over a frame late: after Esc it must not be typed again.
+    var dropped by remember { mutableStateOf(false) }
+    var focused by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     fun write(typed: AmountTyping): Boolean {
@@ -189,47 +215,50 @@ private fun MonthAmount(state: BudgetUiState.Ready, envelope: EnvelopeUi, action
         }
     }
 
-    val leaving by rememberUpdatedState { typing?.let { if (!write(it)) actions.notWritten(envelope, it.text) } }
+    val leaving by rememberUpdatedState {
+        typing?.let { if (!write(it)) actions.notWritten(envelope, it.text) }
+        typing = null
+    }
     DisposableEffect(Unit) { onDispose { leaving() } }
 
-    CardAction("edit", "Изменить сумму") {
-        if (typing == null) {
-            val seed = AllocateEditor.seed(envelope.allocated.total, digits)
-            typing = AmountTyping(seed, seed)
-        } else {
-            focus.requestFocus()
-        }
-    }
-    val typed = typing ?: return
-    LaunchedEffect(Unit) { focus.requestFocus() }
     Column(
-        Modifier.fillMaxWidth().padding(start = CardSide, end = CardSide, bottom = 8.dp),
+        Modifier.fillMaxWidth().padding(start = CardSide, end = CardSide, top = 8.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("На группу", Modifier.width(AMOUNT_LABEL_WIDTH), style = MonetaTheme.roles.body, color = MonetaTheme.colors.onSurfaceVariant)
             AmountField(
-                value = typed.text,
-                // A browser hands a character over a frame late: after Esc it must not bring the field back.
-                onValueChange = { text -> typing = typing?.copy(text = text, invalid = false) },
+                // Grouped by thousands while only shown; in the field with the focus — as it is typed.
+                value = typing?.text ?: if (focused) seed else AllocateEditor.plain(envelope.allocated.total),
+                onValueChange = { text ->
+                    if (!dropped) typing = (typing ?: AmountTyping(seed, seed)).copy(text = text, invalid = false)
+                },
                 description = "Распределено",
-                invalid = typed.invalid,
+                invalid = typing?.invalid == true,
                 onDone = {
                     scope.launch {
                         withFrameNanos {}
                         save()
                     }
                 },
-                modifier = Modifier.weight(1f).focusRequester(focus).onPreviewKeyEvent { event ->
-                    if (event.key != Key.Escape || event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                    // By the press: the release does not come here in a browser.
-                    typing = null
-                    actions.escaped()
-                    true
-                },
+                modifier = Modifier
+                    .width(AMOUNT_WIDTH)
+                    .onFocusChanged {
+                        if (it.isFocused) dropped = false else if (focused) leaving()
+                        focused = it.isFocused
+                    }
+                    .onPreviewKeyEvent { event ->
+                        if (event.key != Key.Escape || event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                        // By the press: the release does not come here in a browser.
+                        typing = null
+                        dropped = true
+                        actions.escaped()
+                        true
+                    },
+                height = 32.dp,
             )
-            WideButton("Сохранить", ::save, style = WideButtonStyle.Outlined)
         }
-        if (typed.invalid) {
+        if (typing?.invalid == true) {
             Text("Введите сумму", style = MonetaTheme.typography.bodySmall, color = MonetaTheme.colors.error)
         }
     }
@@ -246,6 +275,7 @@ private fun AmountField(
     invalid: Boolean,
     onDone: () -> Unit,
     modifier: Modifier = Modifier,
+    height: Dp = 34.dp,
 ) {
     val colors = MonetaTheme.colors
     val interaction = remember { MutableInteractionSource() }
@@ -257,7 +287,14 @@ private fun AmountField(
         else -> colors.outlineVariant
     }
     // All of the first text is selected: what is typed takes its place.
-    var last by remember { mutableStateOf(TextFieldValue(value, TextRange(0, value.length))) }
+    var last by remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
+    val shown by rememberUpdatedState(value)
+    LaunchedEffect(focused) {
+        if (!focused) return@LaunchedEffect
+        // After the click that brought the focus has put its cursor.
+        withFrameNanos {}
+        last = TextFieldValue(shown, TextRange(0, shown.length))
+    }
     BasicTextField(
         value = if (last.text == value) last else TextFieldValue(value, TextRange(value.length)),
         onValueChange = {
@@ -275,12 +312,15 @@ private fun AmountField(
         keyboardActions = KeyboardActions(onDone = { onDone() }),
         decorationBox = { field ->
             Box(
-                Modifier.height(denseHeight(34.dp))
+                Modifier.height(denseHeight(height))
                     .background(colors.surfaceContainerLowest, shape)
                     .border(if (focused || invalid) 2.dp else 1.dp, frame, shape)
                     .padding(horizontal = 10.dp),
                 contentAlignment = Alignment.CenterEnd,
-            ) { field() }
+            ) {
+                if (value.isEmpty()) Text("0", style = MonetaTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                field()
+            }
         },
     )
 }

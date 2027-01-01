@@ -14,6 +14,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
@@ -56,6 +57,8 @@ fun MtButton(
     icon: String? = null,
     enabled: Boolean = true,
     contentColor: Color = Color.Unspecified,
+    /** The line of the Outlined variant; `outline` by default. */
+    borderColor: Color = Color.Unspecified,
 ) {
     val colors = MonetaTheme.colors
     val (container, defaultContent) = when (variant) {
@@ -83,7 +86,7 @@ fun MtButton(
             disabledContentColor = colors.onSurface.copy(alpha = 0.38f),
         ),
         border = if (variant == ButtonVariant.Outlined) {
-            BorderStroke(1.dp, if (enabled) colors.outline else colors.onSurface.copy(alpha = 0.12f))
+            BorderStroke(1.dp, if (enabled) borderColor.takeOrElse { colors.outline } else colors.onSurface.copy(alpha = 0.12f))
         } else {
             null
         },

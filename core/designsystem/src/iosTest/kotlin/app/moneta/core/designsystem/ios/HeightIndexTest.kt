@@ -63,7 +63,7 @@ class HeightIndexTest {
         index.measure(1, 74f)
 
         assertEquals(290.0, index.total)
-        assertEquals(170f, index.placeOnEdge(index = 4, room = 120f, wanted = 160f))
+        assertEquals(170f, index.rest(room = 120f, focused = 4, last = 4, wanted = 160f) { false })
     }
 
     @Test
@@ -75,38 +75,78 @@ class HeightIndexTest {
         assertEquals(2, index.indexAt(1_000.0))
     }
 
-    @Test
-    fun `a list stops with the keypad between two items`() {
-        val index = index("a", "b", "c", "d", "e", "f")
+    /** A card of [rows] with a space before it; the spaces are free to be cut and to spread. */
+    private fun card(vararg rows: Float) =
+        HeightIndex().apply { setItems(listOf(Row("gap", 10f)) + rows.mapIndexed { i, h -> Row("row$i", h) } + Row("next", 60f)) }
 
-        assertEquals(30f, index.placeOnEdge(index = 1, room = 120f, wanted = 10f))
-        assertEquals(80f, index.placeOnEdge(index = 2, room = 120f, wanted = 70f))
+    private fun HeightIndex.fitted(room: Float, last: Int, grown: Float = 0f, spread: Float = 0f) =
+        fit(room, last, grown, spread, maxGrow = 12f, maxSpread = 12f, grows = { it > 0 }, spreads = { it == 0 }, free = { it == 0 })
+
+    @Test
+    fun `rows grow for the keypad to begin between two of them`() {
+        val list = card(60f, 60f, 60f)
+
+        assertEquals(EdgeFit(5f, 0f), list.fitted(room = 205f, last = 1))
     }
 
     @Test
-    fun `a list on an edge does not move and the asked item stays seen`() {
-        val index = index("a", "b", "c", "d", "e", "f")
+    fun `the spaces take what the rows cannot`() {
+        val list = card(60f, 90f, 60f)
 
-        assertEquals(0f, index.placeOnEdge(index = 0, room = 151f, wanted = 0f))
-        assertEquals(30f, index.placeOnEdge(index = 1, room = 120f, wanted = 50f))
+        // The second row ends at 160 and may grow to 184; the space before the card gives the rest.
+        assertEquals(EdgeFit(12f, 6f), list.fitted(room = 190f, last = 2))
     }
 
     @Test
-    fun `the end of a list and an item higher than the room are left as they are`() {
-        val index = index("a", "b", "c", "d", "e", "f")
+    fun `nothing fits when neither the rows nor the spaces reach the edge`() {
+        val list = card(60f, 60f, 100f)
 
-        assertEquals(180f, index.placeOnEdge(index = 5, room = 120f, wanted = 200f))
-        assertEquals(55f, index.placeOnEdge(index = 1, room = 40f, wanted = 55f))
-        assertEquals(0f, index.placeOnEdge(index = 5, room = 400f, wanted = 0f))
+        assertNull(list.fitted(room = 180f, last = 2))
     }
 
     @Test
-    fun `items grow just enough for the room to end between two of them`() {
+    fun `nothing is made smaller for the edge`() {
+        val list = card(60f, 60f, 60f)
+
+        assertNull(list.fitted(room = 125f, last = 2))
+    }
+
+    @Test
+    fun `what is stretched already is not counted twice`() {
+        val list = HeightIndex().apply { setItems(listOf(Row("gap", 16f), Row("a", 72f), Row("b", 72f), Row("next", 60f))) }
+
+        assertEquals(EdgeFit(12f, 6f), list.fitted(room = 160f, last = 2, grown = 12f, spread = 6f))
+    }
+
+    @Test
+    fun `a list that ends over the keypad is left as it is`() {
+        val list = card(60f)
+
+        assertEquals(EdgeFit(0f, 0f), list.fitted(room = 400f, last = 1))
+    }
+
+    @Test
+    fun `a list scrolls the least for the keypad to cut no item and the row to stay seen`() {
         val index = index("a", "b", "c", "d", "e", "f")
 
-        assertEquals(5f, index.growth(room = 160f, now = 0f, limits = -6f..6f) { it > 0 })
-        assertEquals(-4f, index.growth(room = 192f, now = 0f, limits = -6f..6f) { it > 1 })
-        assertEquals(7f, index.growth(room = 160f, now = 2f, limits = -8f..8f) { it > 0 })
-        assertNull(index.growth(room = 75f, now = 0f, limits = -6f..6f) { true })
+        assertEquals(30f, index.rest(room = 120f, focused = 1, last = 2, wanted = 0f) { false })
+        assertEquals(80f, index.rest(room = 120f, focused = 2, last = 2, wanted = 70f) { false })
+    }
+
+    @Test
+    fun `a list on an edge or with the edge in a space does not move`() {
+        val index = index("a", "b", "c", "d", "e", "f")
+
+        assertEquals(30f, index.rest(room = 120f, focused = 1, last = 1, wanted = 30f) { false })
+        assertEquals(10f, index.rest(room = 120f, focused = 1, last = 1, wanted = 10f) { it == 2 })
+    }
+
+    @Test
+    fun `what does not fit under the row gives way to the row`() {
+        val index = index("a", "b", "c", "d", "e", "f")
+
+        // Two items of fifty do not fit from the top of the third over 80: only the row itself is kept.
+        assertEquals(70f, index.rest(room = 80f, focused = 2, last = 3, wanted = 0f) { false })
+        assertNull(index.rest(room = 40f, focused = 2, last = 2, wanted = 0f) { false })
     }
 }

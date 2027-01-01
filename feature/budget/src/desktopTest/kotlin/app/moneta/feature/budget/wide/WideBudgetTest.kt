@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
+import androidx.navigationevent.DirectNavigationEventInput
 import androidx.navigationevent.NavigationEventDispatcher
 import androidx.navigationevent.NavigationEventDispatcherOwner
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
@@ -48,6 +49,7 @@ import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.account.AccountInput
 import app.moneta.core.model.account.AccountType
 import app.moneta.core.model.operation.OperationDetails
+import app.moneta.core.model.operation.OperationId
 import app.moneta.core.model.operation.OperationInput
 import app.moneta.core.model.budget.AllocationChange
 import app.moneta.core.model.category.CategoryId
@@ -68,6 +70,7 @@ import app.moneta.feature.budget.state.AllocateViewModel
 import app.moneta.feature.budget.state.BudgetTableViewModel
 import app.moneta.feature.budget.state.BudgetViewModel
 import app.moneta.feature.budget.ui.BudgetScreen
+import app.moneta.feature.budget.ui.coverAllText
 import app.moneta.testing.SwingThreadRule
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -135,6 +138,7 @@ class WideBudgetTest {
     private val undo = UndoHistory()
     private var shellUndoes = false
     private val openedTables = mutableListOf<Pair<CategoryId, YearMonth>>()
+    private val openedOperations = mutableListOf<OperationId>()
 
     /** Stands still unless a test moves it: the pause between two actions on money never ends by itself. */
     private val clock = TestTimeSource()
@@ -143,6 +147,9 @@ class WideBudgetTest {
     private var scene: ImageComposeScene? = null
     private lateinit var shown: BudgetViewModel
     private var time = 0L
+
+    /** «Back», as Esc is in the window of the app: a headless scene has no window to say it. */
+    private val back = DirectNavigationEventInput()
 
     private var food = CategoryId.UNCATEGORIZED
     private var home = CategoryId.UNCATEGORIZED
@@ -159,6 +166,7 @@ class WideBudgetTest {
     @BeforeTest
     fun setUp() {
         Dispatchers.setMain(dispatcher)
+        navigation.navigationEventDispatcher.addInput(back)
     }
 
     @AfterTest
@@ -190,7 +198,7 @@ class WideBudgetTest {
         width = window
         val viewModel = BudgetViewModel(
             service, categories, accounts, operations, application.koin.get<PayeeRepository>(), settings,
-            application.koin.get<RecurringOperationRepository>(), december,
+            application.koin.get<RecurringOperationRepository>(), { flowOf(today) }, application.koin.get(), december,
         )
         val tables = BudgetTableViewModel(service, categories, undo)
         shown = viewModel
@@ -217,6 +225,7 @@ class WideBudgetTest {
                             initialAllocate = initialAllocate,
                             timeSource = clock,
                             onOpenOperations = { category, month -> openedTables += category to month },
+                            onOpenOperation = { openedOperations += it },
                         )
                     }
                 }
@@ -574,6 +583,7 @@ class WideBudgetTest {
     fun `WHEN filled as last month from the keyboard EXPECT Enter to edit at once`() {
         // Prepare
         seed()
+        money()
         await { budget.setAllocations(listOf(AllocationChange(food, november, Money(300, AMD)))) }
         show()
         val expected = mapOf(food to 300L) to "Food"
@@ -637,50 +647,56 @@ class WideBudgetTest {
     }
 
     @Test
-    fun `WHEN a group has no money of its own EXPECT its card silent about it, and one line once it has`() {
+    fun `WHEN a group has no money of its own EXPECT its field shown and no line of it until it has`() {
         // Prepare
         seed()
         allocate(december, rent, 20_000)
         show()
         click("Home")
-        fun mentions() = texts().filter { it.contains("свои деньги", ignoreCase = true) }
-        val expected = Triple(emptyList<String>(), true, listOf("Свои деньги"))
+        val line = "Распределено на группу"
+        val expected = Triple(false, true, true)
 
         // Do
-        val without = mentions()
-        val editable = label("Изменить сумму") != null
+        val without = line in texts()
+        val field = ownField() != null
         allocate(december, home, 10_000)
         frames()
-        val actual = Triple(without, editable, mentions())
+        val actual = Triple(without, field, line in texts())
 
         // Check
         assertEquals(expected, actual)
     }
 
-    /** Opens «Изменить сумму» of «Home», 100 of its own, and types [text] there. */
+    private fun ownField(): SemanticsNode? = nodes().firstOrNull {
+        it.config.getOrNull(SemanticsProperties.ContentDescription) == listOf("Распределено") && SemanticsActions.SetText in it.config
+    }
+
+    private fun type(field: SemanticsNode, text: String) {
+        field.config[SemanticsActions.SetText].action!!.invoke(AnnotatedString(text))
+        frames()
+    }
+
+    /** Clicks the field of «Home», 100 of its own, and types [text] there; returns the field as it was clicked. */
     private fun typeOwn(text: String): SemanticsNode {
         seed()
         shellUndoes = true
         allocate(december, home, 10_000)
         show()
         click("Home")
-        clickText("Изменить сумму")
-        val field = nodes().first {
-            it.config.getOrNull(SemanticsProperties.ContentDescription) == listOf("Распределено") && SemanticsActions.SetText in it.config
-        }
-        field.config[SemanticsActions.SetText].action!!.invoke(AnnotatedString(text))
-        frames()
+        click(ownField()!!.boundsInWindow)
+        val field = ownField()!!
+        type(field, text)
         return field
     }
 
     @Test
-    fun `WHEN the group's own amount is saved in its card EXPECT it written and one step back`() {
+    fun `WHEN Enter pressed in the group's own amount EXPECT it written and one step back`() {
         // Prepare
         val focused = typeOwn("300").config.getOrNull(SemanticsProperties.Focused)
         val expected = Triple(true, 30_000L, 10_000L)
 
         // Do
-        clickText("Сохранить")
+        press(Key.Enter)
         val written = allocations(december)[home]
         press(Key.Z, ctrl = true)
         val actual = Triple(focused, written, allocations(december)[home])
@@ -699,11 +715,8 @@ class WideBudgetTest {
         click("Food")
         val byRow = allocations(december)[home]
         click("Home")
-        clickText("Изменить сумму")
-        nodes().first {
-            it.config.getOrNull(SemanticsProperties.ContentDescription) == listOf("Распределено") && SemanticsActions.SetText in it.config
-        }.config[SemanticsActions.SetText].action!!.invoke(AnnotatedString("+100"))
-        frames()
+        click(ownField()!!.boundsInWindow)
+        type(ownField()!!, "+100")
         shown.showNextMonth()
         frames()
         val actual = listOf(byRow, allocations(december)[home], allocations(january)[home])
@@ -720,12 +733,144 @@ class WideBudgetTest {
 
         // Do
         press(Key.Escape)
-        val open = label("Изменить сумму") != null
+        val open = ownField() != null
         click("Food")
-        val actual = Triple(allocations(december)[home], open, label("Сохранить") != null)
+        val actual = Triple(allocations(december)[home], open, ownField() != null)
 
         // Check
         assertEquals<Triple<Long?, Boolean, Boolean>>(expected, actual)
+    }
+
+    private fun goBack() {
+        back.backCompleted()
+        frames()
+    }
+
+    private fun named(description: String): SemanticsNode? = nodes().firstOrNull {
+        it.config.getOrNull(SemanticsProperties.ContentDescription) == listOf(description) && SemanticsActions.SetText in it.config
+    }
+
+    @Test
+    fun `WHEN money is taken for a group with its amount typed EXPECT both the typed amount and the move`() {
+        // Prepare
+        seed()
+        money()
+        allocate(december, home, 10_000)
+        allocate(december, food, 5_000)
+        show()
+        click("Home")
+        click(ownField()!!.boundsInWindow)
+        type(ownField()!!, "300")
+        activate("Взять из другого конверта")
+        type(named("Сколько взять")!!, "50")
+        val expected = 35_000L to 0L
+
+        // Do
+        activate("Откуда…")
+        activate("Food")
+        val actual = allocations(december)[home] to allocations(december)[food]
+
+        // Check
+        assertEquals<Pair<Long?, Long?>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN covering is asked with the amount of a group typed EXPECT it written over the amount it was offered for`() {
+        // Prepare
+        val account = money()
+        seed()
+        await { operations.create(OperationInput(today, OperationDetails.Expense(account, 20_000, home, null), null, emptySet())) }
+        allocate(december, home, 10_000)
+        show()
+        click("Home")
+        click(ownField()!!.boundsInWindow)
+        type(ownField()!!, "+100")
+        val expected = 20_000L
+
+        // Do
+        activate("Покрыть из Свободных")
+        val actual = allocations(december)[home]
+
+        // Check
+        assertEquals<Long?>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN back with the block of a move open EXPECT the block closed first and the card after it`() {
+        // Prepare
+        seed()
+        money()
+        show()
+        click("Food")
+        activate("Взять из другого конверта")
+        val expected = Triple(false, true, false)
+
+        // Do
+        goBack()
+        val block = named("Сколько взять") != null
+        val card = label("Взять из другого конверта") != null
+        goBack()
+        val actual = Triple(block, card, label("Взять из другого конверта") != null)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN an operation of a card is clicked EXPECT it opened`() {
+        // Prepare
+        seed()
+        spend(money(), LocalDate(2026, 12, 3), 100)
+        show()
+        click("Food")
+        val expected = 1
+
+        // Do
+        clickText("3 дек")
+        val actual = openedOperations.size
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a month is taken from the list over an open cell EXPECT the typed amount written to its month`() {
+        // Prepare
+        seed()
+        money()
+        allocate(november, food, 100)
+        show()
+        press(Key.Enter)
+        val cell = nodes().first {
+            it.config.getOrNull(SemanticsProperties.ContentDescription)?.contains("Распределено: Food") == true &&
+                SemanticsActions.SetText in it.config
+        }
+        type(cell, "300")
+        val expected = Triple(30_000L, 100L, november)
+
+        // Do
+        clickText("Декабрь 2026")
+        clickText("Ноябрь 2026")
+        val actual = Triple(allocations(december)[food], allocations(november)[food], shown.selectedMonth.value)
+
+        // Check
+        assertEquals<Triple<Long?, Long?, YearMonth>>(expected, actual)
+    }
+
+    @Test
+    fun `WHEN more is allocated than there is and amounts are to be reduced EXPECT a cell opened`() {
+        // Prepare
+        seed()
+        allocate(december, food, 500)
+        show()
+        val expected = "Food"
+
+        // Do
+        clickText("Уменьшить суммы")
+        val actual = edited()
+
+        // Check
+        assertEquals<String?>(expected, actual)
     }
 
     @Test
@@ -736,12 +881,12 @@ class WideBudgetTest {
         (1..9).forEach { day -> repeat(5) { spend(account, LocalDate(2026, 12, day), 10_000L * day + it * 100) } }
         show()
         click("Food")
-        val oldest = AllocateEditor.plain(Money(-10_000, AMD))
+        val oldest = "1 дек"
         val expected = false to true
 
         // Do
         val before = oldest in texts()
-        scene!!.sendPointerEvent(PointerEventType.Scroll, Offset(1_300f, 700f), scrollDelta = Offset(0f, 200f))
+        scene!!.sendPointerEvent(PointerEventType.Scroll, Offset(1_300f, 700f), scrollDelta = Offset(0f, 2_000f))
         frames()
         val actual = before to (oldest in texts())
 
@@ -1173,7 +1318,7 @@ class WideBudgetTest {
         val expected = mapOf(food to 0L, rent to 0L) to mapOf(food to -700L, rent to -300L)
 
         // Do
-        clickText("Покрыть все")
+        clickText(coverAllText(Money(1_000, AMD)))
         val covered = allocations(december)
         await { undo.undoLast() }
         val actual = covered to allocations(december)

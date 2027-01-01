@@ -4,8 +4,8 @@ import app.moneta.core.designsystem.mapping.CategoryVisual
 import app.moneta.core.designsystem.theme.CategoryColor
 import app.moneta.core.budget.BreakdownLine
 import app.moneta.core.budget.Figure
-import app.moneta.core.designsystem.component.EnvelopeNote
-import app.moneta.core.designsystem.component.EnvelopeNoteKind
+import app.moneta.core.designsystem.content.EnvelopeNote
+import app.moneta.core.designsystem.content.EnvelopeNoteKind
 import app.moneta.core.designsystem.format.AmountSign
 import app.moneta.core.designsystem.format.formatAmount
 import app.moneta.core.model.account.AccountId
@@ -15,6 +15,7 @@ import app.moneta.core.model.money.Money
 import app.moneta.core.model.operation.OperationId
 import app.moneta.core.model.operation.OperationKind
 import app.moneta.feature.budget.state.EnvelopeUi
+import app.moneta.feature.budget.state.FreeEffect
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.YearMonth
 import kotlin.test.Test
@@ -53,12 +54,12 @@ private val archivedWithCarry = EnvelopeUi(cafe, "Кафе", null, true, false, 
 class EnvelopeTextTest {
 
     @Test
-    fun `WHEN envelope is archived EXPECT every caption variant marked as archived`() {
+    fun `WHEN envelope is archived EXPECT its caption marked as archived`() {
         // Prepare
-        val expected = envelopeCaptionVariants(untouched).map { "в архиве · $it" }
+        val expected = "в архиве · " + envelopeCaption(untouched, november)
 
         // Do
-        val actual = envelopeCaptionVariants(archivedWithCarry)
+        val actual = envelopeCaption(archivedWithCarry, november)
 
         // Check
         assertEquals(expected, actual)
@@ -67,22 +68,22 @@ class EnvelopeTextTest {
     @Test
     fun `WHEN envelope has spending and a refund EXPECT caption with spending net of the refund of what was in it`() {
         // Prepare
-        val expected = listOf("потрачено 11\u2006\u2060300\u00A0֏ из 10\u2006\u2060000\u00A0֏", "потрачено 11\u2006\u2060300\u00A0֏")
+        val expected = "потрачено 11\u2006\u2060300 из 10\u2006\u2060000"
 
         // Do
-        val actual = envelopeCaptionVariants(overspent)
+        val actual = envelopeCaption(overspent, november)
 
         // Check
         assertEquals(expected, actual)
     }
 
     @Test
-    fun `WHEN envelope has carryover and no spending EXPECT caption with carryover and allocation`() {
+    fun `WHEN envelope has carryover and no spending EXPECT caption with what was left and allocation`() {
         // Prepare
-        val expected = listOf("перенос 3\u2006\u2060000\u00A0֏ · распределено 10\u2006\u2060000\u00A0֏", "перенос 3\u2006\u2060000\u00A0֏")
+        val expected = "осталось с октября 3\u2006\u2060000 · распределено 10\u2006\u2060000"
 
         // Do
-        val actual = envelopeCaptionVariants(untouched)
+        val actual = envelopeCaption(untouched, november)
 
         // Check
         assertEquals(expected, actual)
@@ -92,10 +93,10 @@ class EnvelopeTextTest {
     fun `WHEN envelope had nothing and was spent from EXPECT only how much was spent`() {
         // Prepare
         val envelope = overspent.copy(allocated = zero, activity = Figure(Money(-1_250_000, AMD), listOf(spendingLine)), available = Figure(Money(-1_250_000, AMD), emptyList()))
-        val expected = listOf("потрачено 12\u2006\u2060500\u00A0֏")
+        val expected = "потрачено 12\u2006\u2060500"
 
         // Do
-        val actual = envelopeCaptionVariants(envelope)
+        val actual = envelopeCaption(envelope, november)
 
         // Check
         assertEquals(expected, actual)
@@ -105,10 +106,10 @@ class EnvelopeTextTest {
     fun `WHEN envelope has only a refund EXPECT caption with where the money came from`() {
         // Prepare
         val envelope = untouched.copy(activity = Figure(Money(120_000, AMD), listOf(refundLine)))
-        val expected = envelopeCaptionVariants(untouched)
+        val expected = envelopeCaption(untouched, november)
 
         // Do
-        val actual = envelopeCaptionVariants(envelope)
+        val actual = envelopeCaption(envelope, november)
 
         // Check
         assertEquals(expected, actual)
@@ -118,10 +119,10 @@ class EnvelopeTextTest {
     fun `WHEN envelope is empty EXPECT no caption`() {
         // Prepare
         val envelope = untouched.copy(carryover = zero, allocated = zero, available = zero)
-        val expected = listOf("")
+        val expected = ""
 
         // Do
-        val actual = envelopeCaptionVariants(envelope)
+        val actual = envelopeCaption(envelope, november)
 
         // Check
         assertEquals(expected, actual)
@@ -134,10 +135,10 @@ class EnvelopeTextTest {
             cafe, "Группа", listOf(overspent), false, greenVisual, Money(-130_000, AMD), Money(1_000_000, AMD), Money(1_250_000, AMD),
             Money(0, AMD), emptyList(), Money(0, AMD),
         )
-        val expected = listOf("потрачено 11\u2006\u2060300\u00A0֏ из 10\u2006\u2060000\u00A0֏", "потрачено 11\u2006\u2060300\u00A0֏")
+        val expected = "потрачено 11\u2006\u2060300 из 10\u2006\u2060000"
 
         // Do
-        val actual = groupCaptionVariants(group)
+        val actual = groupCaption(group, november)
 
         // Check
         assertEquals(expected, actual)
@@ -380,6 +381,36 @@ class EnvelopeTextTest {
 
         // Do
         val actual = groupNote(collapsedGroup(emptyList(), uncovered = emptyList(), uncoveredTotal = 0, own = pool), collapsed = true)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN money is taken from the free money EXPECT the plate says how much and what stays`() {
+        // Prepare
+        val effect = FreeEffect.Take(Money(500_000, AMD), before = Money(12_870_000, AMD), after = Money(12_370_000, AMD))
+        val expected = FreePlateUi(
+            "Из Свободных уйдёт ${formatAmount(effect.amount, AmountSign.None)}",
+            "${formatAmount(effect.before, AmountSign.Auto)} \u2192 ${formatAmount(effect.after, AmountSign.Auto)}",
+            "input",
+        )
+
+        // Do
+        val actual = freePlate(effect)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the amount is not changed EXPECT the plate with one sum`() {
+        // Prepare
+        val effect = FreeEffect.Unchanged(Money(12_870_000, AMD))
+        val expected = FreePlateUi("Сумма не менялась", formatAmount(effect.before, AmountSign.Auto), "account_balance_wallet")
+
+        // Do
+        val actual = freePlate(effect)
 
         // Check
         assertEquals(expected, actual)

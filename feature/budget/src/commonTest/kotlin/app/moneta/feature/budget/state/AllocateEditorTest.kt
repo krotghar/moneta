@@ -623,7 +623,7 @@ class AllocateEditorTest {
     fun `WHEN subcategory stays overspent EXPECT caption says it is not covered`() {
         // Prepare
         val row = firstRow.copy(role = EnvelopeRole.Child, available = Money(-100_000, AMD), covered = Money(500_000, AMD))
-        val expected = "не покрыто 1${SEP}000\u00A0֏"
+        val expected = "перерасход 1${SEP}000\u00A0֏"
 
         // Do
         val actual = AllocateEditor.caption(row)
@@ -653,6 +653,31 @@ class AllocateEditorTest {
 
         // Do
         val actual = AllocateEditor.captionIsOver(child)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the money of a group is in the red EXPECT its caption tells the total and the minus`() {
+        // Prepare
+        val expected = "всего 130\u2006\u2060000\u00A0֏ · перерасход напрямую · 4\u2006\u2060100\u00A0֏"
+
+        // Do
+        val actual = AllocateEditor.groupCaption(Money(13_000_000, AMD), Money(410_000, AMD))
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a row has last month and a minus EXPECT covering adds to what it has now`() {
+        // Prepare
+        val row = heldOverRow.copy(allocated = Money(100_000, AMD), lastMonthAllocated = Money(5_000_000, AMD), available = Money(-410_000, AMD))
+        val expected = listOf(Money(5_000_000, AMD), Money(510_000, AMD))
+
+        // Do
+        val actual = AllocateEditor.quickFills(row, october).map { it.value }
 
         // Check
         assertEquals(expected, actual)

@@ -49,6 +49,12 @@ import app.moneta.feature.budget.state.AllocateViewModel
 import app.moneta.feature.budget.state.BudgetViewModel
 import app.moneta.testing.SwingThreadRule
 import java.util.Properties
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import app.moneta.core.model.operation.OperationDetails
+import app.moneta.core.model.operation.OperationInput
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -60,6 +66,9 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
+import app.moneta.core.designsystem.undo.UndoHistory
+import app.moneta.core.model.repository.TagRepository
+import app.moneta.feature.budget.state.BudgetTableViewModel
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
@@ -111,6 +120,8 @@ class EnvelopeEditCloseTest {
     private var time = 0L
     private val back = DirectNavigationEventInput()
     private var food = CategoryId.UNCATEGORIZED
+    /** An operation is opened: its screen stands in place of the budget. */
+    private var away by mutableStateOf(false)
 
     private val models = object : ViewModelStoreOwner {
         override val viewModelStore = ViewModelStore()
@@ -141,16 +152,25 @@ class EnvelopeEditCloseTest {
 
     /** The edit of «Food», which has 1 000 ֏, with 77 typed. */
     private fun typed() {
+        shown()
+        activate("Food")
+        activate("7")
+        activate("7")
+    }
+
+    /** The month with «Food», which has 1 000 ֏; [card] — with its card open, [spent] — with an expense in it. */
+    private fun shown(card: Boolean = false, spent: Boolean = false) {
         await {
             settings.setMainCurrency(AMD)
             settings.setBudgetStartMonth(october)
             food = categories.create(CategoryInput(null, "Food", CategoryKind.EXPENSE, false, null, null))
-            accounts.create(AccountInput("Card", AccountType.CARD, AMD, true, false, 1_000_000, LocalDate(2026, 1, 1), null))
+            val account = accounts.create(AccountInput("Card", AccountType.CARD, AMD, true, false, 1_000_000, LocalDate(2026, 1, 1), null))
+            if (spent) operations.create(OperationInput(today, OperationDetails.Expense(account, 100_00, food, null), "Lunch", emptySet()))
             budget.setAllocations(listOf(AllocationChange(food, december, Money(100_000, AMD))))
         }
         val viewModel = BudgetViewModel(
             service, categories, accounts, operations, application.koin.get<PayeeRepository>(), settings,
-            application.koin.get<RecurringOperationRepository>(), december,
+            application.koin.get<RecurringOperationRepository>(), { flowOf(today) }, application.koin.get<TagRepository>(), december,
         )
         scene = ImageComposeScene(400, 900, Density(1f), dispatcher) {
             CompositionLocalProvider(
@@ -159,19 +179,19 @@ class EnvelopeEditCloseTest {
                 LocalNavigationEventDispatcherOwner provides navigation,
             ) {
                 MonetaTheme(darkTheme = false) {
-                    BudgetScreen(
+                    val saved = rememberSaveableStateHolder()
+                    if (!away) saved.SaveableStateProvider("budget") { BudgetScreen(
                         viewModel, december,
                         allocateViewModel = { month -> remember(month) { AllocateViewModel(service, categories, month) } },
-                        tableViewModel = { error("not on a phone") },
-                    )
+                        tableViewModel = { remember { BudgetTableViewModel(service, categories, UndoHistory()) } },
+                        initialSheet = BudgetSheet.Envelope(food).takeIf { card },
+                        onOpenOperation = { away = true },
+                    ) }
                 }
             }
         }
         navigation.navigationEventDispatcher.addInput(back)
         frames()
-        activate("Food")
-        activate("7")
-        activate("7")
     }
 
     private fun frames() = repeat(60) {
@@ -282,9 +302,9 @@ class EnvelopeEditCloseTest {
 
         // Do
         activate("Доступно после правки")
-        val opened = texts().contains("Перевести")
+        val opened = texts().contains("Осталось с ноября")
         goBack()
-        val actual = Triple(opened, texts().contains("Перевести"), kept())
+        val actual = Triple(opened, texts().contains("Осталось с ноября"), kept())
 
         // Check
         assertEquals(expected, actual)
@@ -294,13 +314,74 @@ class EnvelopeEditCloseTest {
     fun `WHEN a move is opened from the edit and closed EXPECT the typed amount kept`() {
         // Prepare
         typed()
-        val expected = true
+        activate("Доступно после правки")
+        val expected = Triple(true, false, true)
+
+        // Do
+        activate(MOVE_TO_ENVELOPE)
+        activate("Свободные")
+        goBack()
+        val card = texts().contains("Осталось с ноября")
+        val move = texts().contains("Сумма перевода")
+        goBack()
+        val actual = Triple(card, move, kept())
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a move is saved over the edit EXPECT both sheets closed`() {
+        // Prepare
+        typed()
+        activate("Доступно после правки")
+        activate(MOVE_TO_ENVELOPE)
+        activate("Свободные")
+        activate("5")
+        val expected = listOf(false, false, false, false) to 99_500L
+
+        // Do
+        press("Перевести")
+        frames()
+        val shown = texts()
+        val actual = listOf("Сумма перевода", "Доступно после правки", "Осталось с ноября", QUESTION).map { it in shown } to allocated()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN an operation is opened from the card over the edit and left EXPECT the card over the typed amount`() {
+        // Prepare
+        shown(spent = true)
+        activate("Food")
+        activate("7")
+        activate("7")
+        activate("Доступно после правки")
+        val expected = listOf(true, true, true)
+
+        // Do
+        activate(texts().first { "Lunch" in it })
+        val left = away
+        away = false
+        frames()
+        val card = texts().contains("Осталось с ноября")
+        goBack()
+        val actual = listOf(left, card, kept())
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the card is opened from the edit EXPECT every action but the change of the amount`() {
+        // Prepare
+        typed()
+        val expected = listOf(true, false)
 
         // Do
         activate("Доступно после правки")
-        activate("Перевести")
-        goBack()
-        val actual = kept()
+        val actual = listOf(MOVE_TO_ENVELOPE, "Изменить сумму").map { it in texts() }
 
         // Check
         assertEquals(expected, actual)
@@ -415,9 +496,8 @@ class EnvelopeEditCloseTest {
     @Test
     fun `WHEN a move with a typed amount is dismissed EXPECT the question`() {
         // Prepare
-        typed()
-        activate("Доступно после правки")
-        activate("Перевести")
+        shown(card = true)
+        activate(MOVE_TO_ENVELOPE)
         activate("Свободные")
         val expected = true to true
 
@@ -431,11 +511,10 @@ class EnvelopeEditCloseTest {
     }
 
     @Test
-    fun `WHEN a move is saved over the edit EXPECT both sheets closed`() {
+    fun `WHEN a move opened from a card is saved EXPECT both sheets closed and the money moved`() {
         // Prepare
-        typed()
-        activate("Доступно после правки")
-        activate("Перевести")
+        shown(card = true)
+        activate(MOVE_TO_ENVELOPE)
         activate("Свободные")
         activate("5")
         val expected = Triple(false, false, 99_500L)
@@ -443,7 +522,7 @@ class EnvelopeEditCloseTest {
         // Do
         press("Перевести")
         frames()
-        val actual = Triple(texts().contains("Сумма перевода"), texts().contains("Доступно после правки"), allocated())
+        val actual = Triple(texts().contains("Сумма перевода"), texts().contains("Осталось с ноября"), allocated())
 
         // Check
         assertEquals(expected, actual)

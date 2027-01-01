@@ -1,16 +1,29 @@
 package app.moneta.feature.budget.ios
 
+import kotlinx.datetime.minusMonth
+import app.moneta.feature.budget.ui.wasText
+import app.moneta.feature.budget.ui.moveWarningText
+import app.moneta.feature.budget.ui.moveTitle
+import app.moneta.feature.budget.ui.freePlate
+import app.moneta.feature.budget.ui.amountTitle
+import app.moneta.feature.budget.ui.allocatedLabel
+import app.moneta.feature.budget.ui.MOVE_AMOUNT_LABEL
+import app.moneta.feature.budget.state.rowsOf
+import app.moneta.feature.budget.state.lastMonth
+import app.moneta.feature.budget.state.LastMonth
+import app.moneta.feature.budget.state.EditChipKind
+import app.moneta.core.designsystem.content.freeLabel
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import app.moneta.core.designsystem.component.KeypadKey
-import app.moneta.core.designsystem.format.RuDates
 import app.moneta.core.designsystem.ios.Haptics
 import app.moneta.core.designsystem.ios.IosKeypad
 import app.moneta.core.designsystem.theme.CategoryColor
 import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.money.CurrencyMinorUnits
 import app.moneta.core.model.money.Money
+import app.moneta.core.model.money.sum
 import app.moneta.feature.budget.state.AllocateEditor
 import app.moneta.feature.budget.state.AllocationInput
 import app.moneta.feature.budget.state.AssignViewModel
@@ -20,12 +33,13 @@ import app.moneta.feature.budget.state.EnvelopeEditor
 import app.moneta.feature.budget.state.EnvelopeMove
 import app.moneta.feature.budget.state.EnvelopeMover
 import app.moneta.feature.budget.state.EnvelopeUi
-import app.moneta.feature.budget.state.MoveChipKind
 import app.moneta.feature.budget.state.MoveEnd
 import app.moneta.feature.budget.state.MoveEndUi
-import app.moneta.feature.budget.state.QuickKind
+import app.moneta.feature.budget.state.MoveIntent
+import app.moneta.feature.budget.ui.FREE_TITLE
+import app.moneta.feature.budget.ui.minusOf
+import app.moneta.feature.budget.ui.overspentTitle
 import app.moneta.feature.budget.state.over
-import app.moneta.feature.budget.state.quickAmountsOf
 import app.moneta.feature.budget.ui.AmountExpression
 import app.moneta.feature.budget.ui.expectedSheetTitle
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -51,33 +65,34 @@ internal class IosListPage(private val models: BudgetModels, private val place: 
     }
 
     private fun title(state: BudgetUiState.Ready): String = when (place) {
-        IosBudgetPlace.Overspent -> "Перерасход"
+        IosBudgetPlace.Overspent ->
+            overspentTitle(state.overspent.map { minusOf(it, state.mainCurrency) }.sum(state.mainCurrency))
         IosBudgetPlace.Expected -> expectedSheetTitle(state.month)
-        else -> "${state.free?.total?.let { FreeUi(it).label }.orEmpty()} · ${RuDates.nominative(state.month)}"
+        else -> FREE_TITLE
     }
 
-    private val actions = detailsActions(models, host, inSheet = true)
+    private val actions = detailsActions(models, host, overAmount = false)
 
     override val controller: UIViewController = content(sheet = true) {
         val state by models.month.state.collectAsState()
         val ready = state as? BudgetUiState.Ready ?: return@content
         val items = remember(ready) {
             when (place) {
-                IosBudgetPlace.Overspent -> overspentItems(ready, host::open)
+                IosBudgetPlace.Overspent -> overspentItems(ready, host::open) { models.writes.coverAll(ready.month) }
                 IosBudgetPlace.Expected -> expectedItems(ready, actions)
-                else -> freeItems(ready)
+                else -> freeItems(ready, host::openOperation)
             }
         }
         BudgetList(link, items)
     }
 }
 
-private fun detailsActions(models: BudgetModels, host: IosBudgetNavigator, inSheet: Boolean) = DetailsActions(
-    inSheet = inSheet,
+private fun detailsActions(models: BudgetModels, host: IosBudgetNavigator, overAmount: Boolean) = DetailsActions(
+    overAmount = overAmount,
     open = host::open,
     operation = host::openOperation,
     payment = { rule, date -> host.openPayment(rule, date.toString()) },
-    release = { envelope -> models.writes.release(envelope.categoryId, envelope.name) },
+    release = { id, name -> models.writes.release(id, name) },
 )
 
 /** «Подробнее»: an envelope or a group. */
@@ -128,7 +143,8 @@ internal class IosEnvelopePage(private val models: BudgetModels, private val id:
                 val ready = state as? BudgetUiState.Ready ?: return@collect
                 val envelope = envelopeOf(ready)
                 if (envelope == null || ready.free == null || ready.month != month) return@collect host.leave()
-                show(IosBudgetBar(envelope.name, edited(envelope, typing), canSave = true, typing.saving, keypadVisible = true))
+                val title = amountTitle(envelope.name, ready.month)
+                show(IosBudgetBar(title, edited(envelope, typing), canSave = true, typing.saving, keypadVisible = true))
             }
         }
     }
@@ -153,59 +169,38 @@ internal class IosEnvelopePage(private val models: BudgetModels, private val id:
         models.writes.write(id, envelope.name, month ?: return, AllocationInput.Set(minor)) { written -> finish(written, typing, host) }
     }
 
-    private fun form(state: BudgetUiState.Ready, envelope: EnvelopeUi, typing: Typing, current: YearMonth): EnvelopeFormUi {
+    private fun form(state: BudgetUiState.Ready, envelope: EnvelopeUi, typing: Typing): EnvelopeFormUi {
         val free = requireNotNull(state.free).total
         val digits = CurrencyMinorUnits.of(free.currency)
         val uncovered = state.groups.firstOrNull { it.categoryId == id }?.uncoveredTotal ?: Money.zero(free.currency)
-        val figures = EnvelopeEditFigures.of(envelope, free, childrenUncovered = uncovered)
+        val lastMonth = rowsOf(state).firstOrNull { it.categoryId == id }?.lastMonth ?: LastMonth()
+        val figures = EnvelopeEditFigures.of(envelope, free, lastMonth, uncovered)
         val text = typing.text ?: AllocateEditor.seed(figures.was, digits)
-        val minor = AllocateEditor.valueToSave(text, digits) ?: figures.was.amountMinor
-        val after = EnvelopeEditor.availableAfter(figures, minor)
-        val over = after.amountMinor < 0
-        val left = after.shown()
+        val valueMinor = AllocateEditor.valueToSave(text, digits)
+        val minor = valueMinor ?: figures.was.amountMinor
+        val previousMonth = state.month.minusMonth()
         return EnvelopeFormUi(
-            caption = "Распределено на ${RuDates.nominative(state.month)}",
-            amount = TypedUi(AmountExpression(text, digits).display(), free.currency),
-            free = FreeUi(EnvelopeEditor.freeEffect(figures, minor).after),
-            chips = quickAmountsOf(state, id, current).mapNotNull { quick ->
-                val label = when (quick.kind) {
-                    QuickKind.Cover -> "Покрыть"
-                    QuickKind.LastAllocated, QuickKind.LastSpent -> quick.label
-                    QuickKind.CloseFreeMinus -> "Закрыть нехватку"
-                    QuickKind.Usual, QuickKind.ReturnRest -> return@mapNotNull null
-                }
-                val value = quick.input.over(figures.was, free.currency)
-                if (value.amountMinor == minor) return@mapNotNull null
-                ChipUi("$label: ${AllocateEditor.plain(quick.amount)}") {
-                    type { offer(value) }
+            amount = AmountUi(allocatedLabel(state.month), wasText(figures.was), AmountExpression(text, digits).display(), free.currency),
+            chips = EnvelopeEditor.chips(figures, previousMonth, valueMinor).map { chip ->
+                ChipUi(chip.label, "undo".takeIf { chip.kind == EditChipKind.AsWas }) {
+                    type { offer(chip.value) }
                     Haptics.selection()
                 }
             },
-            left = LineUi(
-                "Останется в конверте",
-                left,
-                phrase(if (over) "Перерасход в конверте ${(-after).shown()}" else "Останется в конверте $left"),
-                valueTone = if (over) Tone.Over else Tone.Plain,
-                valueBold = true,
-                alarm = over,
-                chevron = true,
-                onClick = { host.open(IosBudgetStep.details(id)) },
-            ),
-            buttons = listOfNotNull(
-                ButtonUi("Перевести") { host.open(IosBudgetStep.move(id)) }.takeIf { canMove(envelope) },
-                ButtonUi("Записать трату") { host.newExpense(id.value.toString()) }.takeIf { state.month == current && !envelope.archived },
-            ),
+            plate = freePlate(EnvelopeEditor.freeEffect(figures, minor)),
+            formula = EnvelopeEditor.formula(figures, minor, previousMonth),
+            available = EnvelopeEditor.availableAfter(figures, minor),
+            open = { host.open(IosBudgetStep.details(id)) },
         )
     }
 
     override val controller: UIViewController = content(sheet = true) {
         val state by models.month.state.collectAsState()
-        val current by models.current.collectAsState()
         val now by typing.collectAsState()
         val ready = state as? BudgetUiState.Ready ?: return@content
         val envelope = envelopeOf(ready) ?: return@content
         if (ready.free == null) return@content
-        EnvelopeForm(link, form(ready, envelope, now, current))
+        EnvelopeForm(link, form(ready, envelope, now))
     }
 
     override val keypad: UIViewController = keys {
@@ -230,9 +225,16 @@ private fun finish(written: Boolean, typing: MutableStateFlow<Typing>, host: Ios
 }
 
 /** «Перевод» between envelopes and «Свободно»; the ends are chosen on a list pushed over it. */
-internal class IosMovePage(private val models: BudgetModels, id: CategoryId, private val host: IosBudgetNavigator) : IosBudgetPage() {
+internal class IosMovePage(
+    private val models: BudgetModels,
+    id: CategoryId,
+    intent: MoveIntent,
+    fromFree: Boolean,
+    private val host: IosBudgetNavigator,
+) : IosBudgetPage() {
     private val month: YearMonth? = models.ready?.month
-    private val move = MutableStateFlow(models.ready?.let { openedMove(it, id) })
+    // The ends are chosen on a list pushed over the form, none is open at once.
+    private val move = MutableStateFlow(models.ready?.let { EnvelopeMover.open(it, id, intent, fromFree).copy(picking = null) })
     private val typing = MutableStateFlow(Typing())
 
     init {
@@ -242,7 +244,7 @@ internal class IosMovePage(private val models: BudgetModels, id: CategoryId, pri
                 if (move == null || ready.month != month) return@collect host.leave()
                 show(
                     IosBudgetBar(
-                        "Перевод",
+                        moveTitle(ready.month),
                         edited = EnvelopeMover.typed(move, ready.mainCurrency),
                         canSave = canSave(ready, move),
                         saving = typing.saving,
@@ -278,16 +280,16 @@ internal class IosMovePage(private val models: BudgetModels, id: CategoryId, pri
         val to = EnvelopeMover.find(ends, now.to)
         val amount = EnvelopeMover.amountOf(now.text, currency) ?: Money.zero(currency)
         return MoveFormUi(
-            amount = TypedUi(AmountExpression(now.text, digits).display(), currency),
-            chips = EnvelopeMover.chips(from, to).filter { it.value != amount }.map { chip ->
-                val label = if (chip.kind == MoveChipKind.CoverOverspending) "Перерасход" else "Всё"
-                ChipUi("$label: ${AllocateEditor.plain(chip.value)}") {
+            from = side("Откуда", from, from?.let { it.available - amount }, IosBudgetPlace.MoveFrom),
+            to = side("Куда", to, to?.let { EnvelopeMover.receiverAfter(it, amount) }, IosBudgetPlace.MoveTo),
+            amount = AmountUi(MOVE_AMOUNT_LABEL, null, AmountExpression(now.text, digits).display(), currency),
+            chips = EnvelopeMover.chips(from, to).map { chip ->
+                ChipUi(chip.label) {
                     change { it.copy(text = AllocateEditor.seed(chip.value, digits), fresh = true) }
                     Haptics.selection()
                 }
             },
-            from = side("Откуда", from, from?.let { it.available - amount }, IosBudgetPlace.MoveFrom),
-            to = side("Куда", to, to?.let { EnvelopeMover.receiverAfter(it, amount) }, IosBudgetPlace.MoveTo),
+            warning = EnvelopeMover.warning(from, EnvelopeMover.amountOf(now.text, currency))?.let { moveWarningText(it, state.month) },
             swap = {
                 change { it.copy(from = it.to, to = it.from) }
                 Haptics.selection()
@@ -295,23 +297,8 @@ internal class IosMovePage(private val models: BudgetModels, id: CategoryId, pri
         )
     }
 
-    private fun side(label: String, end: MoveEndUi?, after: Money?, place: IosBudgetPlace): LineUi {
-        val over = after != null && after.amountMinor < 0
-        val name = end?.let(::nameOf) ?: "Выбрать"
-        val value = after?.shown().orEmpty()
-        return LineUi(
-            title = name,
-            value = value,
-            spoken = phrase("$label: $name", if (value.isEmpty()) null else "станет $value"),
-            overline = label,
-            sign = end?.let(::signOf) ?: RowSign("add", tone = Tone.Tint),
-            titleTone = if (end == null) Tone.Tint else Tone.Plain,
-            valueTone = if (over) Tone.Over else Tone.Quiet,
-            alarm = over,
-            chevron = true,
-            onClick = { host.open(IosBudgetStep(place)) },
-        )
-    }
+    private fun side(label: String, end: MoveEndUi?, after: Money?, place: IosBudgetPlace) =
+        MoveSideUi(label, end, after) { host.open(IosBudgetStep(place)) }
 
     override val controller: UIViewController = content(sheet = true) {
         val state by models.month.state.collectAsState()
@@ -355,7 +342,6 @@ internal class IosMovePage(private val models: BudgetModels, id: CategoryId, pri
                     spoken = phrase(nameOf(choice), value, "выбрано".takeIf { choice.end == chosen }),
                     sign = signOf(choice),
                     valueTone = if (over) Tone.Over else Tone.Quiet,
-                    alarm = over,
                     checked = choice.end == chosen,
                     onClick = {
                         change { if (from) it.copy(from = choice.end) else it.copy(to = choice.end) }
@@ -401,16 +387,6 @@ internal class IosMovePage(private val models: BudgetModels, id: CategoryId, pri
     }
 }
 
-/** An envelope in the red gets what it lacks, from «Свободно» if there is enough; another one is the source, if it can be. */
-internal fun openedMove(state: BudgetUiState.Ready, id: CategoryId): EnvelopeMove {
-    val end = EnvelopeMover.find(EnvelopeMover.ends(state), MoveEnd.Envelope(id))
-    val need = end?.let(EnvelopeMover::overspending)?.takeIf { it.amountMinor > 0 }
-    val free = state.free?.total?.amountMinor ?: 0
-    val opened = EnvelopeMover.open(state, id, need)
-    val from = if (need != null) MoveEnd.Free.takeIf { free >= need.amountMinor } else end?.end
-    return opened.copy(from = from, picking = null)
-}
-
 /** Both ends are still there and the amount is typed. */
 internal fun canSave(state: BudgetUiState.Ready, move: EnvelopeMove): Boolean {
     val ends = EnvelopeMover.ends(state)
@@ -419,7 +395,7 @@ internal fun canSave(state: BudgetUiState.Ready, move: EnvelopeMove): Boolean {
     )
 }
 
-private fun nameOf(end: MoveEndUi): String = end.envelope?.name ?: "Свободно"
+private fun nameOf(end: MoveEndUi): String = end.name
 
 private fun signOf(end: MoveEndUi): RowSign = end.envelope?.visual?.sign() ?: RowSign("account_balance_wallet", CategoryColor.entries.first())
 
@@ -434,15 +410,19 @@ internal class IosAssignPage(private val models: BudgetModels, private val host:
         scope.launch { form.messages.collect(host::showMessage) }
         scope.launch {
             combine(form.state, typing) { state, typing -> state to typing }.collect { (state, typing) ->
-                val free = state?.budget?.free?.let(::FreeUi)
+                val free = state?.budget?.free
                 show(
                     IosBudgetBar(
-                        "Распределить",
+                        amountTitle("Распределить", month),
                         edited = state?.changed == true,
                         canSave = state != null,
                         saving = typing.saving,
                         keypadVisible = state?.keypadShown != false,
-                        free = free?.let { IosFreeBar(it.label, it.amount, it.short, phrase("${it.label} ${it.amount}")) },
+                        free = free?.let {
+                            val label = freeLabel(it)
+                            val amount = it.shown()
+                            IosFreeBar(label, amount, it.amountMinor < 0, it.isZero, phrase("$label $amount"))
+                        },
                     ),
                 )
             }
@@ -459,6 +439,10 @@ internal class IosAssignPage(private val models: BudgetModels, private val host:
 
     private val actions = AssignActions(
         focus = { row -> edit { focus(row.categoryId) } },
+        fill = { amount ->
+            edit { offer(amount) }
+            Haptics.selection()
+        },
         lastMonth = { edit { fillAsLastMonth() } },
         cover = { edit { coverAll() } },
         addCategory = { if (!typing.value.saving) host.addCategory() },

@@ -6,13 +6,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
@@ -107,9 +105,9 @@ fun TypedAmountLine(value: String, symbol: String?, empty: Boolean, spoken: Stri
     }
 }
 
-/** A quick amount under the typed one, or a quick action over a list. */
+/** A quick amount under the typed one, or a quick action over a list; [symbol] — a sign before the words. */
 @Composable
-fun QuickChip(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, filled: Boolean = false) {
+fun QuickChip(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, filled: Boolean = false, symbol: String? = null) {
     val colors = IosTheme.colors
     val height = if (IosTheme.type.large) 44.dp else 36.dp
     Box(
@@ -127,16 +125,12 @@ fun QuickChip(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, 
             // Half of the least height: a chip of two lines keeps the corners of one.
             Modifier.clip(RoundedCornerShape(height / 2)).background(if (filled) colors.fill else colors.cell).heightIn(min = height).padding(horizontal = 13.dp, vertical = 6.dp),
             contentAlignment = Alignment.Center,
-        ) { IosText(text, IosTheme.type.subheadline.tabular(), if (enabled) colors.label else colors.tertiary) }
-    }
-}
-
-/** How much is left, [part] of one; not read by VoiceOver, the row says it in words. */
-@Composable
-fun LevelBar(part: Float, over: Boolean, modifier: Modifier = Modifier) {
-    val colors = IosTheme.colors
-    Box(modifier.fillMaxWidth().height(4.dp).clip(CircleShape).background(colors.fill)) {
-        Box(Modifier.fillMaxWidth(if (over) 1f else part.coerceIn(0f, 1f)).fillMaxHeight().background(if (over) colors.red else colors.tint))
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (symbol != null) MtIcon(symbol, size = 16.dp, tint = colors.secondary)
+                IosText(text, IosTheme.type.subheadline.tabular(), if (enabled) colors.label else colors.tertiary)
+            }
+        }
     }
 }
 
@@ -146,9 +140,9 @@ val ScrollLink.bars: Float get() = topInset + bottomInset
 /**
  * Moves the list of [LinkedList] so that the item at [index] is seen whole, [margin] points away from the bars; does nothing
  * when it is. [fromTop] — nobody has scrolled the list yet: it stands at its top if the item is seen there. The heights of the
- * rows above may be estimates, so the place is right to a row. [onEdge] — the bar at the bottom cuts no item.
+ * rows above may be estimates, so the place is right to a row.
  */
-fun ScrollLink.reveal(index: Int, state: LazyListState, density: Density, fromTop: Boolean = false, margin: Float = 8f, onEdge: Boolean = false) {
+fun ScrollLink.reveal(index: Int, state: LazyListState, density: Density, fromTop: Boolean = false, margin: Float = 8f) {
     if (index !in 0 until heights.size) return
     val viewport = state.layoutInfo.viewportSize.height / density.density
     if (viewport <= 0f) return
@@ -162,15 +156,41 @@ fun ScrollLink.reveal(index: Int, state: LazyListState, density: Density, fromTo
         else -> now
     }
     val end = (heights.total - room).coerceAtLeast(0.0).toFloat()
-    val near = target.coerceIn(0f, end)
-    val place = if (onEdge) heights.placeOnEdge(index, room, near) else near
+    val place = target.coerceIn(0f, end)
     if (place != offset) onScrollRequest(place.toDouble(), !fromTop)
 }
 
-/** See [HeightIndex.growth]; the room is what the bars leave of the list. */
-fun ScrollLink.growth(state: LazyListState, density: Density, now: Float, limits: ClosedFloatingPointRange<Float>, grows: (Int) -> Boolean): Float? {
+/** Whether the items from [from] to [to] fit together in what the bars leave of the list. */
+fun ScrollLink.holds(state: LazyListState, density: Density, from: Int, to: Int): Boolean {
+    if (from < 0 || to !in from until heights.size) return false
     val viewport = state.layoutInfo.viewportSize.height / density.density
-    return if (viewport <= 0f) null else heights.growth(viewport - bars, now, limits, grows)
+    return heights.top(to + 1) - heights.top(from) <= viewport - bars
+}
+
+/** See [HeightIndex.fit]; the room is what the bars leave of the list. */
+fun ScrollLink.fit(
+    state: LazyListState,
+    density: Density,
+    last: Int,
+    grown: Float,
+    spread: Float,
+    maxGrow: Float,
+    maxSpread: Float,
+    grows: (Int) -> Boolean,
+    spreads: (Int) -> Boolean,
+    free: (Int) -> Boolean,
+): EdgeFit? {
+    val viewport = state.layoutInfo.viewportSize.height / density.density
+    if (viewport <= 0f || last !in 0 until heights.size) return null
+    return heights.fit(viewport - bars, last, grown, spread, maxGrow, maxSpread, grows, spreads, free)
+}
+
+/** Moves the list to where the keypad cuts no item, see [HeightIndex.rest]; [fromTop] — from its top, without a move to see. */
+fun ScrollLink.rest(state: LazyListState, density: Density, focused: Int, last: Int, fromTop: Boolean, free: (Int) -> Boolean) {
+    val viewport = state.layoutInfo.viewportSize.height / density.density
+    if (viewport <= 0f || last !in 0 until heights.size) return
+    val place = heights.rest(viewport - bars, focused, last, if (fromTop) 0f else offset, free) ?: return
+    if (place != offset) onScrollRequest(place.toDouble(), !fromTop)
 }
 
 /** The five largest sizes of the system: a row has no room for anything beside its text. */

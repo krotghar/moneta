@@ -1,5 +1,8 @@
 package app.moneta.feature.budget.state
 
+import app.moneta.core.model.operation.OperationDetails
+import app.moneta.core.model.operation.OperationInput
+import app.moneta.core.model.repository.OperationRepository
 import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import app.moneta.core.budget.BudgetService
@@ -208,6 +211,49 @@ class BudgetTableViewModelTest {
         // Do
         undo.undoLast()
         val actual = budget.observeAllocations(november, november).first().associate { it.categoryId to it.amount.amountMinor }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a written amount was changed by hand after EXPECT undo to refuse it and keep the hand one`() = runTest(dispatcher) {
+        // Prepare
+        settings.setMainCurrency(AMD)
+        settings.setBudgetStartMonth(october)
+        val food = categories.create(foodInput)
+        val viewModel = BudgetTableViewModel(service, categories, undo)
+        viewModel.write(food, "Food", november, AllocationInput.Set(500))
+        advanceUntilIdle()
+        service.setAllocated(food, november, Money(700, AMD))
+        val expected = true to 700L
+
+        // Do
+        undo.undoLast()
+        val refused = undo.notice.value?.text == "Не вернуть: конверт с тех пор изменили"
+        val stored = budget.observeAllocations(november, november).first().single().amount.amountMinor
+        val actual = refused to stored
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN covering from a narrow window finds no free money EXPECT it said to that window`() = runTest(dispatcher) {
+        // Prepare
+        settings.setMainCurrency(AMD)
+        settings.setBudgetStartMonth(october)
+        val food = categories.create(foodInput)
+        val card = accounts.create(AccountInput("Card", AccountType.CARD, AMD, true, false, 0, LocalDate(2026, 1, 1), null))
+        val spent = OperationInput(LocalDate(2026, 11, 5), OperationDetails.Expense(card, 1_000, food, null), null, emptySet())
+        application.koin.get<OperationRepository>().create(spent)
+        val viewModel = BudgetTableViewModel(service, categories, undo)
+        val expected = "Свободных денег нет — покрывать нечем"
+
+        // Do
+        viewModel.coverAll(november, onPhone = true)
+        advanceUntilIdle()
+        val actual = viewModel.phoneMessages.first()
 
         // Check
         assertEquals(expected, actual)

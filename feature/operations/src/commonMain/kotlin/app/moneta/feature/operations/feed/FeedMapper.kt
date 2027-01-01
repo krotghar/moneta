@@ -3,6 +3,7 @@ package app.moneta.feature.operations.feed
 import app.moneta.core.designsystem.component.AmountKind
 import app.moneta.core.designsystem.content.OperationMark
 import app.moneta.core.designsystem.content.OperationRowUi
+import app.moneta.core.designsystem.content.secondSum
 import app.moneta.core.designsystem.content.PlannedRowUiContent
 import app.moneta.core.designsystem.component.OperationAvatar
 import app.moneta.core.designsystem.component.TagLabel
@@ -79,7 +80,7 @@ internal data class FeedRow(
         amount = amount,
         amountKind = amountKind,
         mark = mark,
-        second = secondary?.let { "$secondaryPrefix\u00A0${formatAmount(it, AmountSign.Auto, wholeUnits = secondaryPrefix == "≈")}" },
+        second = secondary?.let { secondSum(it, exact = secondaryPrefix == "→") },
         tags = tags,
         reconciled = reconciled,
         alert = alert,

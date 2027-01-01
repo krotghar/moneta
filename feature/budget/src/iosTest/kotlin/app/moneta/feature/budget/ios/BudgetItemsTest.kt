@@ -7,6 +7,7 @@ import app.moneta.core.budget.Envelope
 import app.moneta.core.budget.Figure
 import app.moneta.core.budget.ReferenceEnvelope
 import app.moneta.core.designsystem.component.KeypadKey
+import app.moneta.core.designsystem.content.freeLabel
 import app.moneta.core.model.account.AccountId
 import app.moneta.core.model.category.Category
 import app.moneta.core.model.category.CategoryId
@@ -21,6 +22,7 @@ import app.moneta.feature.budget.state.BudgetUiMapper
 import app.moneta.feature.budget.state.BudgetUiState
 import app.moneta.feature.budget.state.EnvelopeMove
 import app.moneta.feature.budget.state.MoveEnd
+import app.moneta.feature.budget.state.MoveIntent
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.YearMonth
 import kotlin.test.Test
@@ -74,16 +76,23 @@ private val ordinary = month(1_000, envelope(food, 500, 0), envelope(cafe, 100, 
 
 class BudgetItemsTest {
     private val opened = mutableListOf<IosBudgetStep>()
-    private val month = MonthActions(opened::add, {}, {}, {}, {}, {})
-    private val details = DetailsActions(inSheet = false, opened::add, {}, { _, _ -> }, {})
+    private val called = mutableListOf<String>()
+    private val month = MonthActions(
+        opened::add, {}, {}, {}, {}, {}, { called += "toggle" }, { called += "categories" }, { called += "currency" },
+    )
+    private val details = DetailsActions(overAmount = false, opened::add, {}, { _, _ -> }, { _, _ -> })
 
     /** The items as they are read: a title, or a title with a value. */
     private fun List<BudgetItem>.read(): List<String> = mapNotNull { item ->
         when (item) {
             is BudgetItem.Line -> "${item.ui.title} ${item.ui.value}".trim()
-            is BudgetItem.Envelope -> "${item.ui.title} ${item.ui.value}"
+            is BudgetItem.Envelope -> "${item.row.title} ${item.row.amount.shown()}"
             is BudgetItem.Header -> "# ${item.title} ${item.total.orEmpty()}".trim()
-            is BudgetItem.Free -> "${item.label} ${item.amount} [${item.button.title}]"
+            is BudgetItem.Free -> "${item.amount.shown()} [${item.action?.title}]"
+            is BudgetItem.Alert -> "! ${item.title} ${item.subtitle.orEmpty()}".trim() + item.button?.let { " [${it.title}]" }.orEmpty()
+            is BudgetItem.Link -> item.title
+            is BudgetItem.Sums -> (item.lines + item.total).joinToString("; ") { "${it.label} ${it.amount}" }
+            is BudgetItem.Operation -> "${item.row.title} ${item.row.subtitle}"
             is BudgetItem.Hero -> "${item.label.orEmpty()} ${item.amount}".trim()
             is BudgetItem.Toggle -> item.title
             is BudgetItem.Buttons -> item.buttons.joinToString(" ") { "[${it.title}]" }
@@ -93,14 +102,69 @@ class BudgetItemsTest {
     }
 
     @Test
-    fun `WHEN month shown EXPECT groups titled and categories without a group in one card`() {
+    fun `WHEN month shown EXPECT a group as a row with its envelopes under it and a single one by itself`() {
+        // Prepare
+        val expected = listOf("1 000 ֏ [Распределить]", "Еда 540 ֏", "Кафе 40 ֏", "Книги 15 ֏", "Кот 50 ֏", "Новая категория", "Изменить категории")
+
+        // Do
+        val actual = monthItems(ordinary, december, quietOpen = false, emptySet(), month).read()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN month shown EXPECT the group and its envelope in one card and the others apart`() {
         // Prepare
         val expected = listOf(
-            "Свободно 1 000 ֏ [Распределить]", "# Еда 540 ֏", "Кафе 40 ֏", "Книги 15 ֏", "Кот 50 ֏", "Новая категория",
+            Triple(EnvelopeKind.Group, true, false), Triple(EnvelopeKind.Child, false, true),
+            Triple(EnvelopeKind.Plain, true, true), Triple(EnvelopeKind.Plain, true, true),
         )
 
         // Do
-        val actual = monthItems(ordinary, december, quietOpen = false, month).read()
+        val actual = monthItems(ordinary, december, quietOpen = false, emptySet(), month).filterIsInstance<BudgetItem.Envelope>()
+            .map { Triple(it.kind, it.place.first, it.place.last) }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a group is folded EXPECT its row alone`() {
+        // Prepare
+        val expected = listOf("Еда", "Книги", "Кот") to false
+
+        // Do
+        val rows = monthItems(ordinary, december, quietOpen = false, setOf(food), month).filterIsInstance<BudgetItem.Envelope>()
+        val actual = rows.map { it.row.title } to rows.first().expanded
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the arrow of a group is pressed EXPECT it folded and nothing opened`() {
+        // Prepare
+        val expected = listOf("toggle") to emptyList<IosBudgetStep>()
+        val group = monthItems(ordinary, december, quietOpen = false, emptySet(), month).filterIsInstance<BudgetItem.Envelope>().first()
+
+        // Do
+        group.onToggle()
+        val actual = called.toList() to opened.toList()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the link to the categories is pressed EXPECT them opened`() {
+        // Prepare
+        val expected = listOf("categories")
+        val link = monthItems(ordinary, december, quietOpen = false, emptySet(), month).filterIsInstance<BudgetItem.Link>().last()
+
+        // Do
+        link.onClick()
+        val actual = called.toList()
 
         // Check
         assertEquals(expected, actual)
@@ -115,7 +179,7 @@ class BudgetItemsTest {
         val expected = "8 000 ֏"
 
         // Do
-        val actual = monthItems(state, december, quietOpen = false, month).filterIsInstance<BudgetItem.Totals>().single().totals.toMap()["Потрачено"]
+        val actual = monthItems(state, december, quietOpen = false, emptySet(), month).filterIsInstance<BudgetItem.Totals>().single().totals.toMap()["Потрачено"]
 
         // Check
         assertEquals(expected, actual?.replace("\u2006\u2060", " ")?.replace('\u00A0', ' '))
@@ -124,25 +188,25 @@ class BudgetItemsTest {
     @Test
     fun `WHEN more is allocated than there is EXPECT the lack without a minus`() {
         // Prepare
-        val expected = "Не хватает 700 ֏ [Уменьшить]"
+        val expected = "\u2212700 ֏ [Уменьшить суммы]"
 
         // Do
-        val actual = monthItems(month(-700), december, quietOpen = false, month).read().first()
+        val actual = monthItems(month(-700), december, quietOpen = false, emptySet(), month).read().first()
 
         // Check
         assertEquals(expected, actual)
     }
 
     @Test
-    fun `WHEN one envelope is over EXPECT its row to open the amount and the button the move`() {
+    fun `WHEN one envelope is over EXPECT its plate to open it and the button the move`() {
         // Prepare
         val state = month(1_000, envelope(cat, 50, 80))
-        val expected = listOf(IosBudgetStep.envelope(cat), IosBudgetStep.move(cat))
-        val row = monthItems(state, december, quietOpen = false, month).filterIsInstance<BudgetItem.Line>().first { it.key == "over" }.ui
+        val expected = listOf(IosBudgetStep.details(cat), IosBudgetStep.move(cat, MoveIntent.Cover))
+        val plate = monthItems(state, december, quietOpen = false, emptySet(), month).filterIsInstance<BudgetItem.Alert>().first { it.key == "over" }
 
         // Do
-        row.onClick!!()
-        row.button!!.run()
+        plate.onClick!!()
+        plate.button!!.run()
         val actual = opened.toList()
 
         // Check
@@ -150,44 +214,48 @@ class BudgetItemsTest {
     }
 
     @Test
-    fun `WHEN several envelopes are over EXPECT their number and sum in one row`() {
+    fun `WHEN several envelopes are over EXPECT their sum and number in one plate`() {
         // Prepare
         val state = month(1_000, envelope(cat, 50, 80), envelope(books, 0, 5))
-        val expected = "Перерасход · 2 конверта, 35 драмов"
+        val expected = "! Перерасход · 35 ֏ 2 конверта [Покрыть]"
 
         // Do
-        val actual = monthItems(state, december, quietOpen = false, month).filterIsInstance<BudgetItem.Line>().first { it.key == "over" }.ui.spoken.replace('\u00A0', ' ')
+        val actual = monthItems(state, december, quietOpen = false, emptySet(), month).read()[1]
 
         // Check
         assertEquals(expected, actual)
     }
 
     @Test
-    fun `WHEN group covered an envelope EXPECT it said in the row and in the breakdown of both`() {
+    fun `WHEN group covered an envelope EXPECT it said in the row and in both cards`() {
         // Prepare
         val state = month(
             0,
             envelope(food, 500, 0, BreakdownLine.CoveredChildLine(food, cafe, december, drams(-30))),
             envelope(cafe, 100, 130, BreakdownLine.CoveredFromGroupLine(cafe, food, december, drams(30))),
         )
-        val expected = listOf("покрыто родителем 30 ֏", "Покрыто родителем +30 ֏", "Покрыли перерасход −30 ֏")
+        val expected = listOf("перерасход 30 ֏ покрыт родителем", "Покрыто родителем +30 ֏", "покрыл перерасход · 30 ֏")
 
         // Do
-        val row = monthItems(state, december, quietOpen = false, month).filterIsInstance<BudgetItem.Envelope>().single { it.ui.title == "Кафе" }.ui.subtitle
-        val actual = listOf(row.replace('\u00A0', ' ')) +
-            detailsItems(state, cafe, december, details).read().filter { it.startsWith("Покрыт") || it.startsWith("Покрыл") } +
-            detailsItems(state, food, december, details).read().filter { it.startsWith("Покрыт") || it.startsWith("Покрыл") }
+        val row = monthItems(state, december, quietOpen = false, emptySet(), month).filterIsInstance<BudgetItem.Envelope>()
+            .single { it.row.title == "Кафе" }.row.note?.text.orEmpty()
+        val covered = detailsItems(state, cafe, december, details).filterIsInstance<BudgetItem.Sums>().single().lines
+            .single { it.label == "Покрыто родителем" }
+        val gave = detailsItems(state, food, december, details).filterIsInstance<BudgetItem.Noted>().single().note.text
+        val actual = listOf(row, "${covered.label} ${covered.amount}", gave).map { it.replace("\u2006\u2060", " ").replace('\u00A0', ' ') }
 
         // Check
         assertEquals(expected, actual)
     }
 
     @Test
-    fun `WHEN group opened EXPECT its envelopes then its own money and all the operations`() {
+    fun `WHEN group opened EXPECT its sum with lines and actions and subcategories and operations`() {
         // Prepare
         val expected = listOf(
-            "Осталось на декабрь 540 ֏", "[Перевести] [Изменить сумму]", "Кафе 40 ֏",
-            "# Свои деньги группы 500 ֏", "Осталось с ноября 0 ֏", "Распределено +500 ֏", "Потрачено 0 ֏", "# Операции", "Кафе −60 ֏",
+            "Группа 540 ֏",
+            "Осталось с ноября 0 ֏; Распределено на группу +500 ֏; Распределено в подкатегории +100 ֏; Потрачено \u221260 ֏; Доступно 540 ֏",
+            "Изменить сумму", "Взять из другого конверта", "Перевести в другой конверт",
+            "# Подкатегории", "Кафе 40 ֏", "# 1 операция в декабре", "Кафе 1 дек",
         )
 
         // Do
@@ -198,28 +266,53 @@ class BudgetItemsTest {
     }
 
     @Test
-    fun `WHEN the group itself has nothing EXPECT no word of its own money and the uncovered minus still there`() {
+    fun `WHEN a subcategory is not covered EXPECT the warning and covering first`() {
         // Prepare
         val state = month(1_000, envelope(food, 0, 0), envelope(cafe, 100, 130))
-        val expected = listOf("Перерасход 30 ֏", "[Покрыть] [Изменить сумму]", "Кафе −30 ֏", "# Операции", "Кафе −130 ֏")
+        val expected = listOf(
+            "! Если не покрыть до конца декабря, 30 ֏ спишутся из Свободных января.", "[Покрыть из Свободных · 30]",
+            "Взять из другого конверта", "Изменить сумму",
+        )
 
         // Do
         val actual = detailsItems(state, food, december, details).read()
+            .filter { it.startsWith("!") || it.startsWith("[") || it.startsWith("Взять") || it.startsWith("Изменить") }
 
         // Check
         assertEquals(expected, actual)
     }
 
     @Test
-    fun `WHEN breakdown lies over a form EXPECT no buttons and no way out of it`() {
+    fun `WHEN covering from free money is pressed EXPECT the move from it`() {
         // Prepare
         val state = month(1_000, envelope(cat, 50, 80))
-        val inSheet = DetailsActions(inSheet = true, opened::add, {}, { _, _ -> }, {})
-        val expected = listOf("Перерасход 30 ֏", "Осталось с ноября 0 ֏", "Распределено +50 ֏", "Потрачено −80 ֏", "# Операции", "Кот −80 ֏") to emptyList<String>()
+        val expected = listOf(IosBudgetStep.move(cat, MoveIntent.Cover, fromFree = true), IosBudgetStep.move(cat, MoveIntent.Take))
 
         // Do
-        val items = detailsItems(state, cat, december, inSheet)
-        val actual = items.read() to items.filterIsInstance<BudgetItem.Line>().filter { it.ui.onClick != null }.map { it.key }
+        val items = detailsItems(state, cat, december, details)
+        items.filterIsInstance<BudgetItem.Buttons>().single().buttons.single().run()
+        items.filterIsInstance<BudgetItem.Link>().first().onClick()
+        val actual = opened.toList()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the card lies over the amount EXPECT every action but the change of the amount`() {
+        // Prepare
+        val state = month(1_000, envelope(cat, 50, 80))
+        val overAmount = DetailsActions(overAmount = true, opened::add, {}, { _, _ -> }, { _, _ -> })
+        val expected = listOf(
+            IosBudgetStep.move(cat, MoveIntent.Cover, fromFree = true),
+            IosBudgetStep.move(cat, MoveIntent.Take),
+        )
+
+        // Do
+        val items = detailsItems(state, cat, december, overAmount)
+        items.filterIsInstance<BudgetItem.Buttons>().forEach { row -> row.buttons.forEach { it.run() } }
+        items.filterIsInstance<BudgetItem.Link>().forEach { it.onClick() }
+        val actual = opened.toList()
 
         // Check
         assertEquals(expected, actual)
@@ -231,7 +324,7 @@ class BudgetItemsTest {
         val expected = listOf("Подробнее", "Перевести")
 
         // Do
-        val actual = monthItems(ordinary, january, quietOpen = false, month).filterIsInstance<BudgetItem.Envelope>().first().ui.actions.map { it.title }
+        val actual = monthItems(ordinary, january, quietOpen = false, emptySet(), month).filterIsInstance<BudgetItem.Envelope>().first { it.kind == EnvelopeKind.Child }.actions.map { it.title }
 
         // Check
         assertEquals(expected, actual)
@@ -240,10 +333,27 @@ class BudgetItemsTest {
     @Test
     fun `WHEN free money opened EXPECT incomes shown even when there are none`() {
         // Prepare
-        val expected = listOf("1 000 ֏", "Осталось с ноября +1 000 ֏", "Доходы 0 ֏")
+        val expected = listOf("1 000 ֏", "Осталось с ноября +1 000 ֏; Доходы декабря 0 ֏; Свободно 1 000 ֏")
 
         // Do
-        val actual = freeItems(ordinary).read()
+        val actual = freeItems(ordinary) {}.read()
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN envelopes are over EXPECT a row of each covering it and one button for all`() {
+        // Prepare
+        val state = month(1_000, envelope(cat, 50, 80), envelope(books, 0, 5))
+        var covered = false
+        val expected = Triple(listOf("Кот \u221230 ֏", "Книги \u22125 ֏", "[Покрыть все · 35]"), IosBudgetStep.move(cat, MoveIntent.Cover), true)
+
+        // Do
+        val items = overspentItems(state, opened::add) { covered = true }
+        items.filterIsInstance<BudgetItem.Envelope>().first().onClick()
+        items.filterIsInstance<BudgetItem.Buttons>().single().buttons.single().run()
+        val actual = Triple(items.read(), opened.single(), covered)
 
         // Check
         assertEquals(expected, actual)
@@ -277,10 +387,11 @@ class BudgetItemsTest {
     fun `WHEN archived envelope opened EXPECT its money returned from the current month on only`() {
         // Prepare
         val state = month(1_000, envelope(old, 50, 10))
-        val expected = listOf(listOf("[Вернуть в «Свободно»]"), listOf("[Вернуть в «Свободно»]"), emptyList())
+        val expected = listOf(listOf("Вернуть остаток в Свободные"), listOf("Вернуть остаток в Свободные"), emptyList())
 
         // Do
-        val actual = listOf(december, november, january).map { current -> detailsItems(state, old, current, details).read().filter { it.startsWith("[") } }
+        val actual = listOf(december, november, january)
+            .map { current -> detailsItems(state, old, current, details).filterIsInstance<BudgetItem.Link>().map { it.title } }
 
         // Check
         assertEquals(expected, actual)
@@ -293,23 +404,10 @@ class BudgetItemsTest {
         val expected = listOf("Подробнее")
 
         // Do
-        val actual = monthItems(state, december, quietOpen = false, month).filterIsInstance<BudgetItem.Envelope>().single().ui.actions.map { it.title }
+        val actual = monthItems(state, december, quietOpen = false, emptySet(), month).filterIsInstance<BudgetItem.Envelope>().single().actions.map { it.title }
 
         // Check
         assertEquals(expected, actual)
-    }
-
-    @Test
-    fun `WHEN move opened EXPECT the lack taken from free money if there is enough of it`() {
-        // Prepare
-        val expected = listOf(MoveEnd.Free to "30", null to "30", MoveEnd.Envelope(books) to "")
-
-        // Do
-        val actual = listOf(month(30, envelope(cat, 50, 80)) to cat, month(29, envelope(cat, 50, 80)) to cat, ordinary to books)
-            .map { (state, id) -> openedMove(state, id).let { it.from to it.text } }
-
-        // Check
-        assertEquals<Any>(expected, actual)
     }
 
     @Test
@@ -346,11 +444,40 @@ class BudgetItemsTest {
         val state = BudgetUiMapper.budget(
             BudgetSnapshot.Ready(BudgetMonth.BeforeStart(december, AMD, january, listOf(reference), emptyList())), categories, emptyList(),
         ) as BudgetUiState.Ready
-        val expected = listOf("Осталось по плану −30 ֏", "Кот −30 ֏") to false
+        val expected = listOf("\u221230 ֏", "Кот \u221230 ֏") to false
 
         // Do
-        val row = monthItems(state, january, quietOpen = false, month).filterIsInstance<BudgetItem.Envelope>()
-        val actual = (detailsItems(state, cat, january, details).read().take(1) + row.read()) to row.single().ui.alarm
+        val row = monthItems(state, january, quietOpen = false, emptySet(), month).filterIsInstance<BudgetItem.Envelope>()
+        val actual = (detailsItems(state, cat, january, details).read().take(1) + row.read()) to ("перерасход" in row.single().spoken)
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN month is before the start EXPECT when the budget starts and no free money`() {
+        // Prepare
+        val state = BudgetUiMapper.budget(
+            BudgetSnapshot.Ready(BudgetMonth.BeforeStart(december, AMD, january, emptyList(), emptyList())), categories, emptyList(),
+        ) as BudgetUiState.Ready
+        val expected = listOf("Бюджет ведётся с января 2027") to 0
+
+        // Do
+        val items = monthItems(state, january, quietOpen = false, emptySet(), month)
+        val actual = items.filterIsInstance<BudgetItem.Note>().map { it.text } to items.filterIsInstance<BudgetItem.Free>().size
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN more is allocated than there is EXPECT the card called so`() {
+        // Prepare
+        val expected = "Распределено больше, чем есть" to "\u2212700\u00A0֏"
+
+        // Do
+        val free = monthItems(month(-700), december, quietOpen = false, emptySet(), month).filterIsInstance<BudgetItem.Free>().single()
+        val actual = freeLabel(free.amount) to free.amount.shown()
 
         // Check
         assertEquals(expected, actual)

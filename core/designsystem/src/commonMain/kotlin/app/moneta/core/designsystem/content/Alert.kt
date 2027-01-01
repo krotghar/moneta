@@ -37,6 +37,8 @@ fun AlertContent(
     modifier: Modifier = Modifier,
     subtitle: String? = null,
     color: Color = MonetaTheme.colors.onSurface,
+    /** What stands at the end instead of the arrow; with [stacked] it goes under the text. */
+    trailing: (@Composable () -> Unit)? = null,
 ) {
     val style = MonetaTheme.roles.body.copy(fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum")
     Row(
@@ -60,7 +62,12 @@ fun AlertContent(
                 Text(withCurrencyGlyphs(text), style = style, color = color)
             }
             if (subtitle != null) Text(withCurrencyGlyphs(subtitle), style = MonetaTheme.typography.bodySmall, color = color)
+            if (stacked) trailing?.invoke()
         }
-        MtIcon("chevron_right", size = 20.dp, tint = color)
+        if (trailing == null) {
+            MtIcon("chevron_right", size = 20.dp, tint = color)
+        } else if (!stacked) {
+            trailing()
+        }
     }
 }

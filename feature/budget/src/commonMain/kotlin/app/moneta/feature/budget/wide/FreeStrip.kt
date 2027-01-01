@@ -1,5 +1,8 @@
 package app.moneta.feature.budget.wide
 
+import androidx.compose.ui.text.TextStyle
+import app.moneta.core.designsystem.content.freeLabel
+import app.moneta.core.designsystem.content.freeColors
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -9,7 +12,6 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -52,57 +54,51 @@ internal fun FreeStrip(
     onOpenOverspent: () -> Unit,
     onCover: () -> Unit,
     onFill: () -> Unit,
+    /** More is allocated than there is: to the first amount to take from. */
+    onReduce: () -> Unit,
     onOpenUncategorized: () -> Unit,
     onOpenExpected: () -> Unit,
 ) {
     val colors = MonetaTheme.colors
+    val roles = MonetaTheme.roles
     val free = state.free?.total ?: return
-    val (container, content) = when {
-        free.amountMinor < 0 -> colors.errorContainer to colors.onErrorContainer
-        free.isZero -> colors.surfaceContainerLow to colors.onSurface
-        else -> MonetaTheme.extendedColors.budgetOkContainer to MonetaTheme.extendedColors.onBudgetOkContainer
-    }
+    val (container, content) = freeColors(free)
     val shape = RoundedCornerShape(12.dp)
     val button = RoundedCornerShape(6.dp)
     Column(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, bottom = 10.dp)) {
-        Column(Modifier.fillMaxWidth().clip(shape).background(container).padding(horizontal = 9.dp, vertical = 7.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.clip(button).clickable(role = Role.Button, onClick = onOpenFree).padding(horizontal = 5.dp, vertical = 2.dp)) {
-                    StripText("Свободно для распределения", content, 12)
-                    Text(
-                        withCurrencyGlyphs(formatAmount(free, AmountSign.Auto)),
-                        style = MonetaTheme.typography.titleLarge.copy(
-                            fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum",
-                        ),
-                        color = content,
-                        maxLines = 1,
-                    )
+        Row(
+            Modifier.fillMaxWidth().clip(shape).background(container).padding(horizontal = 9.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.clip(button).clickable(role = Role.Button, onClick = onOpenFree).padding(horizontal = 5.dp, vertical = 2.dp)) {
+                StripText(freeLabel(free), content, roles.small)
+                Text(
+                    withCurrencyGlyphs(formatAmount(free, AmountSign.Auto)),
+                    style = roles.title.copy(fontSize = 24.sp, lineHeight = 32.sp, fontFeatureSettings = "tnum"),
+                    color = content,
+                    maxLines = 1,
+                )
+            }
+            if (state.overspent.isNotEmpty()) {
+                val total = state.overspent.map { minusOf(it, state.mainCurrency) }.sum(state.mainCurrency)
+                Column(Modifier.clip(button).clickable(role = Role.Button, onClick = onOpenOverspent).padding(horizontal = 5.dp, vertical = 2.dp)) {
+                    StripText(overspentTitle(state.overspent.size, total), content, roles.body.copy(fontWeight = FontWeight.SemiBold))
                 }
-                if (state.overspent.isNotEmpty()) {
-                    val total = state.overspent.map { minusOf(it, state.mainCurrency) }.sum(state.mainCurrency)
-                    Column(Modifier.clip(button).clickable(role = Role.Button, onClick = onOpenOverspent).padding(horizontal = 5.dp, vertical = 2.dp)) {
-                        StripText(overspentTitle(state.overspent.size, total), content, 13, FontWeight.SemiBold)
-                    }
-                }
-                Spacer(Modifier.weight(1f))
-                if (state.overspent.isNotEmpty()) {
-                    WideButton("Покрыть", onCover, Modifier.focusRequester(coverRequester))
-                }
+            }
+            Spacer(Modifier.weight(1f))
+            if (state.overspent.isNotEmpty()) {
+                WideButton("Покрыть", onCover, Modifier.focusRequester(coverRequester))
+            }
+            if (free.amountMinor < 0) {
+                WideButton("Уменьшить суммы", onReduce, style = WideButtonStyle.Outlined)
+            } else {
                 WideButton(
                     "Пустые как в ${RuDates.prepositional(state.month.minusMonth())}",
                     onFill,
                     Modifier.focusRequester(fillRequester),
                     style = WideButtonStyle.Outlined,
                     enabled = canFill,
-                )
-            }
-            if (free.amountMinor < 0) {
-                Spacer(Modifier.height(4.dp))
-                StripText(
-                    "Не хватает ${formatAmount(-free, AmountSign.None)}. Уменьшите суммы в конвертах — разница вернётся в Свободные.",
-                    content,
-                    12,
-                    modifier = Modifier.padding(horizontal = 5.dp),
                 )
             }
         }
@@ -130,21 +126,8 @@ internal fun canFillAsLastMonth(state: BudgetUiState.Ready): Boolean =
     !AllocateBulk.lastMonth(rowsOf(state), state.mainCurrency).isEmpty
 
 @Composable
-private fun StripText(
-    text: String,
-    color: Color,
-    size: Int,
-    weight: FontWeight = FontWeight.Normal,
-    modifier: Modifier = Modifier,
-) {
-    Text(
-        withCurrencyGlyphs(text),
-        modifier,
-        style = MonetaTheme.typography.bodySmall.copy(
-            fontSize = size.sp, lineHeight = 17.sp, fontWeight = weight, fontFeatureSettings = "tnum",
-        ),
-        color = color,
-    )
+private fun StripText(text: String, color: Color, style: TextStyle) {
+    Text(withCurrencyGlyphs(text), style = style.copy(fontFeatureSettings = "tnum"), color = color)
 }
 
 @Composable
@@ -152,7 +135,7 @@ private fun StripLink(text: String, color: Color, onClick: () -> Unit) {
     Text(
         withCurrencyGlyphs(text),
         Modifier.clip(RoundedCornerShape(6.dp)).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 4.dp, vertical = 3.dp),
-        style = MonetaTheme.typography.bodySmall.copy(fontSize = 13.sp, fontFeatureSettings = "tnum"),
+        style = MonetaTheme.roles.body.copy(fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum"),
         color = color,
         maxLines = 1,
     )

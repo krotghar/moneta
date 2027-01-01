@@ -27,7 +27,7 @@ internal fun WideCard(
     take: TakeRequest,
 ) {
     when (item) {
-        BudgetSheet.Free -> FreeCard(state, onClose)
+        BudgetSheet.Free -> FreeCard(state, onClose, actions.openOperation)
         BudgetSheet.Expected -> Column(Modifier.fillMaxSize()) {
             MtCardHeader("Ожидается", onClose, subtitle = "до конца ${RuDates.genitive(state.month)}")
             ExpectedSheet(state, actions.openOperation, actions.postRecurring, showTitle = false)
@@ -42,14 +42,6 @@ internal fun WideCard(
                 showTitle = false,
             )
         }
-        is BudgetSheet.Envelope -> {
-            val group = state.groups.firstOrNull { it.categoryId == item.categoryId && it.hasSubcategories }
-            val envelope = state.envelopes.firstOrNull { it.categoryId == item.categoryId }
-            when {
-                group != null -> GroupCard(state, group, currentMonth, actions, onClose, take)
-                envelope != null -> EnvelopeCard(state, envelope, currentMonth, actions, onClose, take)
-                else -> NoEnvelopeCard(state.names.categories[item.categoryId].orEmpty(), onClose)
-            }
-        }
+        is BudgetSheet.Envelope -> DetailsCard(state, item.categoryId, currentMonth, actions, onClose, take)
     }
 }

@@ -10,6 +10,7 @@ import app.moneta.core.budget.Figure
 import app.moneta.core.budget.InflowSource
 import app.moneta.core.budget.ReferenceEnvelope
 import app.moneta.core.designsystem.mapping.CategoryVisual
+import app.moneta.core.designsystem.mapping.categoryVisualOf
 import app.moneta.core.designsystem.mapping.categoryColorOf
 import app.moneta.core.designsystem.theme.CategoryColor
 import app.moneta.core.model.account.Account
@@ -70,6 +71,7 @@ private val accountList = listOf(
 private val names = BudgetNames(
     categories = mapOf(uncategorized to "Без категории", home to "Home", rent to "Rent", food to "Food"),
     accounts = mapOf(card to "Card"),
+    visuals = categoryList.associate { category -> category.id to categoryVisualOf(category, categoryList.associateBy { it.id }) },
 )
 
 private val zero = Figure(Money(0, AMD), emptyList())

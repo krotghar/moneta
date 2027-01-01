@@ -17,6 +17,9 @@ internal sealed interface AllocateDone {
     data object HideKeypad : AllocateDone
 }
 
+/** A quick amount of the row under the focus: [label] for the chip, [value] for the field. */
+internal data class QuickFill(val label: String, val value: Money)
+
 /** Input and focus rules of the allocation screen, apart from the UI. */
 internal object AllocateEditor {
 
@@ -115,7 +118,7 @@ internal object AllocateEditor {
             EnvelopeRole.Child -> {
                 val uncovered = row.overspending
                 val covered = row.covered
-                if (uncovered != null) return "не покрыто ${formatAmount(uncovered, AmountSign.None, wholeUnits = true)}"
+                if (uncovered != null) return "перерасход ${formatAmount(uncovered, AmountSign.None, wholeUnits = true)}"
                 if (covered != null) return "покрыто родителем ${formatAmount(covered, AmountSign.None, wholeUnits = true)}"
             }
             EnvelopeRole.Plain -> Unit
@@ -124,6 +127,12 @@ internal object AllocateEditor {
         if (over != null) return "перерасход ${formatAmount(over, AmountSign.None, wholeUnits = true)}"
         return "в конверте ${formatAmount(row.held, AmountSign.None, wholeUnits = true)}"
     }
+
+    /** Under the name of a group whose own money has no field: «всего 256 600 ֏», and the minus of that money. */
+    fun groupCaption(total: Money, overspending: Money?): String = listOfNotNull(
+        "всего ${formatAmount(total, AmountSign.None, wholeUnits = true)}",
+        overspending?.let { "перерасход напрямую · ${formatAmount(it, AmountSign.None, wholeUnits = true)}" },
+    ).joinToString(" · ")
 
     /** Whether the caption tells a minus and is drawn in red. */
     fun captionIsOver(row: AllocateRow): Boolean = when (row.role) {
@@ -162,6 +171,13 @@ internal object AllocateEditor {
         val label = if (row.role == EnvelopeRole.Pool && row.childrenUncovered != null) "покрыть перерасход подкатегорий" else "покрыть перерасход"
         return "$label · ${plain(amount)}"
     }
+
+    /** The quick amounts of [row] as chips; covering adds to what the row has now. */
+    fun quickFills(row: AllocateRow, previousMonth: YearMonth): List<QuickFill> = listOfNotNull(
+        lastMonthChip(row, previousMonth)?.let { label -> row.lastMonth.allocated?.let { QuickFill(label, it) } },
+        lastSpentChip(row, previousMonth)?.let { label -> row.lastMonth.spent?.let { QuickFill(label, it) } },
+        coverChip(row)?.let { label -> coverAmount(row)?.let { QuickFill(label, row.allocated + it) } },
+    )
 
     private fun textOf(amountMinor: Long, minorDigits: Int): String = when {
         amountMinor > 0 -> AmountExpression.of(amountMinor, minorDigits).text
