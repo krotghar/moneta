@@ -2,7 +2,6 @@ package app.moneta.feature.operations.entry.logic
 
 import app.moneta.core.budget.BudgetMonth
 import app.moneta.core.budget.DraftBudget
-import app.moneta.core.budget.leftByCategory
 import app.moneta.core.designsystem.format.AmountSign
 import app.moneta.core.designsystem.format.RuDates
 import app.moneta.core.designsystem.format.formatAmount
@@ -28,14 +27,8 @@ internal sealed interface BudgetTarget {
 /** The amount field that shows the row: the first one, the receiving one of a transfer, the account one of a purchase. */
 internal enum class EnvelopeSlot { From, To, Account }
 
-/** The row without its amount: what the mapper knows before the budget is counted. [subcategories] — of the target that is a group. */
-internal data class EnvelopeSpec(
-    val target: BudgetTarget,
-    val label: String,
-    val month: YearMonth,
-    val slot: EnvelopeSlot,
-    val subcategories: List<Category> = emptyList(),
-)
+/** The row without its amount: what the mapper knows before the budget is counted. */
+internal data class EnvelopeSpec(val target: BudgetTarget, val label: String, val month: YearMonth, val slot: EnvelopeSlot)
 
 /** The budget the row reads: still being counted, or counted (`null` — no budget to show). */
 internal sealed interface BudgetState {
@@ -79,21 +72,17 @@ internal object EnvelopeLine {
             BudgetTarget.Free -> "свободно"
             is BudgetTarget.Envelope -> "конверт «${categories.firstOrNull { it.id == target.categoryId }?.name ?: return null}»"
         }
-        val subcategories = categories.filter { target is BudgetTarget.Envelope && it.parentId == target.categoryId }
-        return EnvelopeSpec(target, name + monthText, month, slot, subcategories)
+        return EnvelopeSpec(target, name + monthText, month, slot)
     }
 
     /** What is left in every envelope after saving, by the id of its category; empty while the budget is counted. */
     fun left(state: BudgetState): Map<String, Money> =
-        (state as? BudgetState.Counted)?.budget?.left()?.mapKeys { it.key.value.toString() }.orEmpty()
-
-    private fun DraftBudget.left(): Map<CategoryId, Money> =
-        (after as? BudgetMonth.Active)?.envelopes?.associate { it.categoryId to it.available.total }.orEmpty()
+        ((state as? BudgetState.Counted)?.budget?.after as? BudgetMonth.Active)?.envelopes
+            ?.associate { it.categoryId.value.toString() to it.available.total }.orEmpty()
 
     /**
      * The row of [spec] by [state]: while the budget is counted (or is still of another month) the label without an
-     * amount keeps the height of the field; no budget or a month before its start — no row. A group shows all its money,
-     * as the list of the categories and the budget do.
+     * amount keeps the height of the field; no budget or a month before its start — no row.
      */
     fun fill(spec: EnvelopeSpec?, state: BudgetState): EnvelopeLineUi? {
         if (spec == null) return null
@@ -108,7 +97,7 @@ internal object EnvelopeLine {
             BudgetTarget.Free -> line(spec.label, budget.free() ?: return null, noRate)
             is BudgetTarget.Envelope -> {
                 val envelope = budget.envelope(target.categoryId) ?: return null
-                val available = leftByCategory(budget.left(), spec.subcategories).getValue(target.categoryId)
+                val available = envelope.available.total
                 val state = when {
                     available.amountMinor < 0 -> " · перерасход"
                     envelope.covered.total.amountMinor > 0 -> " · докроет родитель"
