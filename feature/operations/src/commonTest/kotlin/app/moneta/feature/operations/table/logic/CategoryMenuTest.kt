@@ -83,7 +83,7 @@ class CategoryMenuTest {
         val expected = listOf(
             Triple("Без категории", null, false),
             Triple("Такси", null, false),
-            Triple("Еда", formatAmount(left + below, AmountSign.Auto), false),
+            Triple("Еда", formatAmount(left, AmountSign.Auto), false),
             Triple("Кафе", formatAmount(below, AmountSign.Auto), true),
         )
 

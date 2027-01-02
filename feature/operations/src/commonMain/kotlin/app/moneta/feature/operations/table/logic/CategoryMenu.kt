@@ -1,7 +1,6 @@
 package app.moneta.feature.operations.table.logic
 
 import androidx.compose.ui.graphics.Color
-import app.moneta.core.budget.leftByCategory
 import app.moneta.core.designsystem.component.MtMenuEntry
 import app.moneta.core.designsystem.format.AmountSign
 import app.moneta.core.designsystem.format.formatAmount
@@ -28,7 +27,7 @@ internal object CategoryMenu {
             ?: CategoryVisual(MtIcons.UNCATEGORIZED, CategoryColor.Graphite)
 
     /**
-     * [envelopes] — what is left in the envelopes of the month; a group shows all its money. [colorOf] — the circle of the icon. [noneTitle] — [noCategoryTitle] of the operation.
+     * [envelopes] — what is left in the envelopes of the month. [colorOf] — the circle of the icon. [noneTitle] — [noCategoryTitle] of the operation.
      */
     fun entries(
         mode: CategoryMode,
@@ -41,11 +40,10 @@ internal object CategoryMenu {
     ): List<MtMenuEntry> {
         if (mode == CategoryMode.None) return emptyList()
         val byId = categories.associateBy { it.id }
-        val shown = leftByCategory(envelopes, categories)
 
         fun item(category: Category, group: String = "", heads: Boolean = false): MtMenuEntry.Item {
             val visual = categoryVisualOf(category, byId)
-            val left = shown[category.id]
+            val left = envelopes[category.id]
             return MtMenuEntry.Item(
                 text = category.name,
                 icon = visual.icon,

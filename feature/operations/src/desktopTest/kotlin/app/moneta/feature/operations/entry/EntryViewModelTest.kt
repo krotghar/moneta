@@ -2841,6 +2841,96 @@ class EntryViewModelTest {
     }
 
     @Test
+    fun `WHEN the group has no money of its own EXPECT the list and the line under the amount to say the same`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val food = categories.create(foodInput)
+        val cafe = categories.create(foodInput.copy(name = "Cafe", parentId = food))
+        settings.setMainCurrency(AMD)
+        settings.setBudgetStartMonth(november)
+        allocations.setAllocations(listOf(AllocationChange(food, november, Money(0, AMD)), AllocationChange(cafe, november, Money(1_000_000, AMD))))
+        operations.create(OperationInput(today, OperationDetails.Expense(card, 300_000, cafe, null), null, emptySet()))
+        val viewModel = EntryViewModel(
+            EntryTarget.New, operations, recurring, accounts, categories, payees, tags, rateConverter, fixedClock, deletion, noPrefill,
+            noBankRefresher, budget = budget,
+        )
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        viewModel.selectCategory(food)
+        val left = Money(-100_000, AMD)
+        val expected = left to formatAmount(left, AmountSign.Auto)
+
+        // Do
+        listOf(1, 0, 0, 0).forEach { viewModel.onKey(KeypadKey.Digit(it)) }
+        advanceUntilIdle()
+        val ready = viewModel.state.value as EntryUiState.Ready
+        val actual = ready.envelopes[food.value.toString()] to ready.from.envelope?.amount
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the group has money of its own EXPECT the list and the line under the amount to say the same`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val food = categories.create(foodInput)
+        val cafe = categories.create(foodInput.copy(name = "Cafe", parentId = food))
+        settings.setMainCurrency(AMD)
+        settings.setBudgetStartMonth(november)
+        allocations.setAllocations(listOf(AllocationChange(food, november, Money(500_000, AMD)), AllocationChange(cafe, november, Money(1_000_000, AMD))))
+        operations.create(OperationInput(today, OperationDetails.Expense(card, 300_000, cafe, null), null, emptySet()))
+        val viewModel = EntryViewModel(
+            EntryTarget.New, operations, recurring, accounts, categories, payees, tags, rateConverter, fixedClock, deletion, noPrefill,
+            noBankRefresher, budget = budget,
+        )
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        viewModel.selectCategory(food)
+        val left = Money(400_000, AMD)
+        val expected = left to formatAmount(left, AmountSign.Auto)
+
+        // Do
+        listOf(1, 0, 0, 0).forEach { viewModel.onKey(KeypadKey.Digit(it)) }
+        advanceUntilIdle()
+        val ready = viewModel.state.value as EntryUiState.Ready
+        val actual = ready.envelopes[food.value.toString()] to ready.from.envelope?.amount
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a part of the own money covered a subcategory EXPECT the list and the line under the amount to say the same`() = runTest(dispatcher) {
+        // Prepare
+        val card = accounts.create(cardInput)
+        val food = categories.create(foodInput)
+        val cafe = categories.create(foodInput.copy(name = "Cafe", parentId = food))
+        settings.setMainCurrency(AMD)
+        settings.setBudgetStartMonth(november)
+        allocations.setAllocations(listOf(AllocationChange(food, november, Money(500_000, AMD)), AllocationChange(cafe, november, Money(100_000, AMD))))
+        operations.create(OperationInput(today, OperationDetails.Expense(card, 300_000, cafe, null), null, emptySet()))
+        val viewModel = EntryViewModel(
+            EntryTarget.New, operations, recurring, accounts, categories, payees, tags, rateConverter, fixedClock, deletion, noPrefill,
+            noBankRefresher, budget = budget,
+        )
+        backgroundScope.launch { viewModel.state.collect {} }
+        advanceUntilIdle()
+        viewModel.selectCategory(food)
+        val left = Money(200_000, AMD)
+        val expected = left to formatAmount(left, AmountSign.Auto)
+
+        // Do
+        listOf(1, 0, 0, 0).forEach { viewModel.onKey(KeypadKey.Digit(it)) }
+        advanceUntilIdle()
+        val ready = viewModel.state.value as EntryUiState.Ready
+        val actual = ready.envelopes[food.value.toString()] to ready.from.envelope?.amount
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN rule posted EXPECT the envelopes with its amount counted in`() = runTest(dispatcher) {
         // Prepare
         val card = accounts.create(cardInput)

@@ -6,7 +6,6 @@ import androidx.compose.runtime.remember
 import app.moneta.core.budget.BudgetMonth
 import app.moneta.core.budget.BudgetService
 import app.moneta.core.budget.BudgetSnapshot
-import app.moneta.core.budget.leftByCategory
 import app.moneta.core.designsystem.format.AmountSign
 import app.moneta.core.designsystem.format.formatAmount
 import app.moneta.core.designsystem.ios.CardPart
@@ -38,14 +37,12 @@ import kotlinx.datetime.yearMonth
 import org.koin.core.Koin
 import org.koin.core.parameter.parametersOf
 import platform.UIKit.UIViewController
-import kotlin.uuid.Uuid
 
-/** The categories with their envelopes; [left] — what is left in an envelope, by the text of its id; a group shows all its money. */
+/** The categories with their envelopes; [left] — what is left in an envelope, by the text of its id. */
 internal fun CategoryAllState.items(left: Map<String, Money>, selected: CategoryId?, onPick: (CategoryId) -> Unit): List<PickItem> {
-    val shown = leftByCategory(left.mapKeys { CategoryId(Uuid.parse(it.key)) }, categories)
     fun cards(nodes: List<CategoryNode>) = nodes.map { node ->
         fun row(category: Category, level: PickLevel): (RowPlace) -> PickItem =
-            { place -> node.row(category, level, place, shown[category.id], category.id == selected) { onPick(category.id) } }
+            { place -> node.row(category, level, place, left[category.id.value.toString()], category.id == selected) { onPick(category.id) } }
         val group = node.children.isNotEmpty()
         CardPart(group, listOf(row(node.parent, if (group) PickLevel.Group else PickLevel.Plain)) + node.children.map { row(it, PickLevel.Child) })
     }.inCards().flatMapIndexed { index, card -> if (index == 0) card else listOf(PickItem.Gap("gap-${card.first().key}", CARD_GAP)) + card }
