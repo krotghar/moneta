@@ -83,7 +83,7 @@ internal fun emptyTransferTitle(to: Account?): String =
     if (to?.takesTransferFromFreeMoney == true) "Из свободных" else NO_CATEGORY_TITLE
 
 /** Heading of expense categories offered for an income: the money returns to that envelope (P8). */
-private const val REFUND_HEADING = "Возврат в конверт"
+internal const val REFUND_HEADING = "Возврат в конверт"
 
 internal fun LazyListScope.categoryNodeItems(
     keyPrefix: String,

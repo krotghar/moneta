@@ -22,7 +22,7 @@ private struct FeedView: View {
     }
 
     var body: some View {
-        ComposeScreen("Операции", host.screen)
+        ComposeScreen("Операции", host.screen, returns: shell.returns[.operations, default: 0])
             .toolbar {
                 SyncProblemItem(family: family, shell: shell)
                 UndoItem(shell: shell)
