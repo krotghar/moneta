@@ -24,6 +24,7 @@ import app.moneta.core.model.money.sum
 import app.moneta.core.model.operation.OperationId
 import app.moneta.core.model.operation.OperationKind
 import app.moneta.core.model.recurring.RecurringOperationId
+import app.moneta.feature.budget.ui.ALLOCATED_TO_GROUP
 import app.moneta.feature.budget.ui.FROM_SAVINGS_TITLE
 import app.moneta.feature.budget.ui.GROUP_CAPTION
 import app.moneta.feature.budget.ui.carryTitle
@@ -74,7 +75,7 @@ internal fun groupLines(members: GroupMembers, state: BudgetUiState.Ready): Deta
             carryTitle(state.month), sum(PartKind.Carry),
             caption = writtenOff.takeIf { it.isNotEmpty() }?.let { writtenOff(-it.sum(currency), state.month) },
         ).takeIf { !state.isBeforeStart },
-        DetailsLine("Распределено на группу", own).takeIf { !own.isZero },
+        DetailsLine(ALLOCATED_TO_GROUP, own).takeIf { !own.isZero },
         DetailsLine("Распределено в подкатегории", members.children.map { it.allocated.total }.sum(currency)),
         DetailsLine(Words.SPENT, sum(PartKind.Spent)),
         DetailsLine("Возвраты", sum(PartKind.Refunds)).takeIf { !it.amount.isZero },

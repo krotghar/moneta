@@ -442,6 +442,7 @@ internal fun BudgetScreen(
                 EnvelopeEditSheet(
                     envelope = editedEnvelope,
                     month = ready.month,
+                    amountLabel = allocatedLabel(ready, opened.categoryId),
                     free = free,
                     lastMonth = lastMonth,
                     edit = opened,

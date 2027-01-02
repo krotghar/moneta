@@ -378,6 +378,35 @@ class BudgetMonthTest {
     }
 
     @Test
+    fun `WHEN the amount of a group is edited EXPECT it named by the group`() {
+        // Prepare
+        show()
+        val expected = listOf("Распределено на группу")
+
+        // Do
+        activate("Home")
+        activate("Изменить сумму")
+        val actual = texts().filter { it == "Распределено на группу" || it == "Распределено в декабре" }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the amount of an envelope is edited EXPECT it named by the month`() {
+        // Prepare
+        show()
+        val expected = listOf("Распределено в декабре")
+
+        // Do
+        activate("Rent")
+        val actual = texts().filter { it == "Распределено на группу" || it == "Распределено в декабре" }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN overspending is covered in the allocation EXPECT the money of a group left as it was`() {
         // Prepare
         show(overspent = 1, direct = true)

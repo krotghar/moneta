@@ -180,7 +180,7 @@ internal class IosEnvelopePage(private val models: BudgetModels, private val id:
         val minor = valueMinor ?: figures.was.amountMinor
         val previousMonth = state.month.minusMonth()
         return EnvelopeFormUi(
-            amount = AmountUi(allocatedLabel(state.month), wasText(figures.was), AmountExpression(text, digits).display(), free.currency),
+            amount = AmountUi(allocatedLabel(state, id), wasText(figures.was), AmountExpression(text, digits).display(), free.currency),
             chips = EnvelopeEditor.chips(figures, previousMonth, valueMinor).map { chip ->
                 ChipUi(chip.label, "undo".takeIf { chip.kind == EditChipKind.AsWas }) {
                     type { offer(chip.value) }

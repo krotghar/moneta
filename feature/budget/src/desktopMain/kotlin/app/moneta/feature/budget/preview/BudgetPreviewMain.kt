@@ -273,6 +273,10 @@ private fun screensOf(
                 screen("budget-tree") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, tables) },
                 screen("budget-tree-collapsed") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, tables, initialCollapsed = setOf(group)) },
                 screen("group-sheet") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, tables, initialSheet = BudgetSheet.Envelope(group)) },
+                screen("edit-group") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, tables, initialEdit = EnvelopeEdit(group, PREVIEW_MONTH, "7000", fresh = false)) },
+                screen("edit-group-big") { vm ->
+                    BudgetScreen(vm, PREVIEW_MONTH, allocate, tables, initialEdit = EnvelopeEdit(group, PREVIEW_MONTH, "7000", fresh = false))
+                }.copy(fontScale = 2f),
                 wideScreen("group") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, tables, initialSheet = BudgetSheet.Envelope(group)) },
                 screen("child-sheet") { vm -> BudgetScreen(vm, PREVIEW_MONTH, allocate, tables, initialSheet = BudgetSheet.Envelope(internet)) },
                 screen("allocate-tree") { vm ->
