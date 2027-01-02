@@ -41,27 +41,30 @@ internal object CategoryMenu {
         if (mode == CategoryMode.None) return emptyList()
         val byId = categories.associateBy { it.id }
 
-        fun item(category: Category, text: String = category.name, group: String = ""): MtMenuEntry.Item {
+        fun item(category: Category, group: String = "", heads: Boolean = false): MtMenuEntry.Item {
             val visual = categoryVisualOf(category, byId)
             val left = envelopes[category.id]
             return MtMenuEntry.Item(
-                text = text,
+                text = category.name,
                 icon = visual.icon,
                 trailing = left?.let { formatAmount(it, AmountSign.Auto) },
                 keywords = group,
                 selected = category.id == current,
                 trailingError = left != null && left.amountMinor < 0,
                 avatar = colorOf(visual.color),
+                indented = group.isNotEmpty(),
+                heads = heads,
+                // A subcategory named as its group wins the search.
+                alias = if (heads) "${category.name}, без подкатегории" else null,
                 onClick = { onPick(category.id) },
             )
         }
 
-        /** Categories without subcategories come first: under a group's header they would look like its part. */
+        /** Categories without subcategories come first: after a group they would look like its part. */
         fun groups(kinds: Set<CategoryKind>): List<MtMenuEntry> {
             val (single, groups) = CategoryTree.build(categories, kinds, "").partition { it.children.isEmpty() }
             return single.map { item(it.parent) } + groups.flatMap { node ->
-                val name = node.parent.name
-                listOf(MtMenuEntry.Header(name), item(node.parent, "$name, без подкатегории", name)) + node.children.map { item(it, group = name) }
+                listOf(item(node.parent, heads = true)) + node.children.map { item(it, group = node.parent.name) }
             }
         }
 

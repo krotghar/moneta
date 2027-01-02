@@ -95,6 +95,7 @@ sealed interface MtMenuEntry {
      * [keywords] — what else the search looks at (the group of a category). [trailing] — the text at the right (what is
      * left in the envelope), red with [trailingError]. [avatar] — draws [icon] in a circle of this colour.
      * [selected] — the current choice, marked by a check. [indented] — an item of the group whose header stands above.
+     * [heads] — a group that can be chosen itself: bold, it stays above its indented items that a search has left.
      * [alias] — the name the search ranks the item by when [text] does not say which it is.
      */
     class Item(
@@ -108,6 +109,7 @@ sealed interface MtMenuEntry {
         val trailingError: Boolean = false,
         val avatar: Color? = null,
         val indented: Boolean = false,
+        val heads: Boolean = false,
         val alias: String? = null,
         val onClick: () -> Unit,
     ) : MtMenuEntry
@@ -126,15 +128,15 @@ internal fun menuEntries(entries: List<MtMenuEntry>, query: String): List<MtMenu
     val asked = query.trim()
     if (asked.isEmpty()) return entries
     return buildList {
-        var group: MtMenuEntry.Header? = null
+        var group: MtMenuEntry? = null
         entries.forEach { entry ->
             when (entry) {
                 is MtMenuEntry.Header -> group = entry.takeIf { it.group }
                 MtMenuEntry.Divider -> group = null
                 is MtMenuEntry.Item -> {
-                    if (!entry.indented) group = null
+                    if (!entry.indented) group = entry.takeIf { it.heads }
                     if ("${entry.text} ${entry.keywords}".contains(asked, ignoreCase = true)) {
-                        group?.let(::add)
+                        group?.takeIf { it !== entry }?.let(::add)
                         group = null
                         add(entry)
                     }
@@ -159,6 +161,8 @@ internal fun menuBest(items: List<MtMenuEntry.Item>, query: String): Int {
             text.startsWith(asked, ignoreCase = true) -> 0
             text.indices.any { (it == 0 || !text[it - 1].isLetterOrDigit()) && text.startsWith(asked, it, ignoreCase = true) } -> 1
             text.contains(asked, ignoreCase = true) -> 2
+            // Only stands over what was found.
+            items[index].heads -> 4
             else -> 3
         }
     }
@@ -529,7 +533,7 @@ private fun MenuItem(item: MtMenuEntry.Item, atCursor: Boolean, onHover: () -> U
         Text(
             withCurrencyGlyphs(item.text),
             Modifier.weight(1f),
-            style = MonetaTheme.typography.bodyMedium.copy(fontWeight = if (item.selected) FontWeight.SemiBold else FontWeight.Normal),
+            style = MonetaTheme.typography.bodyMedium.copy(fontWeight = if (item.selected || item.heads) FontWeight.SemiBold else FontWeight.Normal),
             color = content,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

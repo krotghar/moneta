@@ -40,9 +40,9 @@ class CategoryMenuTest {
     }
 
     @Test
-    fun `WHEN operation is an expense EXPECT groups with their own line archived system and income ones hidden`() {
+    fun `WHEN operation is an expense EXPECT a group over its subcategories archived system and income ones hidden`() {
         // Prepare
-        val expected = listOf("Без категории", "Такси", "# Еда", "Еда, без подкатегории", "Кафе")
+        val expected = listOf("Без категории", "Такси", "Еда", "Кафе")
 
         // Do
         val actual = texts(entries(CategoryMode.Expense))
@@ -54,10 +54,22 @@ class CategoryMenuTest {
     @Test
     fun `WHEN operation is an income EXPECT income categories and then expense ones as a refund`() {
         // Prepare
-        val expected = listOf("Без категории", "Зарплата", "# Возврат", "Такси", "# Еда", "Еда, без подкатегории", "Кафе")
+        val expected = listOf("Без категории", "Зарплата", "# Возврат", "Такси", "Еда", "Кафе")
 
         // Do
         val actual = texts(entries(CategoryMode.Income))
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a group has subcategories EXPECT it bold and them under it with an indent`() {
+        // Prepare
+        val expected = listOf("Еда" to false, "Кафе" to true)
+
+        // Do
+        val actual = entries(CategoryMode.Expense).filterIsInstance<MtMenuEntry.Item>().filter { it.heads || it.indented }.map { it.text to it.indented }
 
         // Check
         assertEquals(expected, actual)
@@ -71,7 +83,7 @@ class CategoryMenuTest {
         val expected = listOf(
             Triple("Без категории", null, false),
             Triple("Такси", null, false),
-            Triple("Еда, без подкатегории", formatAmount(left, AmountSign.Auto), false),
+            Triple("Еда", formatAmount(left, AmountSign.Auto), false),
             Triple("Кафе", formatAmount(below, AmountSign.Auto), true),
         )
 
@@ -86,7 +98,7 @@ class CategoryMenuTest {
     @Test
     fun `WHEN group name is searched EXPECT its subcategories found by it`() {
         // Prepare
-        val expected = mapOf("Без категории" to "", "Такси" to "", "Еда, без подкатегории" to "Еда", "Кафе" to "Еда")
+        val expected = mapOf("Без категории" to "", "Такси" to "", "Еда" to "", "Кафе" to "Еда")
 
         // Do
         val actual = entries(CategoryMode.Expense).filterIsInstance<MtMenuEntry.Item>().associate { it.text to it.keywords }

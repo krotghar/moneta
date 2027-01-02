@@ -824,7 +824,7 @@ private fun Option(item: MtMenuEntry.Item, atCursor: Boolean, onClick: () -> Uni
             .focusProperties { canFocus = false }
             .clickable(interaction, indication = null, enabled = item.enabled, role = Role.Button, onClick = onClick)
             .semantics { if (atCursor) selected = true }
-            .padding(horizontal = 9.dp, vertical = 6.dp),
+            .padding(start = if (item.indented) 25.dp else 9.dp, end = 9.dp, top = 6.dp, bottom = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -840,7 +840,7 @@ private fun Option(item: MtMenuEntry.Item, atCursor: Boolean, onClick: () -> Uni
         Text(
             withCurrencyGlyphs(item.text),
             Modifier.weight(1f),
-            style = MonetaTheme.typography.bodyMedium.copy(fontWeight = if (item.selected) FontWeight.SemiBold else FontWeight.Normal),
+            style = MonetaTheme.typography.bodyMedium.copy(fontWeight = if (item.selected || item.heads) FontWeight.SemiBold else FontWeight.Normal),
             color = content,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
