@@ -9,6 +9,7 @@ import app.moneta.core.budget.Figure
 import app.moneta.core.budget.InflowSource
 import app.moneta.core.budget.ReferenceEnvelope
 import app.moneta.core.budget.overspent
+import app.moneta.core.budget.leftByCategory
 import app.moneta.core.designsystem.component.TagLabel
 import app.moneta.core.designsystem.mapping.tagColorOf
 import app.moneta.core.designsystem.text.Words
@@ -301,6 +302,7 @@ internal object BudgetUiMapper {
      * count it anyway.
      */
     private fun group(envelopes: List<EnvelopeUi>, categories: Map<CategoryId, Category>): List<EnvelopeGroupUi> {
+        val left = leftByCategory(envelopes.mapNotNull { e -> e.available?.let { e.categoryId to it.total } }.toMap(), categories.values)
         val groups = envelopes.filter { it.isListed }.groupBy { it.parentId ?: it.categoryId }.map { (topId, members) ->
             val hasSubcategories = categories.values.any { it.parentId == topId }
             val own = members.firstOrNull { it.categoryId == topId }
@@ -315,7 +317,7 @@ internal object BudgetUiMapper {
                 own = own.takeIf { hasSubcategories },
                 hasSubcategories = hasSubcategories,
                 visual = own?.visual ?: categories[topId]?.let { categoryVisualOf(it, categories) } ?: members.first().visual,
-                available = members.mapNotNull { it.available?.total }.takeIf { members.all { m -> m.available != null } }?.sum(currency),
+                available = left[topId],
                 allocated = members.map { it.allocated.total }.sum(currency),
                 spent = monthSpent(members, currency),
                 coveredTotal = children.flatMap { it.covered?.lines.orEmpty() }
