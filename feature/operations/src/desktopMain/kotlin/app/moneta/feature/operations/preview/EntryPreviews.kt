@@ -65,10 +65,6 @@ internal fun entryPreviews(): List<PreviewScreen> = listOf(
         val cafe = remember(app) { runBlocking { seedEnvelopeData(app.koin) } }
         EnvelopeEntry(cafe, "40000")
     },
-    PreviewScreen("entry-envelope-group") { app ->
-        val group = remember(app) { runBlocking { seedEnvelopeGroup(app.koin) } }
-        EnvelopeEntry(group, "3500")
-    },
     PreviewScreen("entry-envelope-free") { app ->
         remember(app) { runBlocking { seedEnvelopeData(app.koin) } }
         EnvelopeEntry(null, "3500")
@@ -144,14 +140,6 @@ private suspend fun seedEnvelopeData(koin: Koin): CategoryId {
     val allocated = Money(2_000_000, CurrencyCode("AMD"))
     koin.get<BudgetRepository>().setAllocations(listOf(AllocationChange(cafe, month, allocated), AllocationChange(cafe, month.minusMonth(), allocated)))
     return cafe
-}
-
-/** The money of «Жильё» lies in its subcategory. */
-private suspend fun seedEnvelopeGroup(koin: Koin): CategoryId {
-    seedSuggestData(koin, PREVIEW_TODAY)
-    val month = RatesCalendar.today(koin.get<Clock>()).yearMonth
-    koin.get<BudgetRepository>().setAllocations(listOf(AllocationChange(categoryId(koin, "Интернет"), month, Money(2_000_000, CurrencyCode("AMD")))))
-    return categoryId(koin, "Жильё")
 }
 
 private suspend fun categoryId(koin: Koin, name: String): CategoryId =
