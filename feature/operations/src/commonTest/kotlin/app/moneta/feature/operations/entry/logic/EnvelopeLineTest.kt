@@ -197,6 +197,35 @@ class EnvelopeLineTest {
     }
 
     @Test
+    fun `WHEN the group chosen has no money of its own EXPECT what is left in all of it`() {
+        // Prepare
+        val cafe = food.copy(id = CategoryId(Uuid.fromLongs(2, 1)), parentId = foodId, name = "Кафе")
+        val month = decemberMonth.copy(envelopes = listOf(foodEnvelope.copy(available = figure(0)), foodEnvelope.copy(categoryId = cafe.id, available = figure(500_000))))
+        val expected = EnvelopeLineUi("конверт «Продукты»", formatAmount(Money(500_000, AMD), AmountSign.Auto), negative = false)
+
+        // Do
+        val spec = EnvelopeLine.spec(BudgetTarget.Envelope(foodId), today, categories + cafe, today, EnvelopeSlot.From)
+        val actual = EnvelopeLine.fill(spec, BudgetState.Counted(budget.copy(after = month)))
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN the group chosen is below zero as a whole EXPECT overspending in error`() {
+        // Prepare
+        val cafe = food.copy(id = CategoryId(Uuid.fromLongs(2, 1)), parentId = foodId, name = "Кафе")
+        val month = decemberMonth.copy(envelopes = listOf(foodEnvelope.copy(available = figure(0)), foodEnvelope.copy(categoryId = cafe.id, available = figure(-70_000))))
+        val expected = EnvelopeLineUi("конверт «Продукты» · перерасход", formatAmount(Money(-70_000, AMD), AmountSign.Auto), negative = true)
+
+        // Do
+        val actual = EnvelopeLine.fill(foodSpec.copy(subcategories = listOf(cafe)), BudgetState.Counted(budget.copy(after = month)))
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN parent covers the envelope EXPECT coverage by the parent in the label`() {
         // Prepare
         val month = decemberMonth.copy(envelopes = listOf(coveredFood))
