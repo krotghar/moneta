@@ -2,7 +2,6 @@ package app.moneta.feature.operations.picker
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import app.moneta.core.model.category.Category
 import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.category.CategoryKind
 import app.moneta.core.model.repository.CategoryRepository
@@ -21,8 +20,6 @@ internal data class CategoryAllState(
     val nodes: List<CategoryNode> = emptyList(),
     /** Income mode only: expense categories chosen for a refund; empty otherwise. */
     val refundNodes: List<CategoryNode> = emptyList(),
-    /** All of them, whatever the search and the kinds: the money of a group counts them. */
-    val categories: List<Category> = emptyList(),
     /** Parents the user opened by hand; a search match opens its parent on its own. */
     val expanded: Set<CategoryId> = emptySet(),
 )
@@ -49,7 +46,6 @@ internal class CategoryAllViewModel(
             query = text,
             nodes = CategoryTree.build(list, allowedKinds, text),
             refundNodes = if (refundKinds.isEmpty()) emptyList() else CategoryTree.build(list, refundKinds, text),
-            categories = list,
             expanded = opened,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), CategoryAllState())

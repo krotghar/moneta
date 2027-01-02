@@ -97,14 +97,14 @@ class IosCategoriesTest {
     }
 
     @Test
-    fun `WHEN envelopes are counted EXPECT all the money of a group at it though a search hides a part`() {
+    fun `WHEN envelopes are counted EXPECT a group to show only its own money and a zero of it too`() {
         // Prepare
         fun drams(amount: Long) = Money(amount * 100, CurrencyCode("AMD"))
         val left = mapOf(id(3) to drams(0), id(4) to drams(-10), id(5) to drams(28)).mapKeys { it.key.value.toString() }
-        val expected = listOf("Еда" to drams(18), "Рынок" to drams(28)).map { (name, money) -> name to formatAmount(money, AmountSign.Auto) }
+        val expected = listOf("Еда" to drams(0), "Рынок" to drams(28)).map { (name, money) -> name to formatAmount(money, AmountSign.Auto) }
 
         // Do
-        val actual = CategoryAllState(nodes = nodes(expenses, "рын"), categories = expenses).items(left, selected = null) {}
+        val actual = CategoryAllState(nodes = nodes(expenses, "рын")).items(left, selected = null) {}
             .filterIsInstance<PickItem.Row>().map { it.title to it.value }
 
         // Check
