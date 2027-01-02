@@ -2,6 +2,7 @@ package app.moneta.feature.budget.ui
 
 import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.operation.OperationKind
+import app.moneta.feature.budget.state.BudgetUiState
 import app.moneta.feature.budget.state.OperationNote
 import app.moneta.feature.budget.state.BudgetNames
 import app.moneta.feature.budget.state.MoveWarning
@@ -275,7 +276,12 @@ internal const val AFTER_EDIT_TITLE = "Доступно после правки"
 
 internal fun amountTitle(name: String, month: YearMonth): String = "$name \u00B7 ${RuDates.nominative(month)}"
 
-internal fun allocatedLabel(month: YearMonth): String = "Распределено в ${RuDates.prepositional(month)}"
+/** Of a category with subcategories — only its own money, by the words of its card. */
+internal fun allocatedLabel(state: BudgetUiState.Ready, categoryId: CategoryId): String =
+    if (state.groups.any { it.categoryId == categoryId && it.hasSubcategories }) ALLOCATED_TO_GROUP
+    else "Распределено в ${RuDates.prepositional(state.month)}"
+
+internal const val ALLOCATED_TO_GROUP = "Распределено на группу"
 
 internal fun wasText(was: Money): String = "было ${formatAmount(was, AmountSign.Auto)}"
 

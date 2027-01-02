@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import app.moneta.core.designsystem.component.AmountField
 import app.moneta.core.designsystem.component.BreakdownSheet
 import app.moneta.core.designsystem.component.Keypad
+import app.moneta.core.designsystem.theme.withCurrencyGlyphs
 import app.moneta.core.designsystem.component.KeypadKey
 import app.moneta.core.designsystem.component.keypadHardwareKeys
 import app.moneta.core.designsystem.component.rememberKeypadFocus
@@ -64,6 +65,7 @@ private val LANDSCAPE_KEYPAD_WIDTH = 320.dp
 internal fun EnvelopeEditSheet(
     envelope: EnvelopeUi,
     month: YearMonth,
+    amountLabel: String,
     free: Money,
     lastMonth: LastMonth,
     edit: EnvelopeEdit,
@@ -83,12 +85,14 @@ internal fun EnvelopeEditSheet(
     val colors = MonetaTheme.colors
     val previousMonth = month.minusMonth()
 
+    val stacked = LocalDensity.current.fontScale >= 1.5f
+
     val details = @Composable {
         Text(
             amountTitle(envelope.name, month),
             style = MonetaTheme.roles.nav,
             color = colors.onSurface,
-            maxLines = 1,
+            maxLines = if (stacked) 2 else 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(start = Spacing.space4, end = Spacing.space4, bottom = Spacing.space3),
         )
@@ -97,9 +101,18 @@ internal fun EnvelopeEditSheet(
                 AmountField(
                     value = AmountExpression(edit.text, digits).display(),
                     currency = "${currencySymbol(currency)} ${currency.value}",
-                    label = allocatedLabel(month),
-                    labelEnd = wasText(figures.was),
+                    label = amountLabel,
+                    labelEnd = wasText(figures.was).takeUnless { stacked },
                     compact = true,
+                    labelContent = if (!stacked) null else {
+                        {
+                            Column {
+                                listOf(amountLabel, wasText(figures.was)).forEach {
+                                    Text(withCurrencyGlyphs(it), style = MonetaTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+                                }
+                            }
+                        }
+                    },
                 )
             }
             val chips = EnvelopeEditor.chips(figures, previousMonth, valueMinor)
