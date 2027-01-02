@@ -1288,6 +1288,20 @@ class BudgetCalculatorTest {
     }
 
     @Test
+    fun `WHEN group covered its subcategory EXPECT what is left in the group to count the overspending once`() {
+        // Prepare
+        val expected = listOf(4_000L, 0L, 500L)
+
+        // Do
+        val month = BudgetCalculator.calculate(groupInputC1, december).month(december) as BudgetMonth.Active
+        val left = leftByCategory(month.envelopes.associate { it.categoryId to it.available.total }, groupInputC1.categories)
+        val actual = listOf(utilities, internet, intercom).map { left.getValue(it).amountMinor }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN subcategory overspent and covered EXPECT coverage lines on both sides`() {
         // Prepare
         val expected = listOf(
