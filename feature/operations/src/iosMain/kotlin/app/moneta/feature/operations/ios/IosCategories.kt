@@ -20,6 +20,7 @@ import app.moneta.core.model.repository.OperationRepository
 import app.moneta.feature.operations.picker.CategoryAllState
 import app.moneta.feature.operations.picker.CategoryAllViewModel
 import app.moneta.feature.operations.picker.CategoryPickMode
+import app.moneta.feature.operations.picker.REFUND_HEADING
 import app.moneta.feature.operations.picker.logic.CategoryNode
 import app.moneta.feature.operations.table.OperationEdits
 import app.moneta.feature.operations.table.logic.FieldEdit
@@ -35,20 +36,33 @@ import org.koin.core.Koin
 import org.koin.core.parameter.parametersOf
 import platform.UIKit.UIViewController
 
-/** The groups with their envelopes; [left] — what is left in an envelope, by the text of its id. */
-internal fun CategoryAllState.items(left: Map<String, Money>, selected: CategoryId?, onPick: (CategoryId) -> Unit): List<PickItem> =
-    (nodes + refundNodes).flatMap { node ->
-        val members = if (node.children.isEmpty()) listOf(node.parent) else node.children + node.parent
-        listOf(PickItem.Header("group-${node.parent.id.value}", node.parent.name)) + members.mapIndexed { index, category ->
-            node.row(category, RowPlace.of(index, members.size), left[category.id.value.toString()], category.id == selected) { onPick(category.id) }
-        }
-    }
+private const val NO_SUBCATEGORY = "Без подкатегории"
 
-private fun CategoryNode.row(category: Category, place: RowPlace, left: Money?, checked: Boolean, onPick: () -> Unit): PickItem {
+/** The categories with their envelopes; [left] — what is left in an envelope, by the text of its id. */
+internal fun CategoryAllState.items(left: Map<String, Money>, selected: CategoryId?, onPick: (CategoryId) -> Unit): List<PickItem> {
+    val refunds = refundNodes.items(left, selected, onPick)
+    return nodes.items(left, selected, onPick) + if (refunds.isEmpty()) refunds else listOf(PickItem.Header("refund", REFUND_HEADING)) + refunds
+}
+
+/** Categories without subcategories come first, as one card: under the name of a group they would look like its part. */
+private fun List<CategoryNode>.items(left: Map<String, Money>, selected: CategoryId?, onPick: (CategoryId) -> Unit): List<PickItem> {
+    fun CategoryNode.row(category: Category, title: String, index: Int, size: Int) =
+        row(category, title, RowPlace.of(index, size), left[category.id.value.toString()], category.id == selected) { onPick(category.id) }
+
+    val (single, groups) = partition { it.children.isEmpty() }
+    return single.mapIndexed { index, node -> node.row(node.parent, node.parent.name, index, single.size) } + groups.flatMap { node ->
+        val size = node.children.size + 1
+        listOf(PickItem.Header("group-${node.parent.id.value}", node.parent.name)) +
+            node.children.mapIndexed { index, category -> node.row(category, category.name, index, size) } +
+            node.row(node.parent, NO_SUBCATEGORY, size - 1, size)
+    }
+}
+
+private fun CategoryNode.row(category: Category, title: String, place: RowPlace, left: Money?, checked: Boolean, onPick: () -> Unit): PickItem {
     val visual = visuals.getValue(category.id)
     return PickItem.Row(
         key = category.id.value.toString(),
-        title = category.name,
+        title = title,
         place = place,
         symbol = visual.icon,
         color = visual.color,

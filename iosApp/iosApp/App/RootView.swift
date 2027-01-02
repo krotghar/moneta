@@ -35,11 +35,9 @@ struct RootView: View {
         NavigationStack(path: shell.path(section)) { content() }
     }
 
-    /// The tab on the screen touched again goes back to its root.
     private var section: Binding<Section> {
         Binding { shell.section } set: { chosen in
-            if chosen == shell.section { shell.path(chosen).wrappedValue = NavigationPath() }
-            shell.section = chosen
+            if chosen == shell.section { shell.touchAgain() } else { shell.section = chosen }
         }
     }
 }

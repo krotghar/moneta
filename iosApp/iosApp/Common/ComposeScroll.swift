@@ -66,13 +66,21 @@ struct ComposeScroll: UIViewControllerRepresentable {
     let link: ScrollLink
     /// Room at the bottom taken by a native bar over the content.
     var bottom: CGFloat = 0
+    /// Grows to send the list to its anchor.
+    var returns = 0
 
     func makeUIViewController(context: Context) -> ComposeScrollController {
-        ComposeScrollController(content: controller, link: link)
+        let scroll = ComposeScrollController(content: controller, link: link)
+        scroll.returns = returns
+        return scroll
     }
 
     func updateUIViewController(_ controller: ComposeScrollController, context: Context) {
         controller.bottom = bottom
+        if returns != controller.returns {
+            controller.returns = returns
+            controller.comeBack()
+        }
     }
 }
 
@@ -95,6 +103,10 @@ final class ComposeScrollController: UIViewController, UIScrollViewDelegate {
     var bottom: CGFloat = 0 {
         didSet { if bottom != oldValue { updateBottom() } }
     }
+
+    var returns = 0
+    /// On the way to the anchor after `comeBack`.
+    private var returning = false
 
     /// The system keyboard over the content, without the home indicator.
     private var keyboard: CGFloat = 0
@@ -219,6 +231,7 @@ final class ComposeScrollController: UIViewController, UIScrollViewDelegate {
     }
 
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+        returning = false
         link.standing = false
         link.onDragStart()
     }
@@ -230,6 +243,24 @@ final class ComposeScrollController: UIViewController, UIScrollViewDelegate {
         guard link.anchorTop > 0, !stood else { return true }
         scroll.setContentOffset(CGPoint(x: 0, y: anchorOffset), animated: true)
         return false
+    }
+
+    /// A tab touched again: the system itself sends the list to the very top, past `scrollViewShouldScrollToTop`; ours comes after.
+    func comeBack() {
+        DispatchQueue.main.async { [self] in
+            guard link.anchorTop > 0 else { return }
+            returning = abs(scroll.contentOffset.y - anchorOffset) > 1
+            link.standing = !returning
+            scroll.setContentOffset(CGPoint(x: 0, y: anchorOffset), animated: true)
+        }
+    }
+
+    /// The large title has gone on the way, and the anchor lies a little further.
+    func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) {
+        guard returning else { return }
+        returning = false
+        link.standing = true
+        stand()
     }
 
     func scrollViewDidChangeAdjustedContentInset(_ scrollView: UIScrollView) { updateInsets() }

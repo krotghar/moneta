@@ -8,6 +8,8 @@ final class Shell {
     var section = Section.operations {
         didSet { if section != oldValue { moneta.dropUndo() } }
     }
+    /// How many times a tab was touched again at its root.
+    private(set) var returns: [Section: Int] = [:]
     /// The stacks of the tabs, without their roots.
     var paths: [Section: NavigationPath] = [:]
     /// The card of an account on the screen: the strip writes an operation of it.
@@ -44,6 +46,11 @@ final class Shell {
     }
 
     // MARK: Between the sections
+
+    /// The tab on the screen touched again: back to its root, from the root — to where its list opens.
+    func touchAgain() {
+        if paths[section, default: NavigationPath()].isEmpty { returns[section, default: 0] += 1 } else { path(section).wrappedValue = NavigationPath() }
+    }
 
     /// Opens a screen of another section over the root of its tab.
     func show(_ place: Place) {

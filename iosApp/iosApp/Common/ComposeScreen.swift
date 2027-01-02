@@ -18,15 +18,18 @@ struct ComposeScreen: View {
     let screen: IosScreen
     /// Room at the bottom taken by a native bar over the content.
     var bottom: CGFloat = 0
+    /// Grows to send the list to its anchor.
+    var returns = 0
 
-    init(_ title: String, _ screen: IosScreen, bottom: CGFloat = 0) {
+    init(_ title: String, _ screen: IosScreen, bottom: CGFloat = 0, returns: Int = 0) {
         self.title = title
         self.screen = screen
         self.bottom = bottom
+        self.returns = returns
     }
 
     var body: some View {
-        ComposeScroll(controller: screen.controller, link: screen.link, bottom: bottom)
+        ComposeScroll(controller: screen.controller, link: screen.link, bottom: bottom, returns: returns)
             .ignoresSafeArea()
             .background { Color(.systemGroupedBackground).ignoresSafeArea() }
             .navigationTitle(title)
