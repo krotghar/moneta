@@ -3,7 +3,9 @@ package app.moneta.feature.budget.ios
 import app.moneta.core.designsystem.format.AmountSign
 import app.moneta.core.designsystem.icon.MtIcons
 import app.moneta.core.designsystem.ios.RowAction
+import app.moneta.core.designsystem.ios.CardPart
 import app.moneta.core.designsystem.ios.RowPlace
+import app.moneta.core.designsystem.ios.inCards
 import app.moneta.core.designsystem.text.Words
 import app.moneta.core.designsystem.text.countLabel
 import app.moneta.core.model.category.CategoryId
@@ -154,32 +156,24 @@ private fun totals(state: BudgetUiState.Ready): BudgetItem {
     )
 }
 
-/** A group is a card with its own row first; a category without a group has a card of its own. */
+/** A group is a card with its own row first; neighbours without a group share a card. */
 private fun mainItems(
     sections: List<EnvelopeSection>,
     state: BudgetUiState.Ready,
     current: YearMonth,
     collapsed: Set<CategoryId>,
     actions: MonthActions,
-): List<BudgetItem> = buildList {
-    sections.forEach { (group, envelopes) ->
-        if (!group.hasSubcategories) {
-            envelopes.forEach {
-                add(BudgetItem.Gap("gap-${it.key}", CARD_GAP))
-                add(envelopeItem(it, state, current, EnvelopeKind.Plain, RowPlace.Single, envelopeCaption(it, state.month), actions))
-            }
-            return@forEach
-        }
+): List<BudgetItem> {
+    val cards = sections.map { (group, envelopes) ->
+        fun row(envelope: EnvelopeUi, kind: EnvelopeKind): (RowPlace) -> BudgetItem =
+            { place -> envelopeItem(envelope, state, current, kind, place, envelopeCaption(envelope, state.month), actions) }
+        if (!group.hasSubcategories) return@map CardPart(own = false, envelopes.map { row(it, EnvelopeKind.Plain) })
         val folded = group.categoryId in collapsed
-        val shown = if (folded) emptyList() else envelopes
-        add(BudgetItem.Gap("gap-group-${group.categoryId.value}", CARD_GAP))
         val expanded = (!folded).takeIf { envelopes.isNotEmpty() }
-        add(groupItem(group, state, folded, RowPlace.of(0, shown.size + 1), expanded, actions))
-        shown.forEachIndexed { index, envelope ->
-            val place = RowPlace.of(index + 1, shown.size + 1)
-            add(envelopeItem(envelope, state, current, EnvelopeKind.Child, place, envelopeCaption(envelope, state.month), actions))
-        }
-    }
+        val head: (RowPlace) -> BudgetItem = { place -> groupItem(group, state, folded, place, expanded, actions) }
+        CardPart(own = true, listOf(head) + if (folded) emptyList() else envelopes.map { row(it, EnvelopeKind.Child) })
+    }.inCards()
+    return cards.flatMap { card -> listOf(BudgetItem.Gap("gap-${card.first().key}", CARD_GAP)) + card }
 }
 
 /** «Без движения»: one card of flat rows, a subcategory says its group; a group without subcategories to show is a row. */

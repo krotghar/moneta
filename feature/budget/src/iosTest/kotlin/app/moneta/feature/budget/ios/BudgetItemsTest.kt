@@ -114,11 +114,11 @@ class BudgetItemsTest {
     }
 
     @Test
-    fun `WHEN month shown EXPECT the group and its envelope in one card and the others apart`() {
+    fun `WHEN month shown EXPECT the group and its envelope in one card and the single ones in another`() {
         // Prepare
         val expected = listOf(
             Triple(EnvelopeKind.Group, true, false), Triple(EnvelopeKind.Child, false, true),
-            Triple(EnvelopeKind.Plain, true, true), Triple(EnvelopeKind.Plain, true, true),
+            Triple(EnvelopeKind.Plain, true, false), Triple(EnvelopeKind.Plain, false, true),
         )
 
         // Do

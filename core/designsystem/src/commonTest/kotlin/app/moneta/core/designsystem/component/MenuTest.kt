@@ -43,6 +43,54 @@ class MenuTest {
     }
 
     @Test
+    fun `WHEN a group only stands over what was found EXPECT Enter to take what was found`() {
+        // Prepare
+        val food = MtMenuEntry.Item("Еда", heads = true, alias = "Еда, без подкатегории") {}
+        val cafe = MtMenuEntry.Item("Кафе", keywords = "Еда", indented = true) {}
+        val expected = listOf("Кафе", "Кафе", "Еда")
+
+        // Do
+        val actual = listOf("каф", "кафе еда", "еда").map { query ->
+            val items = menuEntries(listOf(food, cafe), query).filterIsInstance<MtMenuEntry.Item>()
+            items[menuBest(items, query)].text
+        }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN a subcategory is named as its group EXPECT Enter to take the subcategory`() {
+        // Prepare
+        val group = MtMenuEntry.Item("Транспорт", heads = true, alias = "Транспорт, без подкатегории") {}
+        val child = MtMenuEntry.Item("Транспорт", keywords = "Транспорт", indented = true) {}
+        val expected = 1
+
+        // Do
+        val actual = menuBest(listOf(group, child), "транспорт")
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `WHEN search leaves subcategories of a group that is an item EXPECT it above them`() {
+        // Prepare
+        val food = MtMenuEntry.Item("Еда", heads = true) {}
+        val cafe = MtMenuEntry.Item("Кафе", keywords = "Еда", indented = true) {}
+        val car = MtMenuEntry.Item("Транспорт", heads = true) {}
+        val fuel = MtMenuEntry.Item("Топливо", keywords = "Транспорт", indented = true) {}
+        val entries = listOf(food, cafe, car, fuel)
+        val expected: List<List<MtMenuEntry>> = listOf(listOf(food, cafe), listOf(food, cafe), listOf(car, fuel))
+
+        // Do
+        val actual = listOf("каф", "еда", "топ").map { menuEntries(entries, it) }
+
+        // Check
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun `WHEN items of a group match EXPECT the header of the group above them and no header of an empty one`() {
         // Prepare
         val food = MtMenuEntry.Header("Еда", group = true)

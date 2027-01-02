@@ -8,9 +8,11 @@ import app.moneta.core.budget.BudgetService
 import app.moneta.core.budget.BudgetSnapshot
 import app.moneta.core.designsystem.format.AmountSign
 import app.moneta.core.designsystem.format.formatAmount
+import app.moneta.core.designsystem.ios.CardPart
 import app.moneta.core.designsystem.ios.Haptics
 import app.moneta.core.designsystem.ios.IosScreen
 import app.moneta.core.designsystem.ios.RowPlace
+import app.moneta.core.designsystem.ios.inCards
 import app.moneta.core.model.category.Category
 import app.moneta.core.model.category.CategoryId
 import app.moneta.core.model.common.TodaySource
@@ -20,6 +22,7 @@ import app.moneta.core.model.repository.OperationRepository
 import app.moneta.feature.operations.picker.CategoryAllState
 import app.moneta.feature.operations.picker.CategoryAllViewModel
 import app.moneta.feature.operations.picker.CategoryPickMode
+import app.moneta.feature.operations.picker.REFUND_HEADING
 import app.moneta.feature.operations.picker.logic.CategoryNode
 import app.moneta.feature.operations.table.OperationEdits
 import app.moneta.feature.operations.table.logic.FieldEdit
@@ -35,16 +38,22 @@ import org.koin.core.Koin
 import org.koin.core.parameter.parametersOf
 import platform.UIKit.UIViewController
 
-/** The groups with their envelopes; [left] — what is left in an envelope, by the text of its id. */
-internal fun CategoryAllState.items(left: Map<String, Money>, selected: CategoryId?, onPick: (CategoryId) -> Unit): List<PickItem> =
-    (nodes + refundNodes).flatMap { node ->
-        val members = if (node.children.isEmpty()) listOf(node.parent) else node.children + node.parent
-        listOf(PickItem.Header("group-${node.parent.id.value}", node.parent.name)) + members.mapIndexed { index, category ->
-            node.row(category, RowPlace.of(index, members.size), left[category.id.value.toString()], category.id == selected) { onPick(category.id) }
-        }
-    }
+/** The categories with their envelopes; [left] — what is left in an envelope, by the text of its id. */
+internal fun CategoryAllState.items(left: Map<String, Money>, selected: CategoryId?, onPick: (CategoryId) -> Unit): List<PickItem> {
+    fun cards(nodes: List<CategoryNode>) = nodes.map { node ->
+        fun row(category: Category, level: PickLevel): (RowPlace) -> PickItem =
+            { place -> node.row(category, level, place, left[category.id.value.toString()], category.id == selected) { onPick(category.id) } }
+        val group = node.children.isNotEmpty()
+        CardPart(group, listOf(row(node.parent, if (group) PickLevel.Group else PickLevel.Plain)) + node.children.map { row(it, PickLevel.Child) })
+    }.inCards().flatMapIndexed { index, card -> if (index == 0) card else listOf(PickItem.Gap("gap-${card.first().key}", CARD_GAP)) + card }
 
-private fun CategoryNode.row(category: Category, place: RowPlace, left: Money?, checked: Boolean, onPick: () -> Unit): PickItem {
+    val refunds = cards(refundNodes)
+    return cards(nodes) + if (refunds.isEmpty()) refunds else listOf(PickItem.Header("refund", REFUND_HEADING)) + refunds
+}
+
+private const val CARD_GAP = 12f
+
+private fun CategoryNode.row(category: Category, level: PickLevel, place: RowPlace, left: Money?, checked: Boolean, onPick: () -> Unit): PickItem {
     val visual = visuals.getValue(category.id)
     return PickItem.Row(
         key = category.id.value.toString(),
@@ -55,6 +64,7 @@ private fun CategoryNode.row(category: Category, place: RowPlace, left: Money?, 
         value = left?.let { formatAmount(it, AmountSign.Auto) }.orEmpty(),
         negative = left != null && left.amountMinor < 0,
         checked = checked,
+        level = level,
         onPick = onPick,
     )
 }

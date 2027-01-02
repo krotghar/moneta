@@ -19,6 +19,7 @@ import app.moneta.core.model.category.CategoryId
 import app.moneta.core.designsystem.theme.CategoryColor
 import app.moneta.core.designsystem.theme.MonetaTheme
 import app.moneta.core.designsystem.mapping.CategoryVisual
+import app.moneta.core.designsystem.ios.inCards
 import app.moneta.core.designsystem.ios.spokenRow
 import app.moneta.core.designsystem.ios.amountSize
 import app.moneta.core.designsystem.ios.IosEnds
@@ -67,6 +68,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.moneta.core.designsystem.format.currencySymbol
 import app.moneta.core.designsystem.icon.MtIcon
+import app.moneta.core.designsystem.ios.CardPart
 import app.moneta.core.designsystem.ios.GroupCell
 import app.moneta.core.designsystem.ios.IOS_KEYPAD_HEIGHT
 import app.moneta.core.designsystem.ios.IosMetrics
@@ -277,31 +279,22 @@ private sealed interface AssignItem : LinkedItem {
 private const val ROW_HEIGHT = 56f
 private const val CARD_GAP = 12f
 
-/** What a card of the list is made of before the places of its rows are known. */
 private typealias AssignEntry = (RowPlace) -> AssignItem
 
-/** As in the month: a group is a card with its own row first, a category without a group has a card of its own. */
+/** As in the month: a group is a card with its own row first, neighbours without a group share a card. */
 private fun assignItems(state: AssignUiState): List<AssignItem> = buildList {
     if (state.lastMonth != null || state.cover != null) add(AssignItem.Actions())
-    val card = mutableListOf<Pair<String, AssignEntry>>()
-    fun flush() {
-        if (card.isEmpty()) return
-        add(AssignItem.Gap("gap-${card.first().first}"))
-        card.forEachIndexed { index, (_, entry) -> add(entry(RowPlace.of(index, card.size))) }
-        card.clear()
-    }
-    fun row(row: AllocateRow, child: Boolean) {
+    val parts = mutableListOf<CardPart<AssignItem>>()
+    fun row(row: AllocateRow, child: Boolean): List<AssignEntry> {
         val key = "row-${row.categoryId.value}"
-        card += key to { place -> AssignItem.Row(key, row, child, place) }
-        if (row.categoryId != state.focus || !state.keypadShown) return
+        val field: AssignEntry = { place -> AssignItem.Row(key, row, child, place) }
+        if (row.categoryId != state.focus || !state.keypadShown) return listOf(field)
         val fills = AllocateEditor.quickFills(row, state.budget.previousMonth)
-        if (fills.isNotEmpty()) card += "chips-$key" to { place -> AssignItem.Chips("chips-$key", fills, place) }
+        return if (fills.isEmpty()) listOf(field) else listOf(field, { place -> AssignItem.Chips("chips-$key", fills, place) })
     }
     fun group(id: CategoryId, name: String, visual: CategoryVisual, total: Money, overspending: Money?) {
-        flush()
-        val key = "group-${id.value}"
         val caption = AllocateEditor.groupCaption(total, overspending)
-        card += key to { place -> AssignItem.Group(key, name, visual, caption, overspending != null, place) }
+        parts += CardPart(own = true, listOf({ place -> AssignItem.Group("group-${id.value}", name, visual, caption, overspending != null, place) }))
     }
     val typed = state.budget.typedRows().map { it.categoryId }.toSet()
     state.budget.items.forEach { item ->
@@ -309,15 +302,18 @@ private fun assignItems(state: AssignUiState): List<AssignItem> = buildList {
             is AllocateGroupHeader -> group(item.categoryId, item.name, item.visual, item.total, null)
             is AllocateRow -> when {
                 item.categoryId !in typed -> group(item.categoryId, item.name, item.visual, item.groupTotal ?: item.allocated, item.heldOverspending)
-                item.role == EnvelopeRole.Child -> row(item, child = true)
-                else -> {
-                    flush()
-                    row(item, child = false)
+                item.role == EnvelopeRole.Child -> {
+                    val group = parts.removeLastOrNull()
+                    parts += CardPart(own = true, group?.rows.orEmpty() + row(item, child = true))
                 }
+                else -> parts += CardPart(own = false, row(item, child = false))
             }
         }
     }
-    flush()
+    parts.inCards().forEach { card ->
+        add(AssignItem.Gap("gap-${card.first().key}"))
+        addAll(card)
+    }
     add(AssignItem.Gap("gap-new"))
     add(AssignItem.NewCategory)
     add(AssignItem.Gap("end", 22f))

@@ -3,6 +3,7 @@ package app.moneta.feature.operations.ios
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -33,15 +34,16 @@ import app.moneta.feature.operations.picker.PayeePickerViewModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
+/** What a category is in its card. */
+internal enum class PickLevel { Plain, Group, Child }
+
 /** A line of the lists the entry opens: categories, payees, tags. */
 internal sealed interface PickItem : LinkedItem {
     data class Header(override val key: String, val title: String) : PickItem {
         override val height = 51f
     }
 
-    data class Gap(override val key: String) : PickItem {
-        override val height = 16f
-    }
+    data class Gap(override val key: String, override val height: Float = 16f) : PickItem
 
     data class Row(
         override val key: String,
@@ -57,6 +59,7 @@ internal sealed interface PickItem : LinkedItem {
         val checked: Boolean = false,
         val accent: Boolean = false,
         val menu: List<RowAction> = emptyList(),
+        val level: PickLevel = PickLevel.Plain,
         val onPick: () -> Unit,
     ) : PickItem {
         override val height = 52f
@@ -69,7 +72,7 @@ internal fun PickList(link: ScrollLink, items: List<PickItem>, emptyTitle: Strin
         items(items, key = { it.key }, contentType = { it::class }) { item ->
             when (item) {
                 is PickItem.Header -> GroupHeader(item.title, null)
-                is PickItem.Gap -> Spacer(Modifier.height(16.dp))
+                is PickItem.Gap -> Spacer(Modifier.height(item.height.dp))
                 is PickItem.Row -> PickRow(item)
             }
         }
@@ -77,16 +80,27 @@ internal fun PickList(link: ScrollLink, items: List<PickItem>, emptyTitle: Strin
     }
 }
 
+private val ChildIndent = 16.dp
+
+/** Between the parts of `PressableRow`. */
+private val RowSpacing = 12.dp
+
 @Composable
 private fun PickRow(item: PickItem.Row) {
     val colors = IosTheme.colors
     val large = IosTheme.type.large
-    GroupCell(item.place, separatorInset = if (item.symbol != null) IosMetrics.TextInset else IosMetrics.Margin) {
+    val separator = when {
+        item.symbol == null || IosTheme.type.huge -> IosMetrics.Margin
+        item.level == PickLevel.Plain -> IosMetrics.TextInset
+        else -> IosMetrics.TextInset + ChildIndent
+    }
+    GroupCell(item.place, separatorInset = separator) {
         val spoken = listOf(item.title, item.subtitle, spokenAmount(item.value), if (item.checked) "выбрано" else "").filter { it.isNotEmpty() }.joinToString(", ")
         PressableRow(item.onPick, Modifier.spokenRow(spoken, item.menu, onClick = item.onPick)) {
+            if (item.level == PickLevel.Child) Spacer(Modifier.width(ChildIndent - RowSpacing))
             item.symbol?.let { RowAvatar(it, colors.category(item.color)) }
             Column(Modifier.weight(1f)) {
-                IosText(item.title, IosTheme.type.body, if (item.accent) colors.tint else colors.label)
+                IosText(item.title, if (item.level == PickLevel.Group) IosTheme.type.headline else IosTheme.type.body, if (item.accent) colors.tint else colors.label)
                 if (item.subtitle.isNotEmpty()) IosText(item.subtitle, IosTheme.type.subheadline, colors.secondary)
                 if (large) PickValue(item)
             }
